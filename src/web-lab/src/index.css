@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+@import "uplot/dist/uPlot.min.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+}

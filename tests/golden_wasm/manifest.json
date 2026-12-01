@@ -1,0 +1,37 @@
+{
+  "schema": "shel-golden-wasm/v1",
+  "cases": [
+    {
+      "id": "ic_b",
+      "file": "ic_b.json",
+      "nx": 30,
+      "ny": 30,
+      "has_tracer": false,
+      "size_kb": 358.8
+    },
+    {
+      "id": "ic_g",
+      "file": "ic_g.json",
+      "nx": 33,
+      "ny": 55,
+      "has_tracer": false,
+      "size_kb": 811.7
+    },
+    {
+      "id": "c_su",
+      "file": "c_su.json",
+      "nx": 37,
+      "ny": 37,
+      "has_tracer": false,
+      "size_kb": 625.5
+    },
+    {
+      "id": "t_ft",
+      "file": "t_ft.json",
+      "nx": 37,
+      "ny": 37,
+      "has_tracer": true,
+      "size_kb": 663.2
+    }
+  ]
+}
