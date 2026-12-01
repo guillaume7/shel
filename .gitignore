@@ -26,3 +26,16 @@ env/
 # Jupyter Notebook
 .ipynb_checkpoints
 output/
+
+# Web / WASM build artifacts
+node_modules/
+src/wasm-engine/target/
+src/web-lab/dist/
+src/web-lab/src/wasm-pkg/
+graphify-out/
+
+# Raw calibration snapshot dumps (reproducible via Octave/Python; summaries & presets tracked)
+docs/aibrain/calibration/*/matlab/
+docs/aibrain/calibration/*/python/
+docs/aibrain/calibration/*/python_step0/
+

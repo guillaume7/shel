@@ -1,0 +1,49 @@
+grid:
+  nx: 33
+  ny: 55
+  dx: 10000.0
+  dy: 10000.0
+
+model:
+  timestep: 300.0
+  num_steps: 100
+  output_interval: 1
+  gravity: 9.8
+  viscosity: 0.5
+  bottom_drag_coef: 0.0
+  coriolis_parameter: 0.000101
+  asselin_coefficient: 0.1
+  noslip: false
+  preserve_land_depth: true
+  bottom_stress_scheme: "linear"
+  wind_stress_scheme: "none"
+  open_boundary_numerics: "matlab"
+  open_boundary_radiative_tangential: false
+
+bathymetry:
+  type: "from_file"
+  file_path: "docs/aibrain/calibration/IC-G/taylor_column_flow_d_transposed.nc"
+  variable_name: "d"
+
+initial_conditions:
+  type: "flat"
+  initial_elevation: 0.0
+  make_geostrophic_level_from_u: true
+  velocity:
+    type: "uniform"
+    params:
+      u: 0.03
+      v: 0.0
+
+boundary_conditions:
+  north: "radiative"
+  south: "radiative"
+  east: "radiative"
+  west: "radiative"
+
+output:
+  enabled: true
+  directory: "docs/aibrain/calibration/IC-G/python"
+
+communication:
+  enable_zmq: false

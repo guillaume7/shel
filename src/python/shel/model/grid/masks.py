@@ -76,7 +76,7 @@ def build_staggered_masks(
 
     # V faces: (ny+1, nx). Land cell at (i,j) affects (i,j) and (i+1,j) in MATLAB 1-based.
     mask_v[i_t, j_t] = 0
-    inside_i = i_t + 1 <= ny - 1  # ensure within ny (since v has ny+1)
+    inside_i = i_t + 1 <= ny  # V has ny+1 rows (0..ny), so i_t+1 <= ny always includes top face
     mask_v[i_t[inside_i] + 1, j_t[inside_i]] = 0
 
     return mask_u, mask_v
@@ -87,51 +87,41 @@ def apply_noslip_flux_masks(
 ) -> Tuple[NDArray[np.int_], NDArray[np.int_]]:
     """Derive noslip flux masks (mask_u, mask_v) from T mask per MATLAB logic.
 
-    MATLAB (model_handles.m):
-        mask_u(i,j) = mask(i  ,j+1) * mask(i  ,j-1) * mask(i-1,j+1) * mask(i-1,j-1)
-        mask_v(i,j) = mask(i+1,  j) * mask(i+1,j-1) * mask(i-1,  j) * mask(i-1,j-1)
-    for interior ranges (converted to Python 0-based indexing).
+    MATLAB (``fillfields.m:218-231``; 1-based ``(i=x, j=y)``):
+        mask_u(i,j) = mask(i  ,j+1) * mask(i  ,j-1) * mask(i-1,j+1) * mask(i-1,j-1)  # i=2:M, j=2:N-1
+        mask_v(i,j) = mask(i+1,  j) * mask(i+1,j-1) * mask(i-1,  j) * mask(i-1,j-1)  # i=2:M-1, j=2:N
+
+    In Python 0-based ``(r=y, c=x)``:
+        mu[r, c] = mask_t[r+1, c] * mask_t[r-1, c] * mask_t[r+1, c-1] * mask_t[r-1, c-1]  # r=1..ny-2, c=1..nx-1
+        mv[r, c] = mask_t[r, c+1] * mask_t[r-1, c+1] * mask_t[r, c-1] * mask_t[r-1, c-1]  # r=1..ny-1, c=1..nx-2
 
     We recompute new arrays (do not mutate inputs) limited to interior indices.
-
-    Parameters
-    ----------
-    mask_t : (ny, nx) int array
-    mask_u, mask_v : precomputed face masks (will be copied)
-
-    Returns
-    -------
-    noslip_mask_u, noslip_mask_v : int arrays with interior faces zeroed when any adjacent corner T cell is land.
     """
     ny, nx = mask_t.shape
     mu = mask_u.copy()
     mv = mask_v.copy()
 
-    # U faces interior indices: i in [1, ny-1), j in [1, nx)
-    # For each U face centered between T cells at (i-1,j-1),(i-1,j),(i,j-1),(i,j)
-    # MATLAB expression corresponds to those four T cells.
-    if ny > 1 and nx > 1:
-        i_idx = np.arange(1, ny)  # 1..ny-1
-        j_idx = np.arange(
-            1, nx
-        )  # 1..nx-1 (since mu has nx+1 columns, interior j faces exclude endpoints)
-        # Broadcast create 2D grids
-        I, J = np.meshgrid(i_idx, j_idx, indexing="ij")  # shapes (ny-1, nx-1)
-        corners = (
-            mask_t[I - 1, J] * mask_t[I - 1, J - 1] * mask_t[I, J] * mask_t[I, J - 1]
+    if ny > 2 and nx > 1:
+        r_idx = np.arange(1, ny - 1)
+        c_idx = np.arange(1, nx)
+        R, C = np.meshgrid(r_idx, c_idx, indexing="ij")
+        mu[R, C] *= (
+            mask_t[R + 1, C]
+            * mask_t[R - 1, C]
+            * mask_t[R + 1, C - 1]
+            * mask_t[R - 1, C - 1]
         )
-        mu[I, J] = corners
 
-    # V faces interior indices: i in [1, ny), j in [1, nx-1)
-    # V face uses T cells at (i-1,j-1),(i-1,j),(i,j-1),(i,j)
-    if ny > 1 and nx > 1:
-        i_idx_v = np.arange(1, ny)
-        j_idx_v = np.arange(1, nx)
-        I, J = np.meshgrid(i_idx_v, j_idx_v, indexing="ij")
-        corners_v = (
-            mask_t[I - 1, J - 1] * mask_t[I - 1, J] * mask_t[I, J - 1] * mask_t[I, J]
+    if ny > 1 and nx > 2:
+        r_idx_v = np.arange(1, ny)
+        c_idx_v = np.arange(1, nx - 1)
+        R, C = np.meshgrid(r_idx_v, c_idx_v, indexing="ij")
+        mv[R, C] *= (
+            mask_t[R, C + 1]
+            * mask_t[R - 1, C + 1]
+            * mask_t[R, C - 1]
+            * mask_t[R - 1, C - 1]
         )
-        mv[I, J] = corners_v
 
     return mu, mv
 

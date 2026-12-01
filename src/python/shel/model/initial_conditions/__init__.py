@@ -20,10 +20,12 @@ from .elevation import flat
 from .elevation import gaussian as elevation_gaussian  # noqa: F401
 
 # Tracer ICs
+from .tracer import cylinder as tracer_cylinder  # noqa: F401
 from .tracer import gaussian as tracer_gaussian  # noqa: F401
 from .tracer import uniform
 
 # Velocity ICs
 from .velocity import geostrophic, shear, solid_body  # noqa: F401
+from .velocity import uniform as velocity_uniform  # noqa: F401
 
 __all__ = []  # Registries & factories are exposed via factory.py

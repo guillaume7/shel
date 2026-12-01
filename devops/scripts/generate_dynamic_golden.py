@@ -56,7 +56,7 @@ def run_short_sim(params: dict) -> dict:
 
     # Run
     for _ in range(steps):
-        eta, U, V = explicit_step(
+        eta, U, V, _ = explicit_step(
             eta,
             H,
             U,

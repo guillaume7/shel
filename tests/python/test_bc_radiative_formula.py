@@ -25,7 +25,7 @@ def test_sommerfeld_eta_formula_east_west():
 
     bc.apply_side_eta(eta_next, "west", eta_old=eta_old, H=H, g=g, dt=dt, dx=dx, dy=dy)
     assert np.allclose(
-        eta_next[:, 0], eta_old[:, 0] - r * (eta_old[:, 1] - eta_old[:, 0])
+        eta_next[:, 0], eta_old[:, 0] - r * (eta_old[:, 0] - eta_old[:, 1])
     )
 
     eta_next2 = eta_old.copy()
@@ -56,7 +56,7 @@ def test_sommerfeld_eta_formula_south_north():
 
     bc.apply_side_eta(eta_next, "south", eta_old=eta_old, H=H, g=g, dt=dt, dx=dx, dy=dy)
     assert np.allclose(
-        eta_next[0, :], eta_old[0, :] - r * (eta_old[1, :] - eta_old[0, :])
+        eta_next[0, :], eta_old[0, :] - r * (eta_old[0, :] - eta_old[1, :])
     )
 
     eta_next2 = eta_old.copy()
@@ -90,20 +90,21 @@ def test_sommerfeld_pulse_propagation_right_going():
     eta_face = 0.5 * (eta[:, :-1] + eta[:, 1:])
     U[:, 1:-1] = (c / H.mean()) * eta_face
 
-    from shel.model.solvers.common.stepper import explicit_step_with_config
+    from shel.model.solvers.time.leapfrog import leapfrog_step_with_config
 
     cfg = {
+        "model": {"open_boundary_numerics": "matlab"},
         "boundary_conditions": {
-            "west": "radiative",
-            "east": "radiative",
-            "south": "closed",
-            "north": "closed",
-        }
+            "west": "gwe_flather",
+            "east": "gwe_flather",
+            "south": "freeslip",
+            "north": "freeslip",
+        },
     }
 
-    # Track centroid of positive eta along x
+    # Track centroid of positive eta along x in interior rows
     def centroid_x(field):
-        prof = field.mean(axis=0)
+        prof = field[1:-1].mean(axis=0)
         prof = np.where(prof > 0, prof, 0.0)
         s = prof.sum()
         if s <= 0:
@@ -111,28 +112,42 @@ def test_sommerfeld_pulse_propagation_right_going():
         return float((np.arange(field.shape[1]) * prof).sum() / s)
 
     c0 = centroid_x(eta)
+    eta_old = eta.copy()
+    U_old = U.copy()
+    V_old = V.copy()
+    d = H.copy()
+    H_curr = d + eta
+    H_old = d + eta_old
     steps = 40
     for _ in range(steps):
-        eta, U, V, _ = explicit_step_with_config(
+        eta_np1, U_np1, V_np1, eta_f, U_f, V_f = leapfrog_step_with_config(
+            eta_old,
             eta,
-            H,
+            H_curr,
+            U_old,
             U,
+            V_old,
             V,
             dt=dt,
             dx=dx,
             dy=dy,
             g=g,
             r=0.0,
-            nu=0.0,
+            nu_visc=0.0,
             enable_advection=False,
             f=None,
             enable_coriolis=False,
             config=cfg,
+            d=d,
+            H_old=H_old,
         )
+        H_old = H_curr
+        eta_old, U_old, V_old = eta_f, U_f, V_f
+        eta, U, V = eta_np1, U_np1, V_np1
+        H_curr = d + eta
     c1 = centroid_x(eta)
 
     expected_shift = steps * r
     measured_shift = c1 - c0
-    # Loose tolerance: numerical dispersion + simple initializer
     assert measured_shift > 0
     assert abs(measured_shift - expected_shift) < 3.0  # within ~3 cells

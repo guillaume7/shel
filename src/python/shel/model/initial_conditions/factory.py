@@ -10,12 +10,84 @@ from typing import Any, Dict, Type
 
 import numpy as np
 
+from ..grid.masks import build_staggered_masks
 from .base import BathymetryIC, ElevationIC, TracerIC, VelocityIC
 
 BATHYMETRY_REGISTRY: Dict[str, Type[BathymetryIC]] = {}
 ELEVATION_REGISTRY: Dict[str, Type[ElevationIC]] = {}
 VELOCITY_REGISTRY: Dict[str, Type[VelocityIC]] = {}
 TRACER_REGISTRY: Dict[str, Type[TracerIC]] = {}
+
+
+def _resolve_geostrophic_level_flag(cfg: Dict[str, Any], vel_cfg: Dict[str, Any]) -> bool:
+    vel_params = vel_cfg.get("params", {}) if isinstance(vel_cfg, dict) else {}
+    flag_candidates = [
+        vel_cfg.get("make_geostrophic_level_from_u"),
+        vel_cfg.get("make_level_from_u"),
+        vel_params.get("make_geostrophic_level_from_u")
+        if isinstance(vel_params, dict)
+        else None,
+        vel_params.get("make_level_from_u") if isinstance(vel_params, dict) else None,
+        cfg.get("make_geostrophic_level_from_u") if isinstance(cfg, dict) else None,
+        (
+            cfg.get("initial_conditions", {}).get("make_geostrophic_level_from_u")
+            if isinstance(cfg, dict) and isinstance(cfg.get("initial_conditions"), dict)
+            else None
+        ),
+    ]
+    for candidate in flag_candidates:
+        if candidate is not None:
+            return bool(candidate)
+    return False
+
+
+def _make_geostrophic_level_from_u(
+    eta: np.ndarray,
+    u: np.ndarray,
+    mask_t: np.ndarray,
+    mask_u: np.ndarray,
+    dy: float,
+    coriolis: np.ndarray,
+    gravity: float,
+) -> np.ndarray:
+    """MATLAB-like level reconstruction from U for Taylor-style initialization.
+
+    Mirrors ``makeGeostLevelFromU`` logic from MATLAB reference files.
+    """
+    eta_new = np.array(eta, copy=True)
+    ny, nx = eta_new.shape
+
+    if ny == 0 or nx == 0:
+        return eta_new
+
+    safe_gravity = gravity if abs(gravity) > 1e-14 else 9.81
+
+    for j in range(1, ny):
+        for i in range(nx):
+            m0 = float(mask_u[j, i])
+            m1 = float(mask_u[j, i + 1])
+            m2 = float(mask_u[j - 1, i])
+            m3 = float(mask_u[j - 1, i + 1])
+
+            denom = m0 + m1 + m2 + m3
+            if denom <= 0.0:
+                eta_new[j, i] = 0.0
+                continue
+
+            u_avg = (
+                m0 * u[j, i]
+                + m1 * u[j, i + 1]
+                + m2 * u[j - 1, i]
+                + m3 * u[j - 1, i + 1]
+            ) / denom
+
+            eta_new[j, i] = (
+                eta_new[j - 1, i] * float(mask_t[j - 1, i])
+                - dy * float(coriolis[j, i]) / safe_gravity * u_avg
+            )
+            eta_new[j, i] = eta_new[j, i] * float(mask_t[j, i])
+
+    return eta_new
 
 
 def create_bathymetry(name: str, **kwargs) -> BathymetryIC:
@@ -114,19 +186,42 @@ def build_initial_state(cfg: Dict[str, Any], grid):
     if vel_cfg is not None:
         v_name = vel_cfg.get("name", "solid_body")
         v_params = vel_cfg.get("params", {})
+        v_params_ic = {
+            key: value
+            for key, value in v_params.items()
+            if key not in {"make_geostrophic_level_from_u", "make_level_from_u"}
+        }
         # Build with dependent fields if requested
         if v_name.lower() == "geostrophic":
-            u, v = create_velocity(v_name, **v_params).build(
+            u, v = create_velocity(v_name, **v_params_ic).build(
                 grid, eta=eta, coriolis=coriolis
             )
         else:
-            u, v = create_velocity(v_name, **v_params).build(grid)
+            u, v = create_velocity(v_name, **v_params_ic).build(grid)
     else:
         # default zero velocity
         ny, nx = eta.shape
         u = np.zeros((ny, nx + 1))
         v = np.zeros((ny + 1, nx))
     state["u"], state["v"] = u, v
+
+    # Optional MATLAB-like geostrophic level reconstruction from U field
+    if _resolve_geostrophic_level_flag(cfg, vel_cfg or {}):
+        mask_t = (h > 0.0).astype(int)
+        mask_u, _ = build_staggered_masks(mask_t)
+        gravity = float(cfg.get("model", {}).get("gravity", 9.81))
+        eta = _make_geostrophic_level_from_u(
+            eta=eta,
+            u=u,
+            mask_t=mask_t,
+            mask_u=mask_u,
+            dy=float(grid.dy),
+            coriolis=coriolis,
+            gravity=gravity,
+        )
+        state["eta"] = eta
+        state["H"] = h + eta
+        H = state["H"]
 
     # Tracers list
     tracer_list = cfg.get("tracers", [])

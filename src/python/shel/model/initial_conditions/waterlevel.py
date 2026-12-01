@@ -86,6 +86,8 @@ class WaterlevelInitialCondition:
         # Gaussian bump parameters
         amplitude = params["initial_conditions"].get("amplitude", 1.0)
         sigma = params["initial_conditions"].get("sigma", 10.0)
+        sigma_x = params["initial_conditions"].get("sigma_x", sigma)
+        sigma_y = params["initial_conditions"].get("sigma_y", sigma)
         x_center = params["initial_conditions"].get("x_center", (nx * dx) / 2)
         y_center = params["initial_conditions"].get("y_center", (ny * dy) / 2)
 
@@ -94,13 +96,19 @@ class WaterlevelInitialCondition:
         y = y_origin + np.arange(ny) * dy + dy / 2
         X, Y = np.meshgrid(x, y)
 
-        # Calculate distance from center
-        distance_squared = (X - x_center) ** 2 + (Y - y_center) ** 2
+        # MATLAB parity (model_handles/bumpmap):
+        # eta = A * exp(-((x-x0)^2/sx^2 + (y-y0)^2/sy^2))
+        exponent = ((X - x_center) ** 2) / (sigma_x**2) + ((Y - y_center) ** 2) / (
+            sigma_y**2
+        )
+        eta = amplitude * np.exp(-exponent)
 
-        # Create Gaussian bump
-        eta = amplitude * np.exp(-distance_squared / (2 * sigma**2))
-
-        logger.info("Created Gaussian bump: amplitude=%s, sigma=%s", amplitude, sigma)
+        logger.info(
+            "Created Gaussian bump: amplitude=%s, sigma_x=%s, sigma_y=%s",
+            amplitude,
+            sigma_x,
+            sigma_y,
+        )
         return eta
 
     @staticmethod

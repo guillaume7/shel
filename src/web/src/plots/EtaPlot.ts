@@ -66,7 +66,7 @@ export class EtaPlot {
     }
 
     clear(): void {
-        Plotly.restyle(this.plotDiv, { z: [[]] }, 0);
+        Plotly.restyle(this.plotDiv, { z: [[[0]]] }, 0);
         Plotly.relayout(this.plotDiv, { title: 'Water Elevation (η)' });
     }
 }

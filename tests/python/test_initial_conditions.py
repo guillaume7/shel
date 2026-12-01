@@ -69,8 +69,12 @@ def test_geostrophic_velocity_balance():
     eta = create_elevation("gaussian").build(g)
     # constant coriolis for test
     f = np.ones((g.ny, g.nx)) * 1e-4
+
+    sigma_x = 15000.0
+    sigma_y = 15000.0
+
     # Pass dependent fields to build (not constructor) for geostrophic velocity
-    u, v = create_velocity("geostrophic").build(g, eta=eta, coriolis=f)
+    u, v = create_velocity("geostrophic", sigma_x=sigma_x, sigma_y=sigma_y).build(g, eta=eta, coriolis=f)
     # Reconstruct T-grid parametric velocities from staggered fields
     ug_T = 0.5 * (u[:, 0:-1] + u[:, 1:])  # (ny, nx)
     vg_T = 0.5 * (v[0:-1, :] + v[1:, :])  # (ny, nx)
@@ -78,10 +82,12 @@ def test_geostrophic_velocity_balance():
     ny, nx = eta.shape
     j_idx = np.arange(ny).reshape(ny, 1)
     i_idx = np.arange(nx).reshape(1, nx)
-    j_c = ny // 2
-    i_c = nx // 2
-    pred_ug = (gconst / f) * (j_idx - j_c) * eta
-    pred_vg = -(gconst / f) * (i_idx - i_c) * eta
+
+    X_T_dist = (i_idx + 0.5 - nx / 2) * g.dx
+    Y_T_dist = (j_idx + 0.5 - ny / 2) * g.dy
+
+    pred_ug = (gconst / f) * (2 * Y_T_dist / (sigma_y**2)) * eta
+    pred_vg = -(gconst / f) * (2 * X_T_dist / (sigma_x**2)) * eta
     mask = eta > (0.01 * eta.max())
     err_u = np.max(np.abs((ug_T - pred_ug)[mask]) / (np.abs(pred_ug[mask]) + 1e-14))
     err_v = np.max(np.abs((vg_T - pred_vg)[mask]) / (np.abs(pred_vg[mask]) + 1e-14))

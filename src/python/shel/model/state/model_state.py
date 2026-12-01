@@ -17,7 +17,6 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 from numpy.typing import NDArray
-
 from shel.model.diagnostics import FieldDiagnostics, IntegratedDiagnostics
 from shel.model.grid import Grid, build_all_masks
 
@@ -40,6 +39,15 @@ class ModelState:
         self.time = 0.0
         self.timestep = config["model"]["timestep"]
         self.step = 0
+        self._noslip_masks = bool(
+            config.get("model", {}).get(
+                "noslip",
+                config.get("boundary_conditions", {}).get("noslip", True),
+            )
+        )
+        self._preserve_land_depth = bool(
+            config.get("model", {}).get("preserve_land_depth", False)
+        )
         self.gravity = config["model"].get("gravity", 9.81)
         self.viscosity = config["model"].get("viscosity", 0.0)
         self.bottom_drag_coef = config["model"].get("bottom_drag_coef", 0.0)
@@ -73,13 +81,15 @@ class ModelState:
     def set_bathymetry(self, d: NDArray) -> None:
         if d.shape != (self.grid.ny, self.grid.nx):
             raise ValueError("Bathymetry shape mismatch")
-        self.d = np.maximum(d, 0.1)
+        raw_d = np.array(d, copy=True)
+        land_mask = (raw_d > 0.0).astype(int)
+        if self._preserve_land_depth:
+            self.d = raw_d
+        else:
+            self.d = np.where(land_mask == 1, np.maximum(raw_d, 0.1), 0.1)
         self.H = self.eta + self.d
         self.H_old = self.eta_old + self.d
         self.H_new = self.eta_new + self.d
-        # Infer land mask from negative depths (MATLAB logic used d<0 as land). Here treat d<=0.1 threshold? Keep explicit: user may set mask separately.
-        # If user encodes land via negative (legacy), build land mask.
-        land_mask = (self.d > 0).astype(int)
         self._update_staggered_masks(land_mask)
 
     def set_land_mask(self, mask: NDArray) -> None:
@@ -175,7 +185,7 @@ class ModelState:
 
     # Internal helpers
     def _update_staggered_masks(self, mask_t: NDArray) -> None:
-        mu, mv, mq = build_all_masks(mask_t, noslip=True)
+        mu, mv, mq = build_all_masks(mask_t, noslip=self._noslip_masks)
         self.mask_t = mask_t
         self.mask_u = mu
         self.mask_v = mv
@@ -219,6 +229,7 @@ class ModelState:
                 "v": self.v.tolist(),
                 "d": self.d.tolist(),
                 "H": self.H.tolist(),
+                "tracers": {k: v.tolist() for k, v in self.tracers.items()},
             },
             "masks": self._serialize_masks(),
             "parameters": {

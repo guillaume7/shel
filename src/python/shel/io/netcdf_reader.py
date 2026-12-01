@@ -185,15 +185,23 @@ def write_model_state(state: Dict[str, Any], file_path: str) -> None:
     ]
     diag_attrs = {name: integ[name] for name in opt_names if name in integ}
 
+    data_vars: Dict[str, Any] = {
+        "eta": (["y", "x"], np.array(state["fields"]["eta"])),
+        "u": (["y", "x_u"], np.array(state["fields"]["u"])),
+        "v": (["y_v", "x"], np.array(state["fields"]["v"])),
+        "d": (["y", "x"], np.array(state["fields"]["d"])),
+        "H": (["y", "x"], np.array(state["fields"]["H"])),
+    }
+    tracers = state["fields"].get("tracers")
+    if isinstance(tracers, dict):
+        for tname, tarr in tracers.items():
+            var_key = "tracer" if tname == "tracer" else f"tracer_{tname}"
+            if var_key not in data_vars:
+                data_vars[var_key] = (["y", "x"], np.array(tarr))
+
     # Create dataset
     ds = xr.Dataset(
-        data_vars={
-            "eta": (["y", "x"], np.array(state["fields"]["eta"])),
-            "u": (["y", "x_u"], np.array(state["fields"]["u"])),
-            "v": (["y_v", "x"], np.array(state["fields"]["v"])),
-            "d": (["y", "x"], np.array(state["fields"]["d"])),
-            "H": (["y", "x"], np.array(state["fields"]["H"])),
-        },
+        data_vars=data_vars,
         coords={
             "x": ("x", x),
             "y": ("y", y),

@@ -139,6 +139,50 @@ class WebSocketPublisher:
         }
         self._publish_async(message)
 
+    def publish_trace_event(
+        self,
+        step: int,
+        t: float,
+        eta_max: float,
+        ke: float,
+        pe: float,
+        source: str = "step",
+    ):
+        """
+        Publish a step-level trace event for the execution trace log.
+
+        Args:
+            step: Current time step
+            t: Simulation time
+            eta_max: Maximum absolute surface elevation
+            ke: Kinetic energy
+            pe: Potential energy
+            source: Who triggered this trace ("step" or "run")
+        """
+        message = {
+            "topic": "event.trace",
+            "step": step,
+            "t": t,
+            "eta_max": eta_max,
+            "ke": ke,
+            "pe": pe,
+            "source": source,
+        }
+        self._publish_async(message)
+
+    def publish_solver_state(self, state: str):
+        """
+        Publish solver state change event.
+
+        Args:
+            state: One of 'idle', 'running', 'paused', 'stopped'
+        """
+        message = {
+            "topic": "event.solver_state",
+            "state": state,
+        }
+        self._publish_async(message)
+
     def _publish_async(self, message: Dict[str, Any]):
         """
         Publish a message asynchronously.
@@ -148,7 +192,14 @@ class WebSocketPublisher:
         """
         if self.loop and self.loop.is_running():
             # Schedule coroutine in the event loop
-            asyncio.run_coroutine_threadsafe(self.manager.broadcast(message), self.loop)
+            if asyncio.get_event_loop() is self.loop:
+                task = self.loop.create_task(self.manager.broadcast(message))
+                if not hasattr(self, '_tasks'):
+                    self._tasks = set()
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+            else:
+                asyncio.run_coroutine_threadsafe(self.manager.broadcast(message), self.loop)
         else:
             logger.warning("Event loop not set or not running, message not published")
 

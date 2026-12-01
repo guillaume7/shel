@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import numpy as np
-
 from shel.model.grid import Grid
 from shel.model.initial_conditions.factory import build_initial_state
 
@@ -53,3 +52,41 @@ def test_build_initial_state_defaults():
     assert np.allclose(state["u"], 0.0)
     assert np.allclose(state["v"], 0.0)
     assert np.allclose(state["H"], state["h"])  # depth only
+
+
+def test_build_initial_state_geostrophic_level_from_u_updates_eta():
+    g = make_grid(nx=18, ny=14)
+    cfg = {
+        "bathymetry": {"name": "bump", "params": {"depth0": 500.0, "amp": 0.0}},
+        "elevation": {"name": "flat"},
+        "velocity": {
+            "name": "solid_body",
+            "params": {"make_geostrophic_level_from_u": True},
+        },
+        "coriolis": {"type": "constant", "value": 1e-4},
+        "model": {"gravity": 9.81},
+    }
+
+    state = build_initial_state(cfg, g)
+    eta = state["eta"]
+
+    # Recurrence should generally create non-flat eta from non-zero u field.
+    assert eta.shape == (g.ny, g.nx)
+    assert np.isfinite(eta).all()
+    assert not np.allclose(eta, 0.0)
+
+
+def test_build_initial_state_geostrophic_level_flag_keeps_default_when_false():
+    g = make_grid(nx=18, ny=14)
+    cfg = {
+        "bathymetry": {"name": "bump", "params": {"depth0": 500.0, "amp": 0.0}},
+        "elevation": {"name": "flat"},
+        "velocity": {
+            "name": "geostrophic",
+            "params": {"make_geostrophic_level_from_u": False},
+        },
+        "coriolis": {"type": "constant", "value": 1e-4},
+    }
+
+    state = build_initial_state(cfg, g)
+    assert np.allclose(state["eta"], 0.0)

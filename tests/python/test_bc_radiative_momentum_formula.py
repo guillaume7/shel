@@ -25,7 +25,7 @@ def test_sommerfeld_momentum_formula_east_west():
     bc.apply_side(U, V, "west", U_old=U_old, V_old=V_old, H=H, g=g, dt=dt, dx=dx, dy=dy)
     c = np.sqrt(g * H[:, 0].mean())
     r = c * dt / dx
-    expected_west = U_old[:, 0] - r * (U_old[:, 1] - U_old[:, 0])
+    expected_west = U_old[:, 0] - r * (U_old[:, 0] - U_old[:, 1])
     np.testing.assert_allclose(U[:, 0], expected_west, rtol=0, atol=1e-12)
 
     # EAST
@@ -60,7 +60,7 @@ def test_sommerfeld_momentum_formula_south_north():
     )
     c = np.sqrt(g * H[0, :].mean())
     r = c * dt / dy
-    expected_south = V_old[0, :] - r * (V_old[1, :] - V_old[0, :])
+    expected_south = V_old[0, :] - r * (V_old[0, :] - V_old[1, :])
     np.testing.assert_allclose(V[0, :], expected_south, rtol=0, atol=1e-12)
 
     # NORTH

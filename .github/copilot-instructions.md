@@ -1,183 +1,146 @@
 # GitHub Copilot Instructions for SHEL (SHallow-water numerical modEL)
 
 ## Project Overview
-SHEL (SHallow-water numerical modEL) is a finite volume, free-surface, variable bottom, shallow-waters equations numerical solver implemented in MATLAB. It includes a built-in graphical interface for:
+
+SHEL is a finite-volume, free-surface, variable-bottom shallow-water equations (SWE) model, originally implemented in MATLAB. It includes a GUI for:
+
 - Loading, editing, and saving simulation parameters and forcings
 - Running simulations
 - Visualizing results
-- Exporting images (eps, png) and movies (avi)
+- Exporting images (`eps`, `png`) and movies (`avi`)
 
-The model is designed to be compact, efficient, and extensible, allowing developers to replace core solver files with custom numerical schemes or contribute to the stack of available numerical schemes.
+The model is intentionally compact and extensible so numerical kernels and physical parameterizations can be replaced or extended.
 
 ## Core Mathematical Model
-The model solves the shallow water equations (SWE) which describe 2D barotropic motion of water masses. These equations include:
+
+SHEL solves 2D barotropic SWE with:
+
 - Momentum equations (x and y components)
 - Continuity equation
-- Various forcings (Coriolis, wind stress, bottom stress)
+- Forcings (Coriolis, wind stress, bottom stress)
 
-### Key Components
-- Uses Arakawa C-grid staggered mesh for numerical stability
-- Implements leapfrog and central differences schemes (second-order accurate in time and space)
-- Supports various boundary conditions (Dirichelet, Neumann, Sommerfeld)
-- Includes variable bottom bathymetry
-- Incorporates viscosity and drag coefficients
+### Numerical Characteristics
+
+- Arakawa C-grid staggering
+- Leapfrog time stepping
+- Centered finite differences in space (core scheme)
+- Optional tracer advection-diffusion
+- Variable bathymetry and wet/dry masking through land masks
+- Boundary condition families including null-flux, no-slip, and radiative variants (Sommerfeld/Flather)
+
+## Source-of-Truth Policy for Porting
+
+When implementing or validating the Python port, use this priority order:
+
+1. `src/matlab/model_handles/` (**primary MATLAB reference**; one function per file).
+2. `src/matlab/model/model_handles.m` (monolithic legacy source equivalent to #1).
+3. `src/matlab/model/run_modular.m` and `src/matlab/model/*` refactor folders (secondary references only; not fully validated).
+
+Important clarification:
+
+- The split files in `src/matlab/model_handles/` are intended as the canonical algorithm reference for Python parity work.
+- The earlier MATLAB modular refactor (`src/matlab/model/...`) is useful for ideas and structure, but not for strict numerical parity unless independently validated.
 
 ## Code Organization
-The codebase is organized as follows:
 
-### Main Entry Points
-- `src/matlab/run.m` - Main entry point for the model
-- `src/matlab/gui/GUI_ControlPanel2D.m` - Main GUI implementation
+### MATLAB Entry Points
 
-### Model Implementation
-- `src/matlab/model/model_handles.m` - Core model functionality (primary working implementation)
-- `src/matlab/model/run_modular.m` - Modular implementation of the model (refactoring in progress, not fully tested)
-- `src/matlab/model/initial_conditions/` - Initial condition implementations (part of refactoring)
-- `src/matlab/model/solvers/` - Numerical solver implementations (part of refactoring)
-- `src/matlab/model/boundary_conditions/` - Boundary condition implementations (part of refactoring)
-- `src/matlab/model/grid/` - Grid-related functionality (part of refactoring)
-- `src/matlab/model/state/` - Model state management (part of refactoring)
-- `src/matlab/model/outputs/` - Output and visualization functions (part of refactoring)
+- `src/matlab/run.m` - Main model entry point
+- `src/matlab/gui/GUI_ControlPanel2D.m` - Main GUI
 
-> **Important Note**: Currently, `model_handles.m` is the de-facto working implementation of the numerical model. The other files represent an ongoing refactoring effort aimed at better structuring the codebase, but they have not been fully tested. The ultimate goal is to port both the GUI and the restructured model to Python to enable running the model without requiring a MATLAB license.
+### MATLAB Model Areas
 
-### Python Project Layout (Domains)
-- src/python/shel/
-   - model/
-      - boundary_conditions/
-         - base.py, registry.py, strategies.py
-         - common/, momentum/, waterlevel/, tracer/
-      - grid/
-         - masks.py, metrics and geometry helpers
-      - initial_conditions/
-         - elevation/, velocity/, tracer/, bathymetry/
-         - builder utilities (e.g., build_initial_state)
-      - solvers/
-         - common/
-            - stencils.py, ministep.py, stepper.py
-         - momentum/
-            - pressure.py, diffusion.py, friction.py, advection.py
-         - waterlevel/
-            - continuity.py
-         - time/
-            - asselin.py, leapfrog.py (time steppers and filters)
-      - diagnostics/
-         - fields (vorticity, divergence, shear, stretch, PV), integrated (energy, enstrophy, volume), time_series
-      - state/
-         - state builders/validators and serialization
-      - outputs/
-         - writers/exporters (stubs)
-      - forcings/
-         - surface and bottom (stubs)
-   - gui.py and run.py (Python front-ends)
-- examples/python/
-   - flather_config_example.py, flather_sponge_config_example.py
-- tests/python/
-   - unit, integration, regression tests per domain
+- `src/matlab/model/model_handles.m` - Legacy monolithic model implementation
+- `src/matlab/model_handles/` - Split function-level MATLAB reference implementation
+- `src/matlab/model/run_modular.m` - Ongoing modular refactor (not fully tested)
+- `src/matlab/model/initial_conditions/` - Refactor initial conditions
+- `src/matlab/model/solvers/` - Refactor numerical solvers
+- `src/matlab/model/boundary_conditions/` - Refactor boundary conditions
+- `src/matlab/model/grid/` - Refactor grid helpers
+- `src/matlab/model/state/` - Refactor state management
+- `src/matlab/model/outputs/` - Refactor output/visualization logic
 
-Key policy: keep time integration algorithms under `shel/model/solvers/time/` and reuse utilities (e.g., Asselin filter) instead of duplicating code elsewhere. Prefer strategy/registry patterns for interchangeable components.
+### Python Layout (Target Architecture)
 
-## Logging policy
-- Use lazy logging formatting for all logger calls. Do not use f-strings or %-format in logger.*(...) calls. Instead use the logging library's lazy formatting: logger.info("Message: %s", value) or logger.debug("a=%s b=%s", a, b). This avoids unnecessary work when the log level is disabled and satisfies linters such as pylint's logging-not-lazy.
+- `src/python/shel/`
+    - `model/`
+        - `boundary_conditions/` (`base.py`, `registry.py`, `strategies.py`, plus domain subpackages)
+        - `grid/` (masks, metrics, geometry helpers)
+        - `initial_conditions/` (elevation, velocity, tracer, bathymetry + builders)
+        - `solvers/`
+            - `common/` (`stencils.py`, `ministep.py`, `stepper.py`)
+            - `momentum/` (pressure, diffusion, friction, advection)
+            - `waterlevel/` (continuity)
+            - `time/` (`asselin.py`, `leapfrog.py`)
+        - `diagnostics/` (field and integrated diagnostics)
+        - `state/` (builders, validators, serialization)
+        - `outputs/` (writers/exporters)
+        - `forcings/` (surface and bottom)
+    - `gui.py`, `run.py`
+- `examples/python/` (example configurations)
+- `tests/python/` (unit, integration, regression)
 
-## Key Features
-1. **Multiple Numerical Schemes**: Implements the shallow water equations using an Arakawa C-grid with a leapfrog and central differences scheme, and provides extensibility for other schemes.
+## Development Policies
 
-2. **Boundary Conditions**: Supports various types including:
-   - Null-flux (land mask)
-   - No-slip
-   - Radiative (Sommerfeld and Flather methods)
+### Time Integration Placement
 
-3. **Validation Test Cases**: Includes test cases like Gaussian bell-shaped initial conditions to validate:
-   - Conservation of volume
-   - Conservation of momentum
-   - Energy conservation and dissipation
-   - Vorticity analysis
+- Keep all time integration algorithms under `shel/model/solvers/time/`.
+- Reuse shared utilities (e.g., Asselin filter helpers) instead of duplicating time logic in other modules.
 
-4. **Visualization**: Built-in GUI for real-time visualization of:
-   - Water elevation
-   - Velocity fields
-   - Energy metrics
-   - Vorticity
+### Extensibility Patterns
 
-## GUI Functionality
-The GUI allows users to:
-- Set simulation parameters (grid size, time step, etc.)
-- Choose initial conditions (Gaussian elevation, flat, etc.)
-- Select boundary conditions
-- Adjust physical parameters (viscosity, Coriolis parameter, etc.)
-- Run/pause/stop simulations
-- Visualize results in real-time
-- Export results as images or videos
+- Prefer strategy/registry patterns for interchangeable solvers and boundary conditions.
 
-## Common Development Tasks
-When working with this codebase, you might need to:
+### Logging
 
-1. **Implement new numerical schemes**: Add new files to the solvers directory following the existing patterns.
+- Always use lazy logging formatting:
+    - `logger.info("Message: %s", value)`
+    - `logger.debug("a=%s b=%s", a, b)`
+- Do not use f-strings or `%` interpolation directly inside `logger.*(...)` calls.
 
-2. **Add new initial conditions**: Extend the initial condition factories with new types.
+### Task Tracking Requirement
 
-3. **Modify boundary conditions**: Update or add new boundary condition implementations.
+- After each task, update the prompt state table of tasks.
 
-4. **Add visualization options**: Extend the GUI plotting capabilities for new metrics or views.
+### AI agent artifacts or persistence layer
 
-5. **Optimize performance**: Look for computational bottlenecks in the main solution loops.
+- Generate supporting artifacts using markdown, YAML or equivalent formats, and store them in the `docs/aibrain/` directory with clear naming conventions.
 
-## Key Mathematical Concepts
-Important concepts to understand when working with this code:
+## Model Capabilities Summary
 
-1. **Shallow Water Equations**: The mathematical foundation that assumes horizontal length scales are much larger than vertical ones.
+- Multiple numerical schemes around the Arakawa C-grid SWE core
+- Boundary conditions: null-flux, no-slip, Sommerfeld/Flather-style radiative options
+- Validation scenarios (e.g., Gaussian bump, conservation checks)
+- Real-time GUI visualization for elevation, velocity, and diagnostics
 
-2. **Arakawa C-grid**: A staggered grid system where variables are evaluated at different points to improve numerical stability.
+## Key Concepts to Preserve During Port
 
-3. **Leapfrog Scheme**: A time-stepping method that uses information from two previous time steps.
+- Shallow-water assumptions and barotropic dynamics
+- C-grid staggering and discrete operator placement
+- Leapfrog stability behavior and filtering
+- Conservation properties (volume, momentum, energy/enstrophy diagnostics)
+- Okubo-Weiss and related diagnostic consistency
 
-4. **Conservation Properties**: The model tracks conservation of volume, momentum, and monitors energy dissipation.
+## Solver and IO Notes
 
-5. **Okubo-Weiss Scalar**: Used for analyzing vorticity in the flow.
+### Solver
 
-## Implementation Notes
-- The code uses MATLAB's object-oriented features and factory patterns
-- Modular design allows for easy replacement of components
-- GUI is implemented using MATLAB's GUI development environment (GUIDE)
-- The model implements various numerical filters for stability
-- Performance optimizations include vectorized operations where possible
-- After each task, the copilot agent MUST update the prompt state table of tasks !
+- Maintain modular operator partition (pressure, advection, diffusion, friction, continuity, boundary conditions).
+- Ensure regression coverage for numerical fidelity and MATLAB parity.
+- Keep diagnostics tested for shape consistency and conservation trends.
 
-## Future Development Direction
-- The primary development goal is to port the model to Python
-- This includes porting both the numerical model and the GUI components
-- The refactored structure (in progress) will serve as the basis for the Python implementation
-- Maintaining the same mathematical accuracy and validation properties is critical
-- The Python version should maintain feature parity with the MATLAB version
-- The port should leverage appropriate Python libraries for numerical computation (NumPy, SciPy) and visualization (Matplotlib, possibly PyQt or other GUI frameworks)
+### IO
 
-## Scientific Background
-The model is based on well-established oceanographic and hydrodynamic principles, suitable for:
-- Educational purposes in oceanography and fluid dynamics
-- Research on numerical schemes for shallow water equations
-- Simple simulations of coastal and ocean dynamics
+- NetCDF snapshots: `model/outputs/writers/netcdf.py`
+- Parquet time series: `model/outputs/writers/parquet.py`
+- Deterministic JSON writer: `model/outputs/writers/json_writer.py`
+- `OutputManager` orchestrates snapshot/time-series scheduling
+- Preserve deterministic ordering and dtype normalization in YAML-driven workflows
 
-This implementation follows scientific approaches documented in:
+## Scientific Context
+
+SHEL is suitable for education and research in oceanography/fluid dynamics and follows standard references such as:
+
 - Kantha and Clayson (2000)
 - Arakawa (1966)
 - Gill (1982)
-- Other standard references in physical oceanography
-
-## Solver Documentation
-The solver implements the shallow water equations using an Arakawa C-grid, supporting leapfrog and central difference schemes. Key features:
-- Modular operator partition: pressure, advection, diffusion, friction, continuity, boundary conditions.
-- Strategy/factory pattern for interchangeable numerical schemes and boundary conditions.
-- Conservation diagnostics: volume, energy, enstrophy, potential enstrophy.
-- Regression tests for numerical fidelity and conservation properties.
-- Time integration algorithms centralized under `shel/model/solvers/time/` (Asselin filter, leapfrog stepper).
-- All operators and diagnostics are tested for shape, conservation, and parity with MATLAB.
-
-## IO Documentation
-The IO subsystem supports structured output and serialization:
-- NetCDF writers for grid, state, and diagnostics snapshots (`model/outputs/writers/netcdf.py`).
-- Parquet writers for time-series diagnostics (`model/outputs/writers/parquet.py`).
-- JSON writer for deterministic serialization and regression testing (`model/outputs/writers/json_writer.py`).
-- OutputManager schedules and manages output hooks for snapshots and time series.
-- All writers validated for non-uniform H and round-trip integrity.
-- YAML configuration for reproducible runs; deterministic ordering and dtype normalization.

@@ -1,0 +1,57 @@
+grid:
+  nx: 37
+  ny: 37
+  dx: 20000.0
+  dy: 20000.0
+
+model:
+  timestep: 500.0
+  num_steps: 100
+  output_interval: 1
+  gravity: 9.8
+  viscosity: 100.0
+  bottom_drag_coef: 0.0
+  coriolis_parameter: 0.000101
+  asselin_coefficient: 0.1
+  bottom_stress_scheme: "linear"
+  wind_stress_scheme: "matlab"
+  uwind: 5.0
+  vwind: 5.0
+  rho0: 1033.0
+  rho_air: 1.225
+  tracer_diffusivity: 5000.0
+  open_boundary_numerics: "matlab"
+  open_boundary_radiative_tangential: false
+
+bathymetry:
+  type: "flat"
+  depth: 10.0
+
+initial_conditions:
+  type: "gaussian_bump"
+  amplitude: 0.01
+  sigma: 60000.0
+  x_center: 370000.0
+  y_center: 370000.0
+
+tracers:
+  - key: "tracer"
+    name: "cylinder"
+    params:
+      c0: 1.0
+      radius: 120000.0
+      x_offset: 40000.0
+      y_offset: -20000.0
+
+boundary_conditions:
+  north: "radiative"
+  south: "radiative"
+  east: "radiative"
+  west: "radiative"
+
+output:
+  enabled: true
+  directory: "docs/aibrain/calibration/T-FT/python"
+
+communication:
+  enable_zmq: false

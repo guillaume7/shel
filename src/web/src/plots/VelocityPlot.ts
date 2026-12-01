@@ -79,7 +79,7 @@ export class VelocityPlot {
     }
 
     clear(): void {
-        Plotly.restyle(this.plotDiv, { z: [[]] }, 0);
+        Plotly.restyle(this.plotDiv, { z: [[[0]]] }, 0);
         // Reset title to initial state
         Plotly.relayout(this.plotDiv, { title: 'Velocity Magnitude' });
     }

@@ -25,8 +25,10 @@ from ..factory import VELOCITY_REGISTRY
 
 
 class GeostrophicVelocity(VelocityIC):
-    def __init__(self, gravity: float = 9.81):
+    def __init__(self, gravity: float = 9.81, sigma_x: float = 1.0, sigma_y: float = 1.0):
         self.g = gravity
+        self.sigma_x = sigma_x
+        self.sigma_y = sigma_y
 
     def build(self, grid, **params) -> tuple[NDArray, NDArray]:
         eta = params.get("eta")
@@ -37,16 +39,18 @@ class GeostrophicVelocity(VelocityIC):
         u = np.zeros((ny, nx + 1))
         v = np.zeros((ny + 1, nx))
         f_safe = np.where(coriolis == 0.0, 1e-12, coriolis)
-        # Central indices (zero-based) corresponding to MATLAB j_L=i_L=floor(N/2)+1 (1-based)
-        j_c = ny // 2
-        i_c = nx // 2
         # Index grids (T grid indexing)
         j_idx = np.arange(ny).reshape(ny, 1)
         i_idx = np.arange(nx).reshape(1, nx)
-        sigma_x = 1.0
-        sigma_y = 1.0
-        ug = (self.g / f_safe) * ((j_idx - j_c) / (sigma_y**2)) * eta  # (ny, nx)
-        vg = -(self.g / f_safe) * ((i_idx - i_c) / (sigma_x**2)) * eta  # (ny, nx)
+        
+        # Geostrophic evaluation occurs exactly at analytical T-cell coordinates
+        # and assumes bump center at exactly (nx*dx/2, ny*dy/2).
+        # We compute relative physical distance:
+        X_T_dist = (i_idx + 0.5 - nx / 2) * grid.dx
+        Y_T_dist = (j_idx + 0.5 - ny / 2) * grid.dy
+        
+        ug = (self.g / f_safe) * (2 * Y_T_dist / (self.sigma_y**2)) * eta  # (ny, nx)
+        vg = -(self.g / f_safe) * (2 * X_T_dist / (self.sigma_x**2)) * eta  # (ny, nx)
         # Interpolate T -> U (average adjacent T columns)
         u[:, 1:-1] = 0.5 * (ug[:, :-1] + ug[:, 1:])
         # Interpolate T -> V (average adjacent T rows)

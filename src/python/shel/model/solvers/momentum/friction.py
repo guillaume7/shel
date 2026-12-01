@@ -23,4 +23,48 @@ def bottom_drag_tendency(U: Array, V: Array, r: float) -> tuple[Array, Array]:
     return -r * U, -r * V
 
 
-__all__ = ["bottom_drag_tendency"]
+def bottomstress_loglaw(
+    u: Array,
+    v: Array,
+    H: Array,
+    *,
+    lb: float,
+    karman: float,
+) -> Array:
+    """Compute MATLAB-style bottom stress from a log-law drag coefficient.
+
+    Matches ``bottomstress.m``:
+      cd = max((karman / log((0.5*H + lb)/lb))^2, 0.0025)
+      stress = cd * sqrt(u^2 + v^2) * u
+    """
+    depth = np.maximum(H, 1e-12)
+    ratio = (0.5 * depth + lb) / lb
+    cd = karman / np.log(np.maximum(ratio, 1.0 + 1e-12))
+    cd = np.maximum(cd * cd, 0.0025)
+    return cd * np.sqrt(u * u + v * v) * u
+
+
+def apply_nonreversing_bottomstress_limiter(
+    rhs: Array,
+    stress: Array,
+    mask: Array,
+) -> Array:
+    """Apply MATLAB non-reversal limiter for bottom stress.
+
+    For each point, if ``(rhs - mask*stress) / rhs > 0`` keep the subtraction,
+    else set RHS to zero. Points with ``rhs == 0`` remain unchanged.
+    """
+    corrected = rhs - mask * stress
+    out = np.array(rhs, copy=True)
+    nonzero = np.abs(rhs) > 0.0
+    ratio = np.zeros_like(rhs)
+    ratio[nonzero] = corrected[nonzero] / rhs[nonzero]
+    out[nonzero] = np.where(ratio[nonzero] > 0.0, corrected[nonzero], 0.0)
+    return out
+
+
+__all__ = [
+    "bottom_drag_tendency",
+    "bottomstress_loglaw",
+    "apply_nonreversing_bottomstress_limiter",
+]

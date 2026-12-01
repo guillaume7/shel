@@ -9,6 +9,8 @@ import logging
 from enum import Enum
 from typing import Any, Dict, Optional
 
+import numpy as np
+
 from shel.model.model_runner import ModelRunner
 from shel.web.publisher import WebSocketPublisher
 
@@ -69,6 +71,7 @@ class SolverManager:
                 "viscosity": 0.0,
                 "coriolis_parameter": 1.01e-4,
                 "h0": 10.0,
+                "open_boundary_numerics": "matlab",
             },
             "physics": {},
             "initial_conditions": {
@@ -77,18 +80,10 @@ class SolverManager:
                 "sigma": 20000.0,
             },
             "boundary_conditions": {
-                "waterlevel": {
-                    "north": "radiation",
-                    "south": "radiation",
-                    "east": "radiation",
-                    "west": "radiation",
-                },
-                "momentum": {
-                    "north": "radiation",
-                    "south": "radiation",
-                    "east": "radiation",
-                    "west": "radiation",
-                },
+                "north": "radiative",
+                "south": "radiative",
+                "east": "radiative",
+                "west": "radiative",
             },
         }
 
@@ -121,6 +116,7 @@ class SolverManager:
             # Resume from pause
             self.pause_event.set()
             self.state = SolverState.RUNNING
+            self.publisher.publish_solver_state("running")
             logger.info("Solver resumed")
             return
 
@@ -138,6 +134,7 @@ class SolverManager:
             logger.error("Failed to create solver task: %s", e)
             self.state = SolverState.IDLE
             raise
+        self.publisher.publish_solver_state("running")
         logger.info("Solver started")
 
     async def pause(self):
@@ -147,6 +144,7 @@ class SolverManager:
 
         self.state = SolverState.PAUSED
         self.pause_event.clear()
+        self.publisher.publish_solver_state("paused")
         logger.info("Solver paused")
 
     async def stop(self):
@@ -165,6 +163,7 @@ class SolverManager:
                 pass
             self.task = None
 
+        self.publisher.publish_solver_state("stopped")
         logger.info("Solver stopped (state preserved)")
 
     async def reset(self):
@@ -176,7 +175,79 @@ class SolverManager:
         self.total_steps = 0
         self.state = SolverState.IDLE
         self.pause_event.set()  # Ensure new start is not blocked
+        self.publisher.publish_solver_state("idle")
         logger.info("Solver reset complete")
+
+    async def step(self, n: int = 1):
+        """
+        Advance the simulation by exactly n steps (step-by-step trace mode).
+
+        Initialises the model on first call if it has not been started yet.
+        Publishes a trace event and full state update after each step.
+
+        Args:
+            n: Number of steps to advance (default 1)
+        """
+        if self.state == SolverState.RUNNING:
+            raise RuntimeError("Solver is running – pause or stop it before stepping")
+
+        # Lazy initialisation
+        if self.runner is None:
+            loop = asyncio.get_running_loop()
+            self.publisher.set_event_loop(loop)
+            self.runner = ModelRunner(self.config)
+            self.runner._publisher = self.publisher
+            self.runner.initialize()
+            self.total_steps = self.config["model"]["num_steps"]
+            self.state = SolverState.PAUSED
+            self._publish_state(0)
+            self._publish_trace(0)
+            self.publisher.publish_solver_state("paused")
+            logger.info("Model initialised for step-by-step execution")
+
+        steps_done = 0
+        for _ in range(n):
+            if self.current_step >= self.total_steps:
+                logger.info("Simulation already at final step")
+                break
+            self.runner._advance_timestep()
+            await asyncio.sleep(0.001)
+            self.runner.state.time += self.runner.dt
+            self.current_step += 1
+            self._publish_trace(self.current_step)
+            steps_done += 1
+
+        # Publish full state after the batch
+        self._publish_state(self.current_step)
+
+        if self.current_step >= self.total_steps:
+            self.state = SolverState.IDLE
+            self.publisher.publish_solver_state("idle")
+            logger.info("Simulation complete (step-through)")
+
+        logger.info("Stepped %d steps → now at step %d", steps_done, self.current_step)
+
+    def _publish_trace(self, step: int):
+        """
+        Publish a lightweight trace event for the current step.
+
+        Args:
+            step: Current step index
+        """
+        if not self.runner or not self.runner.state:
+            return
+        state = self.runner.state
+        t = state.time
+        try:
+            eta_max = float(np.abs(state.eta).max()) if state.eta is not None else 0.0
+        except Exception:
+            eta_max = 0.0
+        try:
+            ke = float(state.compute_kinetic_energy())
+            pe = float(state.compute_potential_energy())
+        except Exception:
+            ke, pe = 0.0, 0.0
+        self.publisher.publish_trace_event(step, t, eta_max, ke, pe)
 
     async def _run_solver(self):
         """Run the solver in the background."""
@@ -202,7 +273,7 @@ class SolverManager:
             output_interval = self.config["model"].get("output_interval", 10)
 
             logger.info("Starting simulation loop for %d steps", num_steps)
-            for step in range(1, num_steps + 1):
+            while self.current_step < num_steps:
                 # Check for pause
                 await self.pause_event.wait()
 
@@ -212,22 +283,28 @@ class SolverManager:
                     break
 
                 # Advance one time step
-                if step % output_interval == 0 or step == 1 or step == num_steps:
-                    logger.debug("Advancing step %d", step)
+                next_step = self.current_step + 1
+                if next_step % output_interval == 0 or next_step == 1 or next_step == num_steps:
+                    logger.debug("Advancing step %d", next_step)
                 self.runner._advance_timestep()
+
+                # Yield control to the event loop so HTTP handlers remain responsive
+                await asyncio.sleep(0.001)
 
                 # Update simulation time
                 self.runner.state.time += self.runner.dt
 
-                self.current_step = step
+                self.current_step = next_step
 
                 # Publish state at intervals
-                if step % output_interval == 0 or step == num_steps:
-                    self._publish_state(step)
+                if next_step % output_interval == 0 or next_step == num_steps:
+                    self._publish_state(next_step)
+                    self._publish_trace(next_step)
 
             # Simulation complete
             if self.state == SolverState.RUNNING:
                 self.state = SolverState.IDLE
+                self.publisher.publish_solver_state("idle")
                 logger.info("Simulation complete")
 
         except asyncio.CancelledError:

@@ -1,0 +1,9 @@
+function RHS = ComputeContinuityU(H,u,mask,dx)
+[M,N] = size(H);
+RHS = ( ... 
+            mask(3:M,2:N-1) .* .5 ...
+            .* ( H(3:M,2:N-1) + H(2:M-1,2:N-1) ) .* u(3:M,2:N-1) ... %i+1, i, i+1 
+            - mask(1:M-2,2:N-1) .* .5 ...
+            .* ( H(2:M-1,2:N-1) + H(1:M-2,2:N-1) ) .* u(2:M-1,2:N-1) ... %i, i-1, i 
+        )/dx;
+
