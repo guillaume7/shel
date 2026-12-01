@@ -1,0 +1,1423 @@
+import { BOUNDARY_BIT, type LexiconCategory, type LexiconEntry } from '../../contracts';
+
+/**
+ * Canonical SHEL Geophysics & Numerical Methods Lexicon catalog.
+ * Every equation, variable, algorithm, boundary condition, diagnostic, and SHEL secret recipe
+ * matches the calibrated 2010 MATLAB / Python / Rust WASM solver to machine precision.
+ */
+export const LEXICON_ENTRIES: LexiconEntry[] = [
+  // =========================================================================
+  // 1. GOVERNING EQUATIONS (7)
+  // =========================================================================
+  {
+    id: 'eq-continuity',
+    title: 'Barotropic Volume Continuity Equation',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{\partial \eta}{\partial t} + \nabla \cdot (H \mathbf{u}) = 0`,
+    units: 'm/s',
+    staggerLocation: 'T',
+    summary:
+      'Depth-integrated mass (volume) conservation for an incompressible Boussinesq ocean layer. Diverging horizontal volume transports lower the free surface; converging transports raise it.',
+    equationsLatex: [
+      String.raw`\frac{\partial \eta}{\partial t} + \frac{\partial (Hu)}{\partial x} + \frac{\partial (Hv)}{\partial y} = 0`,
+      String.raw`\mathrm{RHS}_{\eta;i,j} = -\left[\frac{m_{i+1,j}\bar{H}_{i+\frac{1}{2},j}u_{i+\frac{1}{2},j} - m_{i-1,j}\bar{H}_{i-\frac{1}{2},j}u_{i-\frac{1}{2},j}}{\Delta x} + \frac{m_{i,j+1}\bar{H}_{i,j+\frac{1}{2}}v_{i,j+\frac{1}{2}} - m_{i,j-1}\bar{H}_{i,j-\frac{1}{2}}v_{i,j-\frac{1}{2}}}{\Delta y}\right]`,
+    ],
+    numericalNotes: [
+      'Finite-volume flux divergence on the Arakawa C-grid conserves total water volume to floating-point precision in closed domains.',
+      'In canonical SHEL (ComputeContinuity.m:18), RHSeta is evaluated strictly on interior cells (2:M-1, 2:N-1) and identically zeroed on open boundary T-strips.',
+      'Updated first in every leapfrog substep: eta_new = eta_old + 2*dt*RHSeta .* mask, followed immediately by H_new = eta_new + d.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeContinuity.m',
+      'src/python/shel/model/solvers/waterlevel/continuity.py',
+      'src/wasm-engine/src/continuity.rs',
+    ],
+    relatedIds: [
+      'var-eta',
+      'var-h',
+      'algo-cgrid',
+      'algo-leapfrog-asselin',
+      'recipe-rhseta-zero',
+    ],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'eq-momentum-u',
+    title: 'Conservative Zonal (x) Momentum Equation',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{\partial (Hu)}{\partial t} = \mathrm{RHS}_u`,
+    units: 'm^2/s^2',
+    staggerLocation: 'U',
+    summary:
+      'Depth-integrated x-momentum balance in conservative transport (Hu) form, combining nonlinear flux advection, Coriolis deflection, hydrostatic barotropic pressure gradient, horizontal Laplacian eddy viscosity, surface wind stress, and quadratic bottom drag.',
+    equationsLatex: [
+      String.raw`\frac{\partial (Hu)}{\partial t} + \frac{\partial (Huu)}{\partial x} + \frac{\partial (Huv)}{\partial y} - fHv = -gH\frac{\partial \eta}{\partial x} + \nu\left[\frac{\partial}{\partial x}\!\left(H\frac{\partial u}{\partial x}\right) + \frac{\partial}{\partial y}\!\left(H\frac{\partial u}{\partial y}\right)\right] + \frac{\tau_{w,x} - \tau_{b,x}}{\rho_0}`,
+      String.raw`u^{n+1}_{i+\frac{1}{2},j} = m_{u;i+\frac{1}{2},j}\,\frac{u^{n-1}_{i+\frac{1}{2},j}\left(H^{n-1}_{i,j} + H^{n-1}_{i+1,j}\right) + 4\Delta t\,\mathrm{RHS}_{u;i+\frac{1}{2},j}}{H^{n+1}_{i,j} + H^{n+1}_{i+1,j}}`,
+    ],
+    numericalNotes: [
+      'Evaluated on U-faces (i+1/2, j) strictly in the interior (2:M, 2:N-1) before open-boundary passes run.',
+      'Pressure gradient, advection, and Coriolis are evaluated at time level n; viscous Laplacian and bottom friction are evaluated at time level n-1 (u_old, H_old) for leapfrog stability.',
+      'Because ComputeLeapfrog passes dt_arg = 2*dt into ComputeTimeU_FT, the factor 2*dt_arg = 4*dt cancels the un-halved sum (H_i + H_{i+1}) = 2*H_bar.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeSpaceU_CS.m',
+      'src/matlab/model_handles/ComputeTimeU_FT.m',
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: [
+      'eq-momentum-v',
+      'var-u',
+      'algo-flux-advection',
+      'algo-viscosity-hold',
+      'algo-coriolis-4pt',
+      'algo-bottom-limiter',
+    ],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'eq-momentum-v',
+    title: 'Conservative Meridional (y) Momentum Equation',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{\partial (Hv)}{\partial t} = \mathrm{RHS}_v`,
+    units: 'm^2/s^2',
+    staggerLocation: 'V',
+    summary:
+      'Depth-integrated y-momentum balance in conservative transport (Hv) form. In SHEL, it is the exact transpose mirror of the zonal operator with Coriolis sign flipped (-fHu) and dx <-> dy swapped.',
+    equationsLatex: [
+      String.raw`\frac{\partial (Hv)}{\partial t} + \frac{\partial (Hvu)}{\partial x} + \frac{\partial (Hvv)}{\partial y} + fHu = -gH\frac{\partial \eta}{\partial y} + \nu\left[\frac{\partial}{\partial x}\!\left(H\frac{\partial v}{\partial x}\right) + \frac{\partial}{\partial y}\!\left(H\frac{\partial v}{\partial y}\right)\right] + \frac{\tau_{w,y} - \tau_{b,y}}{\rho_0}`,
+      String.raw`v^{n+1}_{i,j+\frac{1}{2}} = m_{v;i,j+\frac{1}{2}}\,\frac{v^{n-1}_{i,j+\frac{1}{2}}\left(H^{n-1}_{i,j} + H^{n-1}_{i,j+1}\right) + 4\Delta t\,\mathrm{RHS}_{v;i,j+\frac{1}{2}}}{H^{n+1}_{i,j} + H^{n+1}_{i,j+1}}`,
+    ],
+    numericalNotes: [
+      'Computed in MATLAB via RHSv = ComputeSpaceU_CS(H\', H_old\', eta\', v\', v_old\', u\', u_old\', mask_v\', dy, dx, -1.)\'.',
+      'Coriolis carries the opposite sign (-fHu on RHS) compared to the zonal equation (+fHv on RHS).',
+      'Evaluated on interior V-faces (2:M-1, 2:N) in MATLAB coordinates, or rows 1..ny-1, cols 1..nx-2 in Python/WASM.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['eq-momentum-u', 'var-v', 'algo-cgrid', 'algo-coriolis-4pt'],
+    stencilPreset: {
+      property: 'momentum_v',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'eq-tracer',
+    title: 'Passive Tracer Advection–Diffusion Equation',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{\partial (HC)}{\partial t} + \nabla\cdot(H\mathbf{u}C) = K\nabla\cdot(H\nabla C)`,
+    units: 'kg/(m^2·s)',
+    staggerLocation: 'T',
+    summary:
+      'Conservative transport equation for a passive scalar concentration C (e.g., dye, temperature anomaly, or salinity proxy) advected by the barotropic velocity field and dispersed by isotropic horizontal diffusivity K.',
+    equationsLatex: [
+      String.raw`\frac{\partial (HC)}{\partial t} + \frac{\partial (HuC)}{\partial x} + \frac{\partial (HvC)}{\partial y} = K\left[\frac{\partial}{\partial x}\!\left(H\frac{\partial C}{\partial x}\right) + \frac{\partial}{\partial y}\!\left(H\frac{\partial C}{\partial y}\right)\right]`,
+      String.raw`C^{n+1}_{i,j} = m_{i,j}\,\frac{H^n_{i,j} C^n_{i,j} + \Delta t_{\mathrm{tr}}\,\mathrm{RHS}_{C;i,j}}{H^{n+1}_{i,j}}`,
+    ],
+    numericalNotes: [
+      'Discretized with first-order upwind face fluxes for advection and centered face gradients for diffusion (ComputeSpaceT_UP_U.m).',
+      'Advances forward-in-time using running time-averaged velocities (u_a, v_a) and an adaptive positivity-preserving time step dttr.',
+      'Default SHEL open boundary uses Dirichlet inflow (C_ext = 0) and zero-gradient outflow (nullgrad = false).',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeTracer_FT.m',
+      'src/matlab/model_handles/ComputeSpaceT_UP_U.m',
+      'src/python/shel/model/solvers/tracer/core.py',
+      'src/wasm-engine/src/tracer.rs',
+    ],
+    relatedIds: ['var-tracer', 'var-k-diff', 'algo-tracer-upwind', 'eq-continuity'],
+    stencilPreset: {
+      property: 'tracer',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'eq-geostrophic',
+    title: 'Geostrophic Balance',
+    category: 'equation',
+    symbolLatex: String.raw`f\,\hat{\mathbf{k}}\times\mathbf{u}_g = -g\nabla\eta`,
+    units: 'm/s^2',
+    staggerLocation: 'T',
+    summary:
+      'Leading-order large-scale steady balance in rotating geophysical flows where the horizontal Coriolis acceleration exactly balances the barotropic surface pressure gradient force.',
+    equationsLatex: [
+      String.raw`u_g = -\frac{g}{f}\frac{\partial \eta}{\partial y}, \qquad v_g = +\frac{g}{f}\frac{\partial \eta}{\partial x}`,
+      String.raw`\mathrm{Ro} = \frac{U}{f L} \ll 1, \qquad L_R = \frac{\sqrt{gH}}{|f|}`,
+    ],
+    numericalNotes: [
+      'In the Northern Hemisphere (f > 0), geostrophic flow circulates clockwise (anticyclonically) around a sea-surface high (eta > 0) and counterclockwise (cyclonically) around a low.',
+      'During geostrophic adjustment of a Gaussian elevation bump in an open rotating basin, roughly 1/3 of initial total energy remains trapped in a balanced eddy while 2/3 radiates away as Poincaré/gravity waves.',
+      'Used by SHEL geostrophic initial condition presets (IC-G / geostrophic_gyre) to initialize balanced vortices without strong initial gravity-wave shock.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/ic.rs',
+    ],
+    relatedIds: ['var-f-beta', 'eq-pv', 'algo-coriolis-4pt', 'diag-okubo-weiss'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'eq-pv',
+    title: 'Shallow-Water Potential Vorticity Conservation',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{Dq}{Dt} = 0, \qquad q = \frac{\zeta + f}{H}`,
+    units: '1/(m·s)',
+    staggerLocation: 'W',
+    summary:
+      'In an inviscid, unforced shallow-water layer, Ertel barotropic potential vorticity q is materially conserved following fluid columns. Stretching a water column (increasing H) increases absolute vorticity (zeta + f).',
+    equationsLatex: [
+      String.raw`\frac{\partial q}{\partial t} + u\frac{\partial q}{\partial x} + v\frac{\partial q}{\partial y} = 0, \qquad q = \frac{\zeta + f}{H}`,
+      String.raw`\zeta = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}`,
+    ],
+    numericalNotes: [
+      'Explains topographic steering over seamounts and ridges (Taylor columns) and Rossby wave propagation on a beta-plane.',
+      'Because SHEL uses flux-form Kantha & Clayson advection (not Arakawa-Lamb potential-enstrophy conserving advection), PV drift over long runs provides a sensitive diagnostic of numerical dissipation.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/computePotentialVorticity_w.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['diag-pv', 'diag-curl', 'var-f-beta', 'eq-geostrophic'],
+  },
+  {
+    id: 'eq-energy',
+    title: 'Mechanical Energy Budget (Ek, Ep, Et)',
+    category: 'equation',
+    symbolLatex: String.raw`E_t = E_k + E_p`,
+    units: 'J',
+    staggerLocation: 'scalar',
+    summary:
+      'Domain-integrated barotropic mechanical energy decomposed into Available Potential Energy (Ep) stored in free-surface displacement and Kinetic Energy (Ek) carried by depth-integrated horizontal currents.',
+    equationsLatex: [
+      String.raw`E_p = \frac{1}{2}\rho_0 g \iint_{\Omega} \eta^2\,dx\,dy, \qquad E_k = \frac{1}{2}\rho_0 \iint_{\Omega} H\left(u^2 + v^2\right)dx\,dy`,
+      String.raw`\mathrm{APE}_0^{\text{Gauss}} = \frac{\rho_0 g}{4}\pi\sigma_x\sigma_y h_0^2, \qquad T_\sigma = \frac{\sigma^2}{\nu}`,
+    ],
+    numericalNotes: [
+      'For the Gaussian bump benchmark, initial APE is analytically integrable, making E_t / E_t(0) a sharp verification test for conservation and viscous decay.',
+      'In the physical-viscosity-dominated regime (Pe_num << 1), normalized total energy decays along the universal curve E_t/E_0(t/T_sigma) = 1 - t/T_sigma.',
+      'Under open radiative boundaries, outward wave energy flux steadily drains E_t toward zero (non-rotating) or toward the balanced geostrophic residual (~1/3 E_0).',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['var-eta', 'var-nu', 'var-g-rho0', 'eq-geostrophic'],
+  },
+
+  // =========================================================================
+  // 2. PHYSICAL & NUMERICAL VARIABLES (15)
+  // =========================================================================
+  {
+    id: 'var-eta',
+    title: 'Free-Surface Elevation Anomaly (η)',
+    category: 'variable',
+    symbolLatex: String.raw`\eta(x,y,t)`,
+    units: 'm',
+    staggerLocation: 'T',
+    summary:
+      'Vertical displacement of the sea surface relative to the undisturbed resting reference geopotential surface z = 0. Positive upward; governs barotropic pressure gradients.',
+    equationsLatex: [
+      String.raw`H(x,y,t) = d(x,y) + \eta(x,y,t), \qquad p(z) = \rho_0 g (\eta - z)`,
+    ],
+    numericalNotes: [
+      'Located at T-cell centers (i, j) with array shape (ny, nx) in Python/WASM and (M, N) in MATLAB.',
+      'Hydrostatic shallow-water validity requires small amplitude-to-depth ratio |eta| << d in canonical fixed-mask mode; wetting & drying relaxes this near shorelines.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/contracts/scenario.ts',
+      'src/wasm-engine/src/continuity.rs',
+    ],
+    relatedIds: ['var-d', 'var-h', 'eq-continuity', 'obc-radiative'],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'var-d',
+    title: 'Resting Bathymetry Depth (d)',
+    category: 'variable',
+    symbolLatex: String.raw`d(x,y)`,
+    units: 'm',
+    staggerLocation: 'T',
+    summary:
+      'Static depth of the seabed below the resting sea surface z = 0. Positive underwater (d > 0) and negative for elevated terrain / dry land (d < 0).',
+    equationsLatex: [
+      String.raw`z_{\text{bed}}(x,y) = -d(x,y), \qquad m_{i,j} = \mathbf{1}\!\left[d_{i,j} \ge 0\right]`,
+    ],
+    numericalNotes: [
+      'Canonical SHEL uses d = -99 as a static land sentinel when wettingDrying.enabled == false.',
+      'When wetting & drying is enabled, realistic negative d represents dry terrain elevation above z = 0 that can flood if neighboring eta > -d + hDry.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/fillfields.m',
+      'src/wasm-engine/src/ic.rs',
+    ],
+    relatedIds: ['var-h', 'var-eta', 'algo-wetting-drying', 'bc-closed-noslip-freeslip'],
+  },
+  {
+    id: 'var-h',
+    title: 'Total Water-Column Depth (H)',
+    category: 'variable',
+    symbolLatex: String.raw`H(x,y,t) = d(x,y) + \eta(x,y,t)`,
+    units: 'm',
+    staggerLocation: 'T',
+    summary:
+      'Instantaneous thickness of the active water column from seabed z = -d to free surface z = eta. Controls gravity-wave celerity c = sqrt(gH) and conservative momentum transport Hu.',
+    equationsLatex: [
+      String.raw`H_{i,j}^{n+1} = d_{i,j} + \eta_{i,j}^{n+1}, \qquad \bar{H}_{i+\frac{1}{2},j} = \frac{H_{i,j} + H_{i+1,j}}{2}`,
+    ],
+    numericalNotes: [
+      'H_new is computed without multiplying by mask_t so land cells retain H = -99 in canonical MATLAB parity mode.',
+      'Crucially, H_old is cycled UNFILTERED (H_old = H) while eta_old is Robert–Asselin filtered!',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/wasm-engine/src/stepper.rs',
+    ],
+    relatedIds: ['var-d', 'var-eta', 'recipe-hold-unfiltered', 'recipe-obc-order'],
+  },
+  {
+    id: 'var-u',
+    title: 'Zonal Depth-Averaged Velocity (u)',
+    category: 'variable',
+    symbolLatex: String.raw`u(x,y,t)`,
+    units: 'm/s',
+    staggerLocation: 'U',
+    summary:
+      'Eastward (x-direction) depth-averaged horizontal velocity component defined on vertical cell interfaces (U-faces) halfway between adjacent T-cells.',
+    equationsLatex: [
+      String.raw`u_{i+\frac{1}{2},j} = \frac{1}{H}\int_{-d}^{\eta} \tilde{u}(x,y,z,t)\,dz`,
+    ],
+    numericalNotes: [
+      'Array shape is (ny, nx + 1) in Python/WASM and (M + 1, N) in MATLAB under NVOE staggering.',
+      'Faces u(:, 0) and u(:, nx) lie outside the West and East boundary T-cells respectively.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['var-v', 'eq-momentum-u', 'algo-cgrid', 'obc-flather'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'var-v',
+    title: 'Meridional Depth-Averaged Velocity (v)',
+    category: 'variable',
+    symbolLatex: String.raw`v(x,y,t)`,
+    units: 'm/s',
+    staggerLocation: 'V',
+    summary:
+      'Northward (y-direction) depth-averaged horizontal velocity component defined on horizontal cell interfaces (V-faces) halfway between South and North neighbor T-cells.',
+    equationsLatex: [
+      String.raw`v_{i,j+\frac{1}{2}} = \frac{1}{H}\int_{-d}^{\eta} \tilde{v}(x,y,z,t)\,dz`,
+    ],
+    numericalNotes: [
+      'Array shape is (ny + 1, nx) in Python/WASM and (M, N + 1) in MATLAB under NVOE staggering.',
+      'Faces v(0, :) and v(ny, :) lie outside the South and North boundary T-cells respectively.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['var-u', 'eq-momentum-v', 'algo-cgrid', 'obc-flather'],
+    stencilPreset: {
+      property: 'momentum_v',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'var-f-beta',
+    title: 'Coriolis Parameter (f) & Planetary β-Plane',
+    category: 'variable',
+    symbolLatex: String.raw`f(y) = f_0 + \beta\,(y - y_0)`,
+    units: '1/s',
+    staggerLocation: 'T',
+    summary:
+      'Vertical component of planetary vorticity due to Earth rotation. Constant on an f-plane (geostrophic eddies, inertial oscillations) and linearly varying with latitude on a beta-plane (westward Rossby waves and western intensification).',
+    equationsLatex: [
+      String.raw`f_0 = 2\Omega\sin\phi_0, \qquad \beta = \frac{2\Omega\cos\phi_0}{R_E}`,
+      String.raw`\Omega = 7.2921\times 10^{-5}\;\mathrm{s}^{-1}, \qquad R_E \approx 6.371\times 10^6\;\mathrm{m}`,
+    ],
+    numericalNotes: [
+      'At mid-latitude 43.3°N (classic SHEL benchmark), f_0 ≈ 1.0e-4 s^-1 (inertial period ~17.5 h) and beta ≈ 1.67e-11 m^-1 s^-1.',
+      'Interpolated from T-cells to U/V faces when spatially varying on a beta-plane.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['eq-geostrophic', 'eq-pv', 'algo-coriolis-4pt', 'diag-pv'],
+  },
+  {
+    id: 'var-g-rho0',
+    title: 'Gravity (g) & Reference Seawater Density (ρ₀)',
+    category: 'variable',
+    symbolLatex: String.raw`g = 9.81\;\mathrm{m/s}^2,\quad \rho_0 = 1033\;\mathrm{kg/m}^3`,
+    units: 'm/s^2, kg/m^3',
+    staggerLocation: 'scalar',
+    summary:
+      'Gravitational acceleration sets the restoring barotropic pressure force and gravity-wave speed c = sqrt(gH); Boussinesq reference seawater density rho_0 scales surface wind stress and domain mechanical energy.',
+    equationsLatex: [
+      String.raw`c = \sqrt{gH}, \qquad \frac{\boldsymbol{\tau}_w}{\rho_0} = C_a \frac{\rho_a}{\rho_0}|\mathbf{U}_w|\mathbf{U}_w`,
+    ],
+    numericalNotes: [
+      'SHEL canonical defaults are g = 9.81 m/s^2 and rho_0 = 1033.0 kg/m^3 (standard coastal seawater).',
+      'Increasing g raises wave celerity c = sqrt(gH) and tightens the gravity-wave CFL time-step limit.',
+    ],
+    codeRefs: ['src/web-lab/src/contracts/scenario.ts'],
+    relatedIds: ['var-cfl', 'var-wind-stress', 'eq-energy', 'var-froude'],
+  },
+  {
+    id: 'var-nu',
+    title: 'Horizontal Eddy Viscosity (ν) & Grid Péclet Criterion',
+    category: 'variable',
+    symbolLatex: String.raw`\nu,\qquad \mathrm{Pe}_{\mathrm{num}} = \frac{U\,\Delta x}{2\nu}`,
+    units: 'm^2/s',
+    staggerLocation: 'scalar',
+    summary:
+      'Subgrid-scale horizontal turbulent momentum diffusivity damping grid-scale shear and controlling viscous boundary layers along no-slip walls.',
+    equationsLatex: [
+      String.raw`\mathrm{Pe}_{\mathrm{num}} = \frac{U\,\Delta x}{2\nu} \ll 1 \quad\text{(physical viscosity dominates numerical diffusion)}`,
+      String.raw`\Delta t_{\mathrm{visc}} \le \frac{1}{4\nu\left(\Delta x^{-2} + \Delta y^{-2}\right)}`,
+    ],
+    numericalNotes: [
+      'In the 2010 SHEL bump study, three regimes emerged: numerical-diffusion-dominated (nu < 200 m^2/s), transition (200–2000 m^2/s), and physical-viscosity-dominated (nu >= 2000 m^2/s).',
+      'Evaluated at time level n-1 (Dufort–Frankel/lagged explicit style) because centered-in-time diffusion in leapfrog is unconditionally unstable.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/momentum/diffusion.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['algo-viscosity-hold', 'eq-energy', 'var-cfl', 'bc-closed-noslip-freeslip'],
+  },
+  {
+    id: 'var-k-diff',
+    title: 'Tracer Horizontal Diffusivity (K)',
+    category: 'variable',
+    symbolLatex: String.raw`K\;\;(\nu_T)`,
+    units: 'm^2/s',
+    staggerLocation: 'scalar',
+    summary:
+      'Isotropic horizontal eddy diffusivity for passive scalar mixing across T-cell interfaces. Acts alongside implicit numerical diffusion of first-order upwind advection.',
+    equationsLatex: [
+      String.raw`F^{\mathrm{diff}}_{i+\frac{1}{2},j} = -\frac{K}{\Delta x}\,\bar{H}_{i+\frac{1}{2},j}\left(C_{i+1,j} - C_{i,j}\right)`,
+    ],
+    numericalNotes: [
+      'In ComputeFaceFluxT_UP, the diffusive flux enters directly as (K/dx)*(C_L - C_R) multiplied by interface depth H_m.',
+      'Large K increases negative tracer tendencies and automatically reduces the adaptive tracer sub-step dttr to preserve positivity.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/tracer/core.py',
+      'src/wasm-engine/src/tracer.rs',
+    ],
+    relatedIds: ['eq-tracer', 'var-tracer', 'algo-tracer-upwind'],
+  },
+  {
+    id: 'var-tracer',
+    title: 'Passive Scalar Tracer Concentration (C)',
+    category: 'variable',
+    symbolLatex: String.raw`C(x,y,t)`,
+    units: 'kg/m^3',
+    staggerLocation: 'T',
+    summary:
+      'Non-reactive scalar field carried by the barotropic circulation without feeding back on water density or pressure gradients. Ideal for visualizing Lagrangian stirring, plumes, and boundary exchange.',
+    equationsLatex: [
+      String.raw`M_C(t) = \iint_{\Omega} H(x,y,t)\,C(x,y,t)\,dx\,dy`,
+    ],
+    numericalNotes: [
+      'Stored at T-cell centers (i, j) with shape (ny, nx).',
+      'Total tracer inventory M_C is conserved to machine precision in closed domains because upwind/diffusive fluxes telescope across interior faces.',
+    ],
+    codeRefs: [
+      'src/python/shel/model/solvers/tracer/core.py',
+      'src/wasm-engine/src/tracer.rs',
+    ],
+    relatedIds: ['eq-tracer', 'var-k-diff', 'algo-tracer-upwind'],
+    stencilPreset: {
+      property: 'tracer',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'var-wind-stress',
+    title: 'Surface Wind Stress (τ_w) & Piecewise Drag (C_a)',
+    category: 'variable',
+    symbolLatex: String.raw`\frac{\boldsymbol{\tau}_w}{\rho_0} = C_a(|\mathbf{U}_w|)\frac{\rho_a}{\rho_0}|\mathbf{U}_w|\mathbf{U}_w`,
+    units: 'N/m^2',
+    staggerLocation: 'U',
+    summary:
+      'Atmospheric momentum flux imparted to the ocean surface by 10-m wind velocity U_w, parameterized in SHEL with a piecewise-empirical drag coefficient changing slope at 6 m/s.',
+    equationsLatex: [
+      String.raw`C_a(W) = \begin{cases} 1.1\times 10^{-3}, & W < 6\;\mathrm{m/s} \\ (0.61 + 0.063\,W)\times 10^{-3}, & W \ge 6\;\mathrm{m/s} \end{cases}`,
+    ],
+    numericalNotes: [
+      'Added directly to masked momentum RHS: RHSu += mask_u * tau_u / rho_0.',
+      'Drives Ekman setup, coastal upwelling/downwelling tilt, and wind-driven basin gyres.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/windstress.m',
+      'src/python/shel/model/forcings/surface.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['eq-momentum-u', 'eq-momentum-v', 'var-g-rho0', 'var-bottom-stress'],
+  },
+  {
+    id: 'var-bottom-stress',
+    title: 'Bottom Friction Stress (τ_b), Roughness (l_b) & Von Kármán (κ)',
+    category: 'variable',
+    symbolLatex: String.raw`\frac{\boldsymbol{\tau}_b}{\rho_0} = C_D |\mathbf{u}|\mathbf{u},\qquad C_D = \max\!\left[\left(\frac{\kappa}{\ln\!\frac{0.5H+l_b}{l_b}}\right)^2,\,0.0025\right]`,
+    units: 'N/m^2',
+    staggerLocation: 'U',
+    summary:
+      'Quadratic turbulent boundary-layer drag at the seabed computed from the logarithmic law of the wall using bottom roughness length l_b (default 0.01 m) and Von Kármán constant κ = 0.4.',
+    equationsLatex: [
+      String.raw`C_D(H) = \max\!\left[\left(\frac{\kappa}{\ln\big((0.5\,H + l_b)/l_b\big)}\right)^2,\; 0.0025\right], \qquad \kappa = 0.4`,
+      String.raw`\frac{\tau_{b,x}}{\rho_0} = C_D(H^{n-1}_u)\sqrt{(u^{n-1})^2 + (\bar{v}^{n-1})^2}\;u^{n-1}`,
+    ],
+    numericalNotes: [
+      'Evaluated at time level n-1 (u_old, v_old, H_old) for explicit leapfrog stability.',
+      'Guarded by SHEL\'s non-reversal limiter so excessive shallow-water drag cannot flip velocity sign in a single step.',
+      'SHEL also supports a legacy linear Rayleigh drag option (-r * u) for analytic Stommel gyre experiments.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/bottomstress.m',
+      'src/python/shel/model/solvers/momentum/friction.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['algo-bottom-limiter', 'eq-momentum-u', 'algo-wetting-drying'],
+  },
+  {
+    id: 'var-asselin-nu',
+    title: 'Robert–Asselin Time Filter Coefficient (ν_A / γ)',
+    category: 'variable',
+    symbolLatex: String.raw`\nu_A \in [0, 0.25]\quad (\text{canonical } \gamma = 0.1)`,
+    units: '1',
+    staggerLocation: 'scalar',
+    summary:
+      'Weak three-level temporal smoother applied after every leapfrog step to suppress the spurious 2*dt computational mode that decouples odd and even time levels.',
+    equationsLatex: [
+      String.raw`\tilde{\phi}^n = \phi^n + \frac{\nu_A}{2}\left(\phi^{n-1} - 2\phi^n + \phi^{n+1}\right)`,
+    ],
+    numericalNotes: [
+      'SHEL canonical value is nu_A = gamma = 0.1 (factor 0.05 multiplying the second temporal difference).',
+      'Applied to full eta, u, and v arrays (including boundaries), but NEVER applied to total depth H.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/wasm-engine/src/stepper.rs',
+    ],
+    relatedIds: ['algo-leapfrog-asselin', 'recipe-hold-unfiltered', 'var-cfl'],
+  },
+  {
+    id: 'var-cfl',
+    title: 'Gravity-Wave CFL Number & Stability Guard',
+    category: 'variable',
+    symbolLatex: String.raw`\mathrm{CFL} = \Delta t\left(\sqrt{gH_{\max}} + |\mathbf{u}|_{\max}\right)\left(\frac{1}{\Delta x} + \frac{1}{\Delta y}\right) < 1`,
+    units: '1',
+    staggerLocation: 'scalar',
+    summary:
+      'Courant–Friedrichs–Lewy stability condition bounding the explicit time step dt so external surface gravity waves travel less than one grid cell per step.',
+    equationsLatex: [
+      String.raw`\mathrm{CFL}_{2\mathrm{D}} = \Delta t\left(\sqrt{g H_{\max}} + V_{\max}\right)\left(\frac{1}{\Delta x} + \frac{1}{\Delta y}\right) < 1.0`,
+      String.raw`\Delta t_{\max} \approx \frac{0.7}{\left(\sqrt{g H_{\max}} + V_{\max}\right)\left(\Delta x^{-1} + \Delta y^{-1}\right)}`,
+    ],
+    numericalNotes: [
+      'For leapfrog on a 2D square grid, theoretical neutral stability is CFL <= 1/sqrt(2) ≈ 0.707; Robert–Asselin filtering slightly lowers the limit.',
+      'Deepening bathymetry H or shrinking dx/dy increases wave speed per cell and requires proportionally smaller dt.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/diagnostics.rs',
+      'src/web-lab/src/contracts/worker.ts',
+    ],
+    relatedIds: ['var-g-rho0', 'var-froude', 'algo-leapfrog-asselin', 'var-nu'],
+  },
+  {
+    id: 'var-froude',
+    title: 'Barotropic Froude Number (Fr)',
+    category: 'variable',
+    symbolLatex: String.raw`\mathrm{Fr} = \frac{|\mathbf{u}|}{\sqrt{gH}}`,
+    units: '1',
+    staggerLocation: 'T',
+    summary:
+      'Dimensionless ratio of bulk fluid speed to shallow-water gravity-wave celerity. Subcritical (Fr < 1) flows transmit gravity waves upstream; supercritical (Fr > 1) flows sweep all waves downstream.',
+    equationsLatex: [
+      String.raw`\mathrm{Fr} = \frac{U}{c} = \frac{\sqrt{u^2 + v^2}}{\sqrt{gH}}, \qquad \mathrm{Fr}_{\text{bump}} \sim \frac{h_0}{2H}`,
+    ],
+    numericalNotes: [
+      'In the Gaussian bump similitude analysis, wake velocity scales as U_0 ~ (h_0/2)*sqrt(g/H), yielding Fr ~ h_0 / (2H).',
+      'Most coastal barotropic ocean flows are strongly subcritical (Fr << 1), ensuring Flather characteristic radiation remains well-posed.',
+    ],
+    codeRefs: ['src/wasm-engine/src/diagnostics.rs'],
+    relatedIds: ['var-g-rho0', 'var-cfl', 'obc-flather'],
+  },
+
+  // =========================================================================
+  // 3. NUMERICAL ALGORITHMS (8)
+  // =========================================================================
+  {
+    id: 'algo-cgrid',
+    title: 'Arakawa C-Grid Staggering & NVOE Topology',
+    category: 'algorithm',
+    symbolLatex: String.raw`T_{i,j},\;\; U_{i\pm\frac{1}{2},j},\;\; V_{i,j\pm\frac{1}{2}},\;\; W_{i\pm\frac{1}{2},j\pm\frac{1}{2}}`,
+    staggerLocation: 'T',
+    summary:
+      'Horizontal spatial staggering placing elevations/depths/tracers at cell centers (T), normal velocities on cell edges (U, V), and vorticity/PV at cell corners (W). Eliminates checkerboard pressure modes and yields optimal gravity-wave dispersion.',
+    equationsLatex: [
+      String.raw`\text{Python / WASM: } T\in\mathbb{R}^{n_y\times n_x},\; U\in\mathbb{R}^{n_y\times(n_x+1)},\; V\in\mathbb{R}^{(n_y+1)\times n_x},\; W\in\mathbb{R}^{(n_y+1)\times(n_x+1)}`,
+      String.raw`\text{MATLAB }\leftrightarrow\text{ Python mapping: } A_{\text{MATLAB}}(i,j) = A_{\text{Py}}[j-1,\, i-1]`,
+    ],
+    numericalNotes: [
+      'SHEL uses Herzfeld (2008) NVOE (Normal Velocity Outside of Elevation node) with NO external ghost halo: u(0,:) lies outside West eta(0,:) and u(nx,:) lies outside East eta(nx-1,:).',
+      'Pressure gradients d(eta)/dx fall naturally on U-faces and divergences d(Hu)/dx fall naturally on T-cells with compact 2-point stencils.',
+      'Only Coriolis requires 4-point cross-averaging between U and V faces.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/makecoordinates.m',
+      'src/python/shel/model/grid/core.py',
+      'src/wasm-engine/src/grid.rs',
+    ],
+    relatedIds: [
+      'eq-continuity',
+      'algo-coriolis-4pt',
+      'bc-closed-noslip-freeslip',
+      'recipe-rhseta-zero',
+    ],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-leapfrog-asselin',
+    title: 'CTCS Leapfrog + Robert–Asselin Filter',
+    category: 'algorithm',
+    symbolLatex: String.raw`\phi^{n+1} = \phi^{n-1} + 2\Delta t\,\mathrm{RHS}(\phi^n, \phi^{n-1})`,
+    staggerLocation: 'T',
+    summary:
+      'Second-order Centered-in-Time, Centered-in-Space (CTCS) explicit time integration paired with a Robert–Asselin filter to damp the leapfrog computational mode while preserving nearly neutral gravity-wave phase accuracy.',
+    equationsLatex: [
+      String.raw`\eta^{n+1} = \eta^{n-1} + 2\Delta t\,\mathrm{RHS}_\eta(\mathbf{u}^n, H^n)\,\cdot m_T, \qquad H^{n+1} = \eta^{n+1} + d`,
+      String.raw`u^{n+1} = m_u\,\frac{u^{n-1}(H^{n-1}_L + H^{n-1}_R) + 4\Delta t\,\mathrm{RHS}_u}{H^{n+1}_L + H^{n+1}_R}`,
+      String.raw`\tilde{\phi}^n = \phi^n + \frac{\nu_A}{2}\left(\phi^{n-1} - 2\phi^n + \phi^{n+1}\right)`,
+    ],
+    numericalNotes: [
+      'Startup step uses forward Euler (dt_arg = dt, *_old = *) to bootstrap level n=1 from level n=0; subsequent steps leapfrog with dt_arg = 2*dt.',
+      'Factor-of-4 cancellation: passing dt_arg = 2*dt into 2*dt_arg*RHSu gives 4*dt*RHSu, which balances the un-halved sum (H_L + H_R) = 2*H_u in both numerator and denominator.',
+      'CRITICAL: H_old is cycled unfiltered (H_old = H) while eta_old, u_old, v_old receive the Asselin-filtered state.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/matlab/model_handles/ComputeTimeU_FT.m',
+      'src/wasm-engine/src/stepper.rs',
+    ],
+    relatedIds: [
+      'var-asselin-nu',
+      'recipe-hold-unfiltered',
+      'recipe-obc-order',
+      'var-cfl',
+    ],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-flux-advection',
+    title: 'Masked Flux-Form Conservative Momentum Advection',
+    category: 'algorithm',
+    symbolLatex: String.raw`A_u = -\frac{\partial (Huu)}{\partial x} - \frac{\partial (Huv)}{\partial y}`,
+    staggerLocation: 'U',
+    summary:
+      'Centered conservative momentum flux divergence (Kantha & Clayson 2000) discretized on U/V faces with explicit neighbor face-mask weighting so momentum fluxes vanish cleanly at coastal boundaries.',
+    equationsLatex: [
+      String.raw`A_{u,x} = -\frac{1}{4\Delta x}\left[m_{u;i+\frac{3}{2},j}\left(u_{i+\frac{3}{2},j}+u_{i+\frac{1}{2},j}\right)^2 H_{i+1,j} - m_{u;i-\frac{1}{2},j}\left(u_{i+\frac{1}{2},j}+u_{i-\frac{1}{2},j}\right)^2 H_{i,j}\right]`,
+      String.raw`A_{u,y} = -\frac{1}{16\Delta y}\left[m_{u;i+\frac{1}{2},j+1}\,\Sigma H_N\,\Sigma v_N\,(u_{j+1}+u_j) - m_{u;i+\frac{1}{2},j-1}\,\Sigma H_S\,\Sigma v_S\,(u_j+u_{j-1})\right]`,
+    ],
+    numericalNotes: [
+      'Uses Kantha & Clayson flux form (NOT Arakawa & Lamb 1981 enstrophy-conserving advection).',
+      'In the cross-stream term A_{u,y}, the 1/16 factor arises from (1/4) for 4-cell H average × (1/2) for 2-face v average × (1/2) for 2-face u average.',
+      'Neighbor mask factors m_u(i+1/2, j±1) automatically zero tangential advection against no-slip coastal walls.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeSpaceU_CS.m',
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['eq-momentum-u', 'eq-momentum-v', 'bc-closed-noslip-freeslip'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-viscosity-hold',
+    title: 'Un-Averaged Cross-Stream H_old Conservative Viscosity',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathcal{D}_u = \nu\nabla\cdot\!\left(H^{n-1}\nabla u^{n-1}\right)`,
+    staggerLocation: 'U',
+    summary:
+      'Time-lagged (n-1) conservative horizontal Laplacian viscosity matching MATLAB ComputeSpaceU_CS.m:76-84, including SHEL\'s signature un-averaged H_old depth indexing in the cross-stream viscous flux.',
+    equationsLatex: [
+      String.raw`\mathcal{D}_{u,x} = \frac{\nu}{\Delta x^2}\left[m_{u;i+\frac{3}{2},j}H^{n-1}_{i+1,j}\!\left(u^{n-1}_{i+\frac{3}{2},j}-u^{n-1}_{i+\frac{1}{2},j}\right) - m_{u;i-\frac{1}{2},j}H^{n-1}_{i,j}\!\left(u^{n-1}_{i+\frac{1}{2},j}-u^{n-1}_{i-\frac{1}{2},j}\right)\right]`,
+      String.raw`\mathcal{D}_{u,y} = \frac{\nu}{\Delta y^2}\left[m_{u;i+\frac{1}{2},j+1}H^{n-1}_{i+1,j}\!\left(u^{n-1}_{i+\frac{1}{2},j+1}-u^{n-1}_{i+\frac{1}{2},j}\right) - m_{u;i+\frac{1}{2},j-1}H^{n-1}_{i+1,j-1}\!\left(u^{n-1}_{i+\frac{1}{2},j}-u^{n-1}_{i+\frac{1}{2},j-1}\right)\right]`,
+    ],
+    numericalNotes: [
+      'Evaluated strictly at time level n-1 (u_old, H_old) because centered-in-time explicit diffusion is unstable in leapfrog.',
+      'Signature MATLAB detail: the cross-stream y-diffusion uses un-averaged H_old(i+1,j) and H_old(i+1,j-1) rather than 4-point corner-averaged H_w; replicating this is required for <= 1e-12 parity.',
+      'Neighbor masks m_u zero diffusive flux across dry walls in no-slip mode.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeSpaceU_CS.m',
+      'src/python/shel/model/solvers/momentum/diffusion.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['var-nu', 'eq-momentum-u', 'recipe-hold-unfiltered', 'bc-closed-noslip-freeslip'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'closed',
+      boundaryMask: BOUNDARY_BIT.NORTH,
+      wallSlip: 'noslip',
+    },
+  },
+  {
+    id: 'algo-coriolis-4pt',
+    title: 'Unmasked 4-Point Coriolis Averaging (fouraverage_u)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathrm{Cor}_{u;i+\frac{1}{2},j} = +f_{u}\,\bar{H}_{i+\frac{1}{2},j}\,\bar{v}^{4\mathrm{pt}}_{i+\frac{1}{2},j}`,
+    staggerLocation: 'U',
+    summary:
+      'Transfers cross-velocity components between staggered U and V faces via an unweighted 4-point arithmetic average of the four surrounding orthogonal faces.',
+    equationsLatex: [
+      String.raw`\bar{v}^{4\mathrm{pt}}_{i+\frac{1}{2},j} = \frac{1}{4}\left(v_{i,j-\frac{1}{2}} + v_{i,j+\frac{1}{2}} + v_{i+1,j-\frac{1}{2}} + v_{i+1,j+\frac{1}{2}}\right)`,
+      String.raw`\bar{u}^{4\mathrm{pt}}_{i,j+\frac{1}{2}} = \frac{1}{4}\left(u_{i-\frac{1}{2},j} + u_{i+\frac{1}{2},j} + u_{i-\frac{1}{2},j+1} + u_{i+\frac{1}{2},j+1}\right)`,
+    ],
+    numericalNotes: [
+      'Uses an UNMASKED arithmetic denominator of 4 (land-masked faces simply hold v = 0), matching MATLAB fouraverage_u.m:4-9.',
+      'Thesis erratum: swe-report.tex:171 prints a mask-weighted denominator that is NOT implemented in MATLAB.',
+      'Multiplied by face-averaged depth H_u = 0.5*(H_i + H_{i+1}) to remain in conservative Hu flux form.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/fouraverage_u.m',
+      'src/python/shel/model/solvers/common/ministep.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['var-f-beta', 'eq-geostrophic', 'eq-momentum-u', 'eq-momentum-v'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-bottom-limiter',
+    title: 'Log-Law Bottom Friction & Non-Reversal Limiter',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathrm{RHS}_u^{\ast} = \begin{cases} \mathrm{RHS}_u - m_u\tau_{b,x}/\rho_0, & \text{if } (\mathrm{RHS}_u - m_u\tau_{b,x}/\rho_0)/\mathrm{RHS}_u > 0 \\ 0, & \text{otherwise} \end{cases}`,
+    staggerLocation: 'U',
+    summary:
+      'Explicit quadratic bottom friction protection that clamps the tendency to zero whenever bottom drag would overshoot and reverse the sign of the net momentum tendency in a single step.',
+    equationsLatex: [
+      String.raw`S_u = C_D(H^{n-1}_u)\sqrt{(u^{n-1})^2 + (\bar{v}^{n-1})^2}\;u^{n-1}`,
+      String.raw`\frac{\mathrm{RHS}_u - m_u S_u}{\mathrm{RHS}_u} \le 0 \;\Longrightarrow\; \mathrm{RHS}_u \leftarrow 0`,
+    ],
+    numericalNotes: [
+      'Prevents explosive sawtooth oscillations in very shallow regions where quadratic drag becomes stiff relative to 2*dt.',
+      'Matches MATLAB ComputeSpaceU_CS.m:105-108 and Python apply_nonreversing_bottomstress_limiter exactly.',
+      'Points with RHS_u == 0 before friction remain 0.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeSpaceU_CS.m',
+      'src/python/shel/model/solvers/momentum/friction.py',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: ['var-bottom-stress', 'eq-momentum-u', 'algo-wetting-drying'],
+  },
+  {
+    id: 'algo-tracer-upwind',
+    title: 'Upwind Face-Flux Tracer, Adaptive dttr & Running (u_a, v_a)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\Delta t_{\mathrm{tr}} = \min\!\left(\max\!\left(\left\lfloor\left|\frac{H C}{\min(\mathrm{RHS}_C)\,\Delta t}\right|\right\rfloor, 1\right), 1000\right)\Delta t`,
+    staggerLocation: 'T',
+    summary:
+      'Positivity-preserving forward-in-time upwind advection + centered diffusion tracer solver that accumulates running time-averaged velocities (u_a, v_a) and fires an adaptive tracer step every dttr seconds.',
+    equationsLatex: [
+      String.raw`F_{i+\frac{1}{2},j} = \frac{\bar{H}_{i+\frac{1}{2},j}}{\Delta x}\left[u^+_{i+\frac{1}{2},j}C_{i,j} - u^-_{i+\frac{1}{2},j}C_{i+1,j} + \frac{K}{\Delta x}(C_{i,j} - C_{i+1,j})\right]`,
+      String.raw`u^+ = \frac{|u| + u}{2} \ge 0, \qquad u^- = \frac{|u| - u}{2} \ge 0`,
+      String.raw`\mathrm{RHS}_{C;i,j} = m_{i,j}\left(m_{u;i-\frac{1}{2},j}F_{i-\frac{1}{2},j} - m_{u;i+\frac{1}{2},j}F_{i+\frac{1}{2},j} + m_{v;i,j-\frac{1}{2}}G_{i,j-\frac{1}{2}} - m_{v;i,j+\frac{1}{2}}G_{i,j+\frac{1}{2}}\right)`,
+    ],
+    numericalNotes: [
+      'Because tracer velocities are much slower than gravity waves (|u| << sqrt(gH)), sub-stepping with adaptive dttr = N*dt avoids unnecessary tracer work while strictly maintaining C >= 0.',
+      'Between tracer updates, hydrodynamic velocities are averaged into running accumulators (u_a, v_a) so tracer transport stays mass-consistent with the leaping barotropic flow.',
+      'At open boundaries with nullgrad = false (MATLAB default), inflow enters at C_ext = 0 while outflow advects interior C out.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeTracer_FT.m',
+      'src/matlab/model_handles/ComputeSpaceT_UP_U.m',
+      'src/python/shel/model/solvers/tracer/core.py',
+      'src/wasm-engine/src/tracer.rs',
+    ],
+    relatedIds: ['eq-tracer', 'var-tracer', 'var-k-diff'],
+    stencilPreset: {
+      property: 'tracer',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-wetting-drying',
+    title: 'Mass-Conserving Wetting & Drying Face Gating',
+    category: 'algorithm',
+    symbolLatex: String.raw`\text{wet}_u = \mathbf{1}\!\left[(H_L > H_{\mathrm{dry}} \wedge H_R > H_{\mathrm{dry}}) \;\vee\; \text{flooding}\right]`,
+    staggerLocation: 'U',
+    summary:
+      'ROMS/Warner-style thin-film face-gating extension enabling coastal inundation, beach run-up, and intertidal drying while strictly preserving global water volume and non-negative depth H >= H_min.',
+    equationsLatex: [
+      String.raw`\text{Left dry } (H_L \le H_{\mathrm{dry}}),\;\text{Right wet } (H_R > H_{\mathrm{dry}}):\quad \text{allow flux iff }\;\eta_R > -d_L + H_{\mathrm{dry}}\;\wedge\; u_{i-\frac{1}{2},j} < 0`,
+      String.raw`\text{Right dry } (H_R \le H_{\mathrm{dry}}),\;\text{Left wet } (H_L > H_{\mathrm{dry}}):\quad \text{allow flux iff }\;\eta_L > -d_R + H_{\mathrm{dry}}\;\wedge\; u_{i+\frac{1}{2},j} > 0`,
+      String.raw`H_{i,j} \leftarrow \max\!\left(H_{i,j},\; H_{\min}\right)`,
+    ],
+    numericalNotes: [
+      'Opt-in extension (wettingDrying.enabled = true); canonical SHEL parity runs keep it disabled.',
+      'Blocks outflow from dry cells (preventing negative depths) while permitting gravity-driven flooding whenever an adjacent wet cell\'s free surface rises above the dry neighbor\'s bed elevation -d_dry + H_dry.',
+      'Optional thin-film bottom drag ramp for H < dragRampDepth suppresses spurious bore ringing at the moving shoreline.',
+    ],
+    codeRefs: [
+      'docs/wasm-lab/ARCHITECTURE.md',
+      'src/wasm-engine/src/wetdry.rs',
+    ],
+    relatedIds: ['var-d', 'var-h', 'var-bottom-stress', 'eq-continuity'],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'dry_wet',
+      boundaryMask: BOUNDARY_BIT.EAST,
+    },
+  },
+
+  // =========================================================================
+  // 4. BOUNDARY CONDITIONS (7)
+  // =========================================================================
+  {
+    id: 'bc-closed-noslip-freeslip',
+    title: 'Closed Coastal Walls: No-Slip vs. Free-Slip',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\mathbf{u}\cdot\hat{\mathbf{n}} = 0,\quad \text{No-Slip: } u_t = 0 \;\;|\;\; \text{Free-Slip: } \frac{\partial u_t}{\partial n} = 0`,
+    staggerLocation: 'U',
+    summary:
+      'Impermeable coastline boundary conditions enforcing zero normal volume transport across land-water faces, differing in whether tangential flow parallel to the wall is zeroed (no-slip, generating wall vorticity) or permitted to slide freely without wall shear (free-slip).',
+    equationsLatex: [
+      String.raw`\text{Null-flux (both):}\quad m_{u;i+\frac{1}{2},j} = m_{T;i,j}\,m_{T;i+1,j} = 0 \text{ on wall-normal faces}`,
+      String.raw`\text{SHEL No-Slip (fillfields.m):}\quad m_{u;i,j}^{\text{noslip}} = m_{i,j+1}\,m_{i,j-1}\,m_{i-1,j+1}\,m_{i-1,j-1}`,
+      String.raw`\text{Free-Slip:}\quad m_{u}^{\text{tangential}} = 1,\quad \left.\frac{\partial u}{\partial n}\right|_{\text{wall}} = 0`,
+    ],
+    numericalNotes: [
+      'Both modes guarantee zero normal flux across walls, conserving total water volume and tracer mass identically.',
+      'No-slip zeroes tangential neighbor velocity masks adjacent to walls (creating viscous boundary layers and conserving global zero-curl via Kelvin–Stokes in closed symmetric basins).',
+      'Free-slip preserves tangential faces along the wall and zeroes cross-wall viscous shear, eliminating artificial coastal drag on coarse grids.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/fillfields.m',
+      'src/wasm-engine/src/grid.rs',
+      'src/wasm-engine/src/momentum.rs',
+    ],
+    relatedIds: [
+      'algo-cgrid',
+      'algo-viscosity-hold',
+      'algo-flux-advection',
+      'diag-curl',
+    ],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'closed',
+      boundaryMask: BOUNDARY_BIT.NORTH | BOUNDARY_BIT.EAST,
+      wallSlip: 'noslip',
+    },
+  },
+  {
+    id: 'obc-radiative',
+    title: 'GWE Sommerfeld Water-Level Radiation (radiatelevel)',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\frac{\partial \eta}{\partial t} + \sqrt{gH}\,\frac{\partial \eta}{\partial n} = 0`,
+    staggerLocation: 'T',
+    summary:
+      'Gravity-Wave Explicit (GWE) Sommerfeld radiation boundary condition allowing outgoing barotropic surface waves to exit the computational domain at the local shallow-water phase speed c = sqrt(gH) with minimal reflection.',
+    equationsLatex: [
+      String.raw`\eta^{n+1}_{\text{bnd}} = m_{\text{face}}\left[\eta^{n-1}_{\text{bnd}} - \frac{2\Delta t}{\Delta n}\sqrt{g H^{n-1}_{\text{bnd}}}\left(\eta^{n-1}_{\text{bnd}} - \eta^{n-1}_{\text{int}}\right)\right]`,
+      String.raw`H^{n+1}_{\text{bnd}} = \eta^{n+1}_{\text{bnd}} + d_{\text{bnd}}\quad \text{(unmasked, executed immediately!)}`,
+    ],
+    numericalNotes: [
+      'Uses fixed local shallow-water celerity c = sqrt(g*H_old) — SHEL does NOT use Orlanski (1976) adaptive phase speed.',
+      'The outward-normal difference (eta_bnd - eta_int) gives the SAME minus sign on all four sides (West, East, South, North).',
+      'Masked by the staggered normal velocity face mask (mask_u / mask_v), NOT mask_t, and immediately refreshes H_new before momentum OBCs read it.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/python/shel/model/boundary_conditions/waterlevel/strategies.py',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: [
+      'obc-flather',
+      'recipe-rhseta-zero',
+      'recipe-obc-order',
+      'recipe-matlab-override',
+    ],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      openBcScheme: 'radiative',
+    },
+  },
+  {
+    id: 'obc-flather',
+    title: 'Flather Characteristic Normal Velocity OBC (gwe_flather)',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`u_n^{n+1} = \pm\,m_{\text{face}}\sqrt{\frac{g}{H^{n+1}_{\text{bnd}}}}\left(\eta^{n+1}_{\text{bnd}} - \eta_{\text{ext}}\right) + u_{\text{ext}}`,
+    staggerLocation: 'U',
+    summary:
+      'Riemann-characteristic radiation condition (Flather 1976) coupling boundary normal velocity directly to the newly updated free-surface anomaly and water depth, dramatically reducing spurious reflections and supporting external tidal forcing.',
+    equationsLatex: [
+      String.raw`\text{East } (i=M+1):\; u^{n+1}_{M+1,j} = +\,m_{u;M+1,j}\sqrt{\frac{g}{H^{n+1}_{M,j}}}\,\eta^{n+1}_{M,j}`,
+      String.raw`\text{West } (i=1):\; u^{n+1}_{1,j} = -\,m_{u;1,j}\sqrt{\frac{g}{H^{n+1}_{1,j}}}\,\eta^{n+1}_{1,j}`,
+      String.raw`\text{North } (j=N+1):\; v^{n+1}_{i,N+1} = +\,m_{v;i,N+1}\sqrt{\frac{g}{H^{n+1}_{i,N}}}\,\eta^{n+1}_{i,N},\qquad \text{South } (j=1):\; v^{n+1}_{i,1} = -\,m_{v;i,1}\sqrt{\frac{g}{H^{n+1}_{i,1}}}\,\eta^{n+1}_{i,1}`,
+    ],
+    numericalNotes: [
+      'Outward normal sign is strictly +1 on East & North and -1 on West & South (an outgoing positive elevation wave pushes fluid outward!).',
+      'Must execute AFTER radiatelevel has updated eta_new and refreshed H_new = eta_new + d.',
+      'Canonical 2010 MATLAB uses passive Flather (eta_ext = 0, u_ext = 0); SHEL WASM extends it with optional harmonic external forcing eta_ext(t).',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/python/shel/model/boundary_conditions/momentum/strategies.py',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: [
+      'obc-radiative',
+      'recipe-flather-sign',
+      'recipe-obc-order',
+      'obc-tidal-forcing',
+    ],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      openBcScheme: 'flather',
+    },
+  },
+  {
+    id: 'obc-neumann',
+    title: 'Zero-Gradient Neumann Normal Velocity OBC (gwe_neumann)',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\left.\frac{\partial u_n}{\partial n}\right|_{\text{bnd}} = 0`,
+    staggerLocation: 'U',
+    summary:
+      'Clamped zero-normal-gradient outflow condition copying the freshly updated adjacent interior normal velocity directly onto the outer boundary face.',
+    equationsLatex: [
+      String.raw`\text{West: } u^{n+1}_{1,j} = m_{u;1,j}\,u^{n+1}_{2,j}, \qquad \text{East: } u^{n+1}_{M+1,j} = m_{u;M+1,j}\,u^{n+1}_{M,j}`,
+      String.raw`\text{South: } v^{n+1}_{i,1} = m_{v;i,1}\,v^{n+1}_{i,2}, \qquad \text{North: } v^{n+1}_{i,N+1} = m_{v;i,N+1}\,v^{n+1}_{i,N}`,
+    ],
+    numericalNotes: [
+      'Mutually exclusive (elseif) with Flather inside ComputeOB_U.m:40-43.',
+      'Reads freshly computed interior u_new / v_new from ComputeTimeU_FT rather than u_old.',
+      'Allows steady uniform jets to exit smoothly without generating artificial pressure jumps, though waves reflect slightly more strongly than under Flather.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/python/shel/model/boundary_conditions/momentum/strategies.py',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-flather', 'obc-radiative', 'obc-radiatetan'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.WEST,
+      openBcScheme: 'neumann',
+    },
+  },
+  {
+    id: 'obc-radiatetan',
+    title: 'Tangential Velocity GWE Radiation (radiatetan)',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\frac{\partial (Hv_t)}{\partial t} + c\,\frac{\partial v_t}{\partial n} = 0`,
+    staggerLocation: 'V',
+    summary:
+      'Radiative open-boundary update for the velocity component tangential to an open boundary strip (e.g., v along West/East open edges and u along South/North open edges).',
+    equationsLatex: [
+      String.raw`v^{n+1}_{1,j} = m_{v;1,j}\,\frac{v^{n-1}_{1,j}\!\left(H^{n-1}_{1,j}+H^{n-1}_{1,j-1}\right) - \frac{2\Delta t}{\Delta x}\sqrt{g\frac{H^{n-1}_{1,j}+H^{n-1}_{1,j-1}}{2}}\left(v^{n-1}_{1,j}-v^{n-1}_{2,j}\right)}{H^{n+1}_{1,j}+H^{n+1}_{1,j-1}}`,
+    ],
+    numericalNotes: [
+      'Updates interior tangential indices only (v(1 & M, 2:N) in Pass 2; u(2:M, 1 & N) in Pass 1), leaving corner normal faces untouched.',
+      'Consumes freshly updated H_new from radiatelevel in its denominator.',
+      'Watch Trap #8: canonical MATLAB omits the factor 2*H_bar on the radiation flux term in the numerator, reducing the effective tangential radiation speed by 2*H_bar.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-radiative', 'recipe-matlab-override', 'recipe-obc-order'],
+    stencilPreset: {
+      property: 'momentum_v',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      openBcScheme: 'radiatetan',
+    },
+  },
+  {
+    id: 'obc-sponge',
+    title: 'Multi-Cell Sponge Relaxation Layer',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\phi^{n+1} \leftarrow \phi^{n+1} - \lambda(r)\left(\phi^{n+1} - \phi_{\text{ref}}\right)`,
+    staggerLocation: 'T',
+    summary:
+      'Graduated absorbing zone of configurable cell width near an open boundary that smoothly damps outgoing perturbations toward a reference state, eliminating residual oblique-angle reflections.',
+    equationsLatex: [
+      String.raw`\lambda(k) = \gamma \left(1 - \frac{k}{W}\right)^2, \qquad k \in \{0, 1, \dots, W-1\}`,
+      String.raw`\eta_{i,j}^{n+1} \leftarrow \left(1 - \lambda\right)\eta_{i,j}^{n+1} + \lambda\,\eta_{\mathrm{ext}}(t), \qquad \mathbf{u}^{n+1} \leftarrow \left(1 - \lambda\right)\mathbf{u}^{n+1}`,
+    ],
+    numericalNotes: [
+      'A quadratic ramp from 0 at the interior edge (k = W) to gamma at the outer edge (k = 0) avoids creating an abrupt impedance step that would itself reflect waves.',
+      'Listed as future work in the 2010 SHEL thesis and implemented in the WASM Laboratory as an optional per-side OBC enhancement.',
+      'At corner overlaps (e.g., North + East sponge), the maximum or combined damping coefficient applies smoothly across both axes.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/contracts/scenario.ts',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-radiative', 'obc-flather', 'obc-tidal-forcing'],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.NORTH | BOUNDARY_BIT.EAST,
+      openBcScheme: 'sponge',
+    },
+  },
+  {
+    id: 'obc-tidal-forcing',
+    title: 'External Tidal / Harmonic Surface Forcing (η_ext)',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`\eta_{\mathrm{ext}}(t) = A\sin\!\left(\frac{2\pi t}{T} + \varphi_0\right)`,
+    staggerLocation: 'T',
+    summary:
+      'Time-varying harmonic sea-surface boundary forcing (such as an M2 semidiurnal tide with T = 44,714 s) injected into Flather or sponge open boundaries to drive coastal tides and resonant harbor seiches.',
+    equationsLatex: [
+      String.raw`\eta_{\mathrm{ext}}(t) = A\sin\!\left(\omega t + \varphi_0\right), \qquad \omega = \frac{2\pi}{T}`,
+      String.raw`u_n^{n+1} = \pm\sqrt{\frac{g}{H^{n+1}}}\left(\eta^{n+1} - \eta_{\mathrm{ext}}(t^{n+1})\right)`,
+    ],
+    numericalNotes: [
+      'When paired with Flather normal velocity, incoming tidal waves enter cleanly while internally scattered waves simultaneously radiate back out without trapping.',
+      'Default period T = 44,714 s corresponds to the principal lunar semidiurnal M2 constituent (12.42 hours).',
+    ],
+    codeRefs: [
+      'src/web-lab/src/contracts/scenario.ts',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-flather', 'obc-sponge', 'var-eta'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.WEST,
+      openBcScheme: 'flather',
+    },
+  },
+
+  // =========================================================================
+  // 5. DIAGNOSTICS (6)
+  // =========================================================================
+  {
+    id: 'diag-curl',
+    title: 'Relative Vorticity / Corner Curl (ζ_w)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\zeta_w = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}`,
+    units: '1/s',
+    staggerLocation: 'W',
+    summary:
+      'Vertical component of the velocity curl measuring local solid-body fluid rotation rate (twice the angular velocity). Naturally staggered at Arakawa C-grid vorticity corners (W-points).',
+    equationsLatex: [
+      String.raw`\zeta_{i+\frac{1}{2},j+\frac{1}{2}} = \frac{v_{i+1,j+\frac{1}{2}} - v_{i,j+\frac{1}{2}}}{\Delta x} - \frac{u_{i+\frac{1}{2},j+1} - u_{i+\frac{1}{2},j}}{\Delta y}`,
+    ],
+    numericalNotes: [
+      'Positive zeta indicates counterclockwise (cyclonic in Northern Hemisphere) spin; negative zeta indicates clockwise (anticyclonic) spin.',
+      'By Kelvin–Stokes theorem, domain-integrated curl vanishes identically in closed domains with no-slip walls.',
+      'Averaged from 4 surrounding W-corners onto T-cells for 2D visualization maps.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['diag-pv', 'diag-okubo-weiss', 'diag-shearrate', 'bc-closed-noslip-freeslip'],
+  },
+  {
+    id: 'diag-shearrate',
+    title: 'Shear Strain Rate (s_s)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`s_s = \frac{\partial v}{\partial x} + \frac{\partial u}{\partial y}`,
+    units: '1/s',
+    staggerLocation: 'W',
+    summary:
+      'Off-diagonal component of the 2D horizontal rate-of-strain tensor measuring angular shearing deformation of fluid parcels. Colocated with relative vorticity on W-corners.',
+    equationsLatex: [
+      String.raw`s_{s;i+\frac{1}{2},j+\frac{1}{2}} = \frac{v_{i+1,j+\frac{1}{2}} - v_{i,j+\frac{1}{2}}}{\Delta x} + \frac{u_{i+\frac{1}{2},j+1} - u_{i+\frac{1}{2},j}}{\Delta y}`,
+    ],
+    numericalNotes: [
+      'Combines with normal stretch strain s_n to give total squared strain S^2 = s_n^2 + s_s^2 in the Okubo–Weiss parameter.',
+      'Highlights filamentation fronts and hyperbolic saddle zones around coherent vortices.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['diag-strechrate', 'diag-okubo-weiss', 'diag-curl'],
+  },
+  {
+    id: 'diag-strechrate',
+    title: 'Normal / Stretch Strain Rate (s_n)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`s_n = \frac{\partial u}{\partial x} - \frac{\partial v}{\partial y}`,
+    units: '1/s',
+    staggerLocation: 'T',
+    summary:
+      'Diagonal deviatoric rate-of-strain component measuring pure stretching along one coordinate axis accompanied by compression along the orthogonal axis. Naturally centered on T-cells.',
+    equationsLatex: [
+      String.raw`s_{n;i,j} = \frac{u_{i+\frac{1}{2},j} - u_{i-\frac{1}{2},j}}{\Delta x} - \frac{v_{i,j+\frac{1}{2}} - v_{i,j-\frac{1}{2}}}{\Delta y}`,
+    ],
+    numericalNotes: [
+      'Computed directly on T-cells from the same 4 surrounding normal faces used by horizontal divergence.',
+      'Invariant under rotation only when paired with shear strain as S^2 = s_n^2 + s_s^2.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['diag-shearrate', 'diag-divergence', 'diag-okubo-weiss'],
+  },
+  {
+    id: 'diag-divergence',
+    title: 'Horizontal Flow Divergence (∇·u)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\delta = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}`,
+    units: '1/s',
+    staggerLocation: 'T',
+    summary:
+      'Rate of horizontal area expansion of a water column. Strongly excited by surface gravity waves and coastal shoaling; vanishes for purely non-divergent geostrophic flow on an f-plane.',
+    equationsLatex: [
+      String.raw`\delta_{i,j} = \frac{u_{i+\frac{1}{2},j} - u_{i-\frac{1}{2},j}}{\Delta x} + \frac{v_{i,j+\frac{1}{2}} - v_{i,j-\frac{1}{2}}}{\Delta y}`,
+    ],
+    numericalNotes: [
+      'In flat-bottom linearised shallow water, d(eta)/dt = -H_0 * delta, directly linking divergence to vertical sea-surface velocity.',
+      'Included in SHEL\'s generalized Okubo–Weiss diagnostic (Aires formulation) to separate wave divergence from vortex rotation.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['eq-continuity', 'diag-strechrate', 'diag-okubo-weiss'],
+  },
+  {
+    id: 'diag-okubo-weiss',
+    title: 'Okubo–Weiss Parameter (OW)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{OW} = s_n^2 + s_s^2 - \zeta^2`,
+    units: '1/s^2',
+    staggerLocation: 'T',
+    summary:
+      'Kinematic flow-topology partition distinguishing rotation-dominated coherent eddy cores (OW < 0, elliptic) from strain-dominated deformation/filamentation rings (OW > 0, hyperbolic).',
+    equationsLatex: [
+      String.raw`\mathrm{OW} = s_n^2 + s_s^2 - \zeta^2 \quad\left(\text{SHEL Aires variant includes } -\delta^2\right)`,
+      String.raw`\mathrm{OW} < 0:\;\text{vortex core (elliptic)}, \qquad \mathrm{OW} > 0:\;\text{strain/saddle (hyperbolic)}`,
+    ],
+    numericalNotes: [
+      'Used in the 2010 SHEL thesis (Weiss 1981; Isern-Fontanet et al. 2004) to objectively detect spurious elliptic boundary layers and partial gravity-wave reflections at open boundaries.',
+      'Shear strain s_s and vorticity zeta are averaged from W-corners onto T-cells before combining with T-centered s_n.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeDiagnostics.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['diag-curl', 'diag-shearrate', 'diag-strechrate', 'diag-divergence'],
+  },
+  {
+    id: 'diag-pv',
+    title: 'Barotropic Potential Vorticity (q)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`q = \frac{\zeta + f}{H}`,
+    units: '1/(m·s)',
+    staggerLocation: 'T',
+    summary:
+      'Ratio of absolute vorticity (relative curl plus planetary f) to total water-column thickness H. Acts as a dynamical tracer conserved along inviscid shallow-water trajectories.',
+    equationsLatex: [
+      String.raw`q_{i,j} = \frac{\bar{\zeta}_{i,j} + f_{i,j}}{H_{i,j}}`,
+    ],
+    numericalNotes: [
+      'Steers barotropic currents along contours of f/H (geostrophic contours) over seamounts and continental slopes.',
+      'Watch MATLAB computePotentialVorticity_w.m:36-47 which flips compass comments relative to makecoordinates.m.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/computePotentialVorticity_w.m',
+      'src/wasm-engine/src/diagnostics.rs',
+    ],
+    relatedIds: ['eq-pv', 'diag-curl', 'var-f-beta', 'var-h'],
+  },
+
+  // =========================================================================
+  // 6. SHEL SECRET RECIPES (5)
+  // =========================================================================
+  {
+    id: 'recipe-rhseta-zero',
+    title: 'Secret Recipe #1: RHSeta == 0 on Open Boundary T-Strips',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\mathrm{RHS}_{\eta}\big|_{\partial\Omega_{\mathrm{open}}} \equiv 0`,
+    staggerLocation: 'T',
+    summary:
+      'In canonical SHEL, continuity divergence is NEVER evaluated on open-boundary T-cell strips (ComputeContinuity.m:18 updates only 2:M-1, 2:N-1). This silently couples to ring-1 momentum before OBCs execute!',
+    equationsLatex: [
+      String.raw`\eta^{n+1}_{\text{bnd},\text{pre-OB}} = \eta^{n-1}_{\text{bnd}} + 2\Delta t\cdot 0 = \eta^{n-1}_{\text{bnd}} \;\Longrightarrow\; H^{n+1}_{\text{bnd},\text{pre-OB}} = H^{n-1}_{\text{bnd}}`,
+      String.raw`u^{n+1}_{\text{ring-1}} = \frac{u^{n-1}(H^{n-1}_{\text{bnd}} + H^{n-1}_{\text{int}}) + 4\Delta t\,\mathrm{RHS}_u}{H^{n-1}_{\text{bnd}} + H^{n+1}_{\text{int}}}`,
+    ],
+    numericalNotes: [
+      'Because ComputeTimeU_FT updates interior velocities BEFORE ComputeOB_U updates boundary eta, ring-1 faces divide by pre-OB H_new(bnd) == H_old(bnd).',
+      'If a port mistakenly computes continuity on the outer open T-ring, ring-1 velocities receive the wrong denominator depth and diverge from MATLAB even if radiatelevel overwrites boundary eta later!',
+      'Closed all-water walls (no-slip / free-slip without land cells) still compute continuity so closed domains conserve volume.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeContinuity.m',
+      'src/python/shel/model/solvers/waterlevel/continuity.py',
+      'src/wasm-engine/src/continuity.rs',
+    ],
+    relatedIds: ['eq-continuity', 'obc-radiative', 'recipe-obc-order'],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.NORTH | BOUNDARY_BIT.EAST,
+      openBcScheme: 'radiative',
+    },
+  },
+  {
+    id: 'recipe-obc-order',
+    title: 'Secret Recipe #2: Mandatory η → refresh H_new → Momentum OBC Order & Corner Pass',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\eta_{\text{bnd}}^{n+1} \;\longrightarrow\; H_{\text{bnd}}^{n+1} = \eta_{\text{bnd}}^{n+1} + d \;\longrightarrow\; u_{n,\text{bnd}}^{n+1},\; v_{t,\text{bnd}}^{n+1}`,
+    staggerLocation: 'T',
+    summary:
+      'Every open-boundary pass MUST execute water-level radiation first, immediately refresh H_new = eta_new + d (unmasked!), and only then evaluate Flather/Neumann normal velocity and radiatetan tangential velocity.',
+    equationsLatex: [
+      String.raw`\text{Pass 1 (South/North):}\; \mathrm{ComputeOB\_U}(\text{transposed},\,2\Delta t,\,\Delta y) \;\to\; \text{updates S/N + 4 corners}`,
+      String.raw`\text{Pass 2 (West/East):}\; \mathrm{ComputeOB\_U}(\text{normal},\,2\Delta t,\,\Delta x) \;\to\; \text{OVERWRITES 4 corners from }\eta^{n-1}, H^{n-1}`,
+    ],
+    numericalNotes: [
+      'Splitting momentum BCs and elevation BCs into independent strategies with momentum running first breaks Flather and radiatetan because they read stale pre-OB eta_new and H_new.',
+      'In multi-side open corners (e.g., N+E or all 4 sides), Pass 2 (West/East) overwrites the 4 corner T-cells using un-mutated eta_old and H_old, never Pass 1\'s intermediate eta_new.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-radiative', 'obc-flather', 'obc-radiatetan', 'recipe-rhseta-zero'],
+    stencilPreset: {
+      property: 'waterlevel_continuity',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.NORTH | BOUNDARY_BIT.EAST | BOUNDARY_BIT.SOUTH | BOUNDARY_BIT.WEST,
+      openBcScheme: 'radiative',
+    },
+  },
+  {
+    id: 'recipe-flather-sign',
+    title: 'Secret Recipe #3: Eastern Flather Sign Convention (+√(g/H)) & 2010 Thesis Erratum',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`u^{n+1}_{\text{East}} = +\sqrt{\frac{g}{H^{n+1}}}\,\eta^{n+1},\qquad u^{n+1}_{\text{West}} = -\sqrt{\frac{g}{H^{n+1}}}\,\eta^{n+1}`,
+    staggerLocation: 'U',
+    summary:
+      'Outward-propagating positive sea-surface waves carry fluid OUT of the domain: +x on East, -x on West, +y on North, -y on South. The 2010 thesis text (swe-report.tex:279) contains a famous typo printing a minus sign on the East boundary!',
+    equationsLatex: [
+      String.raw`\text{Canonical SHEL sign vector:}\quad s_{\text{West}} = -1,\;\; s_{\text{East}} = +1,\;\; s_{\text{South}} = -1,\;\; s_{\text{North}} = +1`,
+      String.raw`\text{Check: } \eta > 0 \text{ at East } \implies u_{\text{East}} > 0 \text{ (outward flux +x)};\quad \eta > 0 \text{ at West } \implies u_{\text{West}} < 0 \text{ (outward flux -x)}`,
+    ],
+    numericalNotes: [
+      'MATLAB ComputeOB_U.m:37 uses [-1*ones(1,N); ones(1,N)] — row 1 (West, i=1) gets -1 and row M+1 (East, i=M+1) gets +1.',
+      'Beware: ComputeOB_U.m:26 also has a misleading comment calling row 1 "Eastern" and row M "Western" (swapped!). Always verify against outward unit normal n_hat.',
+      'Reversing the East sign turns a radiative outflow boundary into a runaway energy-injecting instability!',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-flather', 'recipe-obc-order', 'recipe-matlab-override'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      openBcScheme: 'flather',
+    },
+  },
+  {
+    id: 'recipe-hold-unfiltered',
+    title: 'Secret Recipe #4: Why H_old Is Unfiltered While η_old Is Asselin-Filtered',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\eta_{\text{old}} \leftarrow \tilde{\eta}^n,\qquad H_{\text{old}} \leftarrow H^n = d + \eta^n \neq d + \tilde{\eta}^n`,
+    staggerLocation: 'T',
+    summary:
+      'At the end of every leapfrog step (ComputeLeapfrog.m:78-93), the Robert–Asselin filter smooths eta, u, and v before shifting them to *_old, whereas H_old receives the raw UNFILTERED H from time level n.',
+    equationsLatex: [
+      String.raw`\eta_{\text{old}} = \eta^n + \frac{\gamma}{2}(\eta^{n-1} - 2\eta^n + \eta^{n+1}), \qquad H_{\text{old}} = H^n\;\text{(no filter!)}`,
+      String.raw`\eta \leftarrow \eta^{n+1}, \qquad H \leftarrow H^{n+1} = d + \eta^{n+1}`,
+    ],
+    numericalNotes: [
+      'Filtering H alongside eta (or recomputing H_old = eta_old + d after filtering) introduces an O(gamma * dt^2) discrepancy in momentum time-stepping, viscosity, bottom stress, and radiatelevel phase speed.',
+      'Exact machine-precision parity (L2_rel <= 1e-12) against MATLAB/Octave golden snapshots strictly requires keeping H_old unfiltered.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeLeapfrog.m',
+      'src/wasm-engine/src/stepper.rs',
+    ],
+    relatedIds: ['var-asselin-nu', 'algo-leapfrog-asselin', 'var-h', 'algo-viscosity-hold'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'recipe-matlab-override',
+    title: 'Secret Recipe #5: MATLAB ComputeOB_U Override & radiatetan Quirk',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\text{flather}=0,\;\; \text{neumann}=0,\;\; \text{radiatetan}=0,\;\; \text{radiatelevel}=1`,
+    staggerLocation: 'U',
+    summary:
+      'Two hidden quirks in canonical 2010 MATLAB ComputeOB_U.m: hardcoded lines 19–22 override all OBC flags to radiatelevel-only on every step, and radiatetan omits a 2*H_bar factor in its numerator radiation flux.',
+    equationsLatex: [
+      String.raw`\text{ComputeOB\_U.m:48-52:}\quad v^{n+1} = m_v\,\frac{v^{n-1}(2\bar{H}^{n-1}) - \frac{2\Delta t}{\Delta x}\sqrt{g\bar{H}^{n-1}}(v^{n-1}_{\text{bnd}} - v^{n-1}_{\text{int}})}{2\bar{H}^{n+1}}`,
+    ],
+    numericalNotes: [
+      'In canonical MATLAB parity benchmarks (IC-B, IC-G), ONLY radiatelevel runs while boundary normal/tangential velocities remain frozen at u0/v0 (or 0 on closed walls).',
+      'In the SHEL WASM Numerical Laboratory, you can toggle freely between canonical MATLAB mode and interactive per-side Flather / Neumann / radiatetan / Sponge schemes.',
+      'When radiatetan is enabled in MATLAB-compatible mode, its effective tangential wave speed is scaled by 1/(2*H_bar) due to the missing factor in ComputeOB_U.m:48-52.',
+    ],
+    codeRefs: [
+      'src/matlab/model_handles/ComputeOB_U.m',
+      'src/wasm-engine/src/obc.rs',
+    ],
+    relatedIds: ['obc-radiative', 'obc-radiatetan', 'obc-flather', 'recipe-flather-sign'],
+    stencilPreset: {
+      property: 'momentum_v',
+      topology: 'open',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      openBcScheme: 'radiatetan',
+    },
+  },
+];
+
+export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
+  LEXICON_ENTRIES.map((entry) => [entry.id, entry]),
+);
+
+export const LEXICON_CATEGORY_META: Record<
+  LexiconCategory,
+  { label: string; shortLabel: string; badgeClass: string; dotClass: string }
+> = {
+  equation: {
+    label: 'Governing Equations',
+    shortLabel: 'Equation',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+    dotClass: 'bg-cyan-400',
+  },
+  variable: {
+    label: 'Physical Variables',
+    shortLabel: 'Variable',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    dotClass: 'bg-emerald-400',
+  },
+  algorithm: {
+    label: 'Numerical Algorithms',
+    shortLabel: 'Algorithm',
+    badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+    dotClass: 'bg-violet-400',
+  },
+  boundary_condition: {
+    label: 'Boundary Conditions',
+    shortLabel: 'BC / OBC',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    dotClass: 'bg-sky-400',
+  },
+  diagnostic: {
+    label: 'Field Diagnostics',
+    shortLabel: 'Diagnostic',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    dotClass: 'bg-rose-400',
+  },
+  secret_recipe: {
+    label: 'SHEL Secret Recipes',
+    shortLabel: 'Secret Recipe',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    dotClass: 'bg-amber-400',
+  },
+};
+
+export const STAGGER_BADGE_META: Record<
+  NonNullable<LexiconEntry['staggerLocation']>,
+  { label: string; badgeClass: string }
+> = {
+  T: { label: 'T-cell', badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40' },
+  U: { label: 'U-face', badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40' },
+  V: { label: 'V-face', badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40' },
+  W: { label: 'W-corner', badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40' },
+  scalar: { label: 'Scalar', badgeClass: 'bg-slate-700/70 text-slate-200 border-slate-500/40' },
+};
+
+/** Cross-module alias table so '?' buttons in Builder & Telemetry resolve cleanly. */
+export const LEXICON_ALIASES: Record<string, string> = {
+  'algo-asselin': 'algo-leapfrog-asselin',
+  'algo-wetdry': 'algo-wetting-drying',
+  'var-f': 'var-f-beta',
+  'var-h': 'var-h',
+  'var-H': 'var-h',
+  'eq-momentum': 'eq-momentum-u',
+  'secret-obc-order': 'recipe-obc-order',
+  'obc-closed': 'bc-closed-noslip-freeslip',
+  'diag-enstrophy': 'diag-curl',
+};
+
+/** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */
+export function resolveLexiconEntry(id: string | null | undefined): LexiconEntry | null {
+  if (!id) return null;
+  const exact = LEXICON_BY_ID.get(id);
+  if (exact) return exact;
+  const aliased = LEXICON_ALIASES[id] ?? LEXICON_ALIASES[id.trim().toLowerCase()];
+  if (aliased) {
+    const target = LEXICON_BY_ID.get(aliased);
+    if (target) return target;
+  }
+  const needle = id.trim().toLowerCase();
+  return (
+    LEXICON_ENTRIES.find(
+      (e) =>
+        e.id.toLowerCase().includes(needle) || e.title.toLowerCase().includes(needle),
+    ) ?? null
+  );
+}

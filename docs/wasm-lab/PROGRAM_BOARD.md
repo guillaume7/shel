@@ -29,10 +29,10 @@ flowchart LR
 | Stream | Title | Wave | Owned Paths (Exclusive) | Dependencies | Status | Session ID | Handoff |
 |---|---|---|---|---|---|---|---|
 | **S0** | Foundation, Contracts & Golden Fixtures | Wave 0 | `docs/wasm-lab/*`, `tests/golden_wasm/*`, `src/web-lab/src/contracts/*`, `src/web-lab/src/worker/mockWorkerClient.ts`, `src/wasm-engine/Cargo.toml` | None | `DONE` | `818b9f42-1fde-4c34-ad92-6bcdf6e8632d` | (Coordinator) |
-| **S1** | Rust WASM Shallow-Water Engine | Wave 1 (Parallel) | `src/wasm-engine/src/*`, `src/wasm-engine/tests/*` | S0 | `RUNNING` | `18fefbb0-1fd1-4559-87ee-6d3bd56529e1` | [STREAM-01](./handoffs/STREAM-01-wasm-engine.md) |
-| **S2** | Model Builder Construction Kit | Wave 1 (Parallel) | `src/web-lab/src/features/builder/*` | S0 | `RUNNING` | `c9f0547e-862f-4031-a86a-6344f104934a` | [STREAM-02](./handoffs/STREAM-02-model-builder.md) |
-| **S3** | Telemetry, 2D WebGL2 & 3D Three.js | Wave 1 (Parallel) | `src/web-lab/src/features/telemetry/*` | S0 | `RUNNING` | `4d10ee65-1ce9-4051-8a02-521af3ec667b` | [STREAM-03](./handoffs/STREAM-03-telemetry-viz.md) |
-| **S4** | Embedded Lexicon & C-Grid Stencil Lab | Wave 1 (Parallel) | `src/web-lab/src/features/lexicon/*`, `src/web-lab/src/features/stencil-lab/*` | S0 | `RUNNING` | `8b0232ab-177f-4096-8f04-f310bf8aac17` | [STREAM-04](./handoffs/STREAM-04-lexicon-stencil-lab.md) |
+| **S1** | Rust WASM Shallow-Water Engine | Wave 1 (Parallel) | `src/wasm-engine/src/*`, `src/wasm-engine/tests/*` | S0 | `DONE` (8/8 cargo tests pass, 4/4 golden `<= 8.7e-15`, wet-dry vol `2.55e-15`, WASM 118 KB gz) | `18fefbb0-1fd1-4559-87ee-6d3bd56529e1` | [STREAM-01](./handoffs/STREAM-01-wasm-engine.md) |
+| **S2** | Model Builder Construction Kit | Wave 1 (Parallel) | `src/web-lab/src/features/builder/*` | S0 | `DONE` (14/14 Vitest, tsc + build clean) | `c9f0547e-862f-4031-a86a-6344f104934a` | [STREAM-02](./handoffs/STREAM-02-model-builder.md) |
+| **S3** | Telemetry, 2D WebGL2 & 3D Three.js | Wave 1 (Parallel) | `src/web-lab/src/features/telemetry/*` | S0 | `DONE` (`typecheck`, 10/10 Vitest, `vite build` pass) | `4d10ee65-1ce9-4051-8a02-521af3ec667b` | [STREAM-03](./handoffs/STREAM-03-telemetry-viz.md) |
+| **S4** | Embedded Lexicon & C-Grid Stencil Lab | Wave 1 (Parallel) | `src/web-lab/src/features/lexicon/*`, `src/web-lab/src/features/stencil-lab/*` | S0 | `DONE` (48 Lexicon entries, 484-matrix 10/10 Vitest, tsc + build clean) | `8b0232ab-177f-4096-8f04-f310bf8aac17` | [STREAM-04](./handoffs/STREAM-04-lexicon-stencil-lab.md) |
 | **S5** | WASM Integration, E2E QA & Static Build | Wave 2 (Final) | `src/web-lab/src/worker/wasmWorkerClient.ts`, `src/web-lab/src/App.tsx`, `src/web-lab/src/state/*`, `src/web-lab/tests/e2e/*` | S1, S2, S3, S4 | `READY_AFTER_WAVE_1` | `TBD` | [STREAM-05](./handoffs/STREAM-05-integration-qa.md) |
 
 ---
