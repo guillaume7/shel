@@ -33,7 +33,7 @@ flowchart LR
 | **S2** | Model Builder Construction Kit | Wave 1 (Parallel) | `src/web-lab/src/features/builder/*` | S0 | `DONE` (14/14 Vitest, tsc + build clean) | `c9f0547e-862f-4031-a86a-6344f104934a` | [STREAM-02](./handoffs/STREAM-02-model-builder.md) |
 | **S3** | Telemetry, 2D WebGL2 & 3D Three.js | Wave 1 (Parallel) | `src/web-lab/src/features/telemetry/*` | S0 | `DONE` (`typecheck`, 10/10 Vitest, `vite build` pass) | `4d10ee65-1ce9-4051-8a02-521af3ec667b` | [STREAM-03](./handoffs/STREAM-03-telemetry-viz.md) |
 | **S4** | Embedded Lexicon & C-Grid Stencil Lab | Wave 1 (Parallel) | `src/web-lab/src/features/lexicon/*`, `src/web-lab/src/features/stencil-lab/*` | S0 | `DONE` (48 Lexicon entries, 484-matrix 10/10 Vitest, tsc + build clean) | `8b0232ab-177f-4096-8f04-f310bf8aac17` | [STREAM-04](./handoffs/STREAM-04-lexicon-stencil-lab.md) |
-| **S5** | WASM Integration, E2E QA & Static Build | Wave 2 (Final) | `src/web-lab/src/worker/wasmWorkerClient.ts`, `src/web-lab/src/App.tsx`, `src/web-lab/src/state/*`, `src/web-lab/tests/e2e/*` | S1, S2, S3, S4 | `READY_AFTER_WAVE_1` | `TBD` | [STREAM-05](./handoffs/STREAM-05-integration-qa.md) |
+| **S5** | WASM Integration, E2E QA & Static Build | Wave 2 (Final) | `src/web-lab/src/worker/sim.worker.ts`, `src/web-lab/src/worker/wasmWorkerClient.ts`, `src/web-lab/src/App.tsx`, `src/web-lab/src/state/*`, `src/web-lab/tests/e2e/*` | S1, S2, S3, S4 | `DONE` (44/44 Vitest incl. IC-G WASM parity `<= 1e-12`, 128×128 `463.9 steps/s`, 4-tab browser E2E on `vite preview` 60 FPS / 0 page errors, `122 KB` gz `.wasm` static `dist/`) | `1a2c3463-76f9-492c-a960-954f14fe88a6` | [STREAM-05](./handoffs/STREAM-05-integration-qa.md) |
 
 ---
 
