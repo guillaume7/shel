@@ -1,0 +1,382 @@
+//! Frozen ScenarioConfig v1 & ScalarTelemetry serde contracts for `shel-wasm-engine`.
+//! Must remain wire-compatible with `src/web-lab/src/contracts/scenario.ts` and `worker.ts`.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenarioConfig {
+    pub schema_version: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub grid: GridConfig,
+    pub time: TimeConfig,
+    pub physics: PhysicsConfig,
+    pub boundary_conditions: BoundaryConditionsConfig,
+    pub wetting_drying: WettingDryingConfig,
+    pub bathymetry: BathymetryConfig,
+    pub initial_elevation: InitialElevationConfig,
+    pub initial_velocity: InitialVelocityConfig,
+    pub tracer: TracerConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridConfig {
+    pub nx: usize,
+    pub ny: usize,
+    pub dx: f64,
+    pub dy: f64,
+    #[serde(default)]
+    pub x_origin: f64,
+    #[serde(default)]
+    pub y_origin: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeConfig {
+    pub dt: f64,
+    pub num_steps: u64,
+    #[serde(default = "default_asselin")]
+    pub asselin_nu: f64,
+    #[serde(default = "default_integrator")]
+    pub integrator: String,
+}
+
+fn default_asselin() -> f64 {
+    0.1
+}
+fn default_integrator() -> String {
+    "leapfrog_asselin".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicsConfig {
+    #[serde(default = "default_gravity")]
+    pub gravity: f64,
+    #[serde(default = "default_rho0")]
+    pub rho0: f64,
+    pub coriolis: CoriolisConfig,
+    pub viscosity: ViscosityConfig,
+    pub advection: AdvectionConfig,
+    pub bottom_friction: BottomFrictionConfig,
+    pub wind: WindConfig,
+}
+
+fn default_gravity() -> f64 {
+    9.81
+}
+fn default_rho0() -> f64 {
+    1033.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoriolisConfig {
+    pub enabled: bool,
+    pub mode: String, // "f_plane" | "beta_plane"
+    pub f0: f64,
+    #[serde(default)]
+    pub beta: f64,
+    #[serde(default)]
+    pub latitude_deg: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViscosityConfig {
+    pub enabled: bool,
+    pub nu: f64,
+    #[serde(default = "default_visc_scheme")]
+    pub scheme: String, // "laplacian_matlab" | "biharmonic"
+}
+
+fn default_visc_scheme() -> String {
+    "laplacian_matlab".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdvectionConfig {
+    pub enabled: bool,
+    #[serde(default = "default_adv_scheme")]
+    pub scheme: String, // "centered_flux_matlab" | "upwind_first"
+}
+
+fn default_adv_scheme() -> String {
+    "centered_flux_matlab".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BottomFrictionConfig {
+    pub scheme: String, // "none" | "linear" | "loglaw_matlab"
+    #[serde(default)]
+    pub linear_drag_r: f64,
+    #[serde(default = "default_lb")]
+    pub roughness_lb: f64,
+    #[serde(default = "default_karman")]
+    pub karman: f64,
+}
+
+fn default_lb() -> f64 {
+    0.01
+}
+fn default_karman() -> f64 {
+    0.4
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindConfig {
+    pub enabled: bool,
+    #[serde(default = "default_wind_scheme")]
+    pub scheme: String, // "matlab_piecewise" | "constant_cd"
+    #[serde(default)]
+    pub u_wind: f64,
+    #[serde(default)]
+    pub v_wind: f64,
+    #[serde(default = "default_rho_air")]
+    pub rho_air: f64,
+}
+
+fn default_wind_scheme() -> String {
+    "matlab_piecewise".to_string()
+}
+fn default_rho_air() -> f64 {
+    1.225
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryConditionsConfig {
+    #[serde(default = "default_ob_numerics")]
+    pub open_boundary_numerics: String, // "matlab" | "legacy"
+    #[serde(default = "default_true")]
+    pub noslip_walls: bool,
+    pub sides: BoundarySidesConfig,
+}
+
+fn default_ob_numerics() -> String {
+    "matlab".to_string()
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundarySidesConfig {
+    pub north: SideBoundaryConfig,
+    pub south: SideBoundaryConfig,
+    pub east: SideBoundaryConfig,
+    pub west: SideBoundaryConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideBoundaryConfig {
+    pub kind: String, // "closed_noslip" | "closed_freeslip" | "radiative" | "flather" | "neumann"
+    #[serde(default)]
+    pub tangential_radiation: bool,
+    #[serde(default)]
+    pub sponge: SpongeConfig,
+    #[serde(default)]
+    pub external_eta: ExternalEtaConfig,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpongeConfig {
+    pub enabled: bool,
+    #[serde(default = "default_sponge_width")]
+    pub width_cells: usize,
+    #[serde(default = "default_sponge_gamma")]
+    pub gamma: f64,
+}
+
+fn default_sponge_width() -> usize {
+    4
+}
+fn default_sponge_gamma() -> f64 {
+    0.05
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalEtaConfig {
+    pub enabled: bool,
+    #[serde(default)]
+    pub amplitude: f64,
+    #[serde(default = "default_period")]
+    pub period_sec: f64,
+    #[serde(default)]
+    pub phase_rad: f64,
+}
+
+fn default_period() -> f64 {
+    44714.0 // M2 tide ~12.42h
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WettingDryingConfig {
+    pub enabled: bool,
+    #[serde(default = "default_h_dry")]
+    pub h_dry: f64,
+    #[serde(default = "default_h_min")]
+    pub h_min: f64,
+    #[serde(default = "default_drag_ramp")]
+    pub drag_ramp_depth: f64,
+}
+
+fn default_h_dry() -> f64 {
+    0.05
+}
+fn default_h_min() -> f64 {
+    1.0e-4
+}
+fn default_drag_ramp() -> f64 {
+    0.25
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BathymetryConfig {
+    pub preset: String,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+    #[serde(default)]
+    pub custom_depth: Option<Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialElevationConfig {
+    pub preset: String,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+    #[serde(default)]
+    pub custom_eta: Option<Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialVelocityConfig {
+    pub preset: String,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TracerConfig {
+    pub enabled: bool,
+    #[serde(default)]
+    pub diffusivity_k: f64,
+    #[serde(default = "default_tracer_preset")]
+    pub init_preset: String,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+    #[serde(default)]
+    pub custom_tracer: Option<Vec<f64>>,
+}
+
+fn default_tracer_preset() -> String {
+    "cylinder".to_string()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScalarTelemetry {
+    pub step: u64,
+    pub time: f64,
+    pub volume: f64,
+    pub total_volume: f64,
+    pub kinetic_energy: f64,
+    pub potential_energy: f64,
+    pub total_energy: f64,
+    pub enstrophy: f64,
+    pub sq_strain: f64,
+    pub okubo_weiss: f64,
+    pub momentum_u: f64,
+    pub momentum_v: f64,
+    pub max_eta: f64,
+    pub min_eta: f64,
+    pub max_speed: f64,
+    pub cfl: f64,
+    pub wet_cell_fraction: f64,
+    pub tracer_mass: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeSample {
+    pub time: f64,
+    pub eta: f64,
+    pub h: f64,
+    pub u: f64,
+    pub v: f64,
+    pub speed: f64,
+    pub pv: f64,
+    pub tracer: f64,
+    pub wet: bool,
+}
+
+impl SideBoundaryConfig {
+    /// Returns true if this side is an open boundary (radiative, flather, or neumann).
+    pub fn is_open(&self) -> bool {
+        matches!(
+            self.kind.to_ascii_lowercase().as_str(),
+            "radiative"
+                | "radiation"
+                | "flather"
+                | "gwe_flather"
+                | "radiative_flather"
+                | "neumann"
+                | "gwe_neumann"
+                | "radiative_neumann"
+        )
+    }
+
+    pub fn is_freeslip(&self) -> bool {
+        matches!(
+            self.kind.to_ascii_lowercase().as_str(),
+            "closed_freeslip" | "freeslip"
+        )
+    }
+}
+
+impl BoundaryConditionsConfig {
+    pub fn side(&self, side: &str) -> &SideBoundaryConfig {
+        match side {
+            "north" => &self.sides.north,
+            "south" => &self.sides.south,
+            "east" => &self.sides.east,
+            _ => &self.sides.west,
+        }
+    }
+
+    pub fn any_open(&self) -> bool {
+        self.sides.north.is_open()
+            || self.sides.south.is_open()
+            || self.sides.east.is_open()
+            || self.sides.west.is_open()
+    }
+
+    pub fn all_open(&self) -> bool {
+        self.sides.north.is_open()
+            && self.sides.south.is_open()
+            && self.sides.east.is_open()
+            && self.sides.west.is_open()
+    }
+
+    pub fn is_matlab_mode(&self) -> bool {
+        self.open_boundary_numerics.eq_ignore_ascii_case("matlab")
+    }
+}

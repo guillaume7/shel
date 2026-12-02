@@ -1,0 +1,1245 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
+import {
+  Crosshair,
+  HelpCircle,
+  Layers,
+  MapPin,
+  Ruler,
+  Sparkles,
+  Wind,
+  X,
+} from 'lucide-react';
+import type {
+  BoundaryKind,
+  FieldKey,
+  FrameEvent,
+  MooringProbeSpec,
+  ScenarioConfig,
+  SideBoundaryConfig,
+} from '../../contracts';
+import {
+  COLORMAP_NAMES,
+  computeFieldRange,
+  getColormapLUT,
+  type ColormapName,
+} from './colormaps';
+import { extractBathymetryContours } from './contours';
+import {
+  ALL_FIELD_KEYS,
+  FIELD_DESCRIPTORS,
+  formatScientific,
+} from './fieldMetadata';
+import {
+  bilinearSample,
+  sampleTransect1D,
+  type TransectEndpoints,
+} from './telemetryStore';
+import {
+  createMap2DRenderer,
+  type Map2DRenderBackend,
+} from './webgl2MapRenderer';
+
+export type RangeMode = 'auto' | 'symmetric' | 'manual';
+export type MapToolMode = 'inspect' | 'probe' | 'slicer';
+
+export interface Map2DLayerFlags {
+  quivers: boolean;
+  streamlines: boolean;
+  contours: boolean;
+  obc: boolean;
+  probes: boolean;
+  dryHatch: boolean;
+}
+
+export interface Map2DViewportHandle {
+  capturePngDataUrl: () => string | null;
+}
+
+export interface Map2DViewportProps {
+  scenario: ScenarioConfig;
+  nx: number;
+  ny: number;
+  dx: number;
+  dy: number;
+  bathymetry: Float32Array;
+  staticMask: Uint8Array;
+  frame: FrameEvent | null;
+  activeField: FieldKey;
+  onChangeField: (field: FieldKey) => void;
+  layers: Map2DLayerFlags;
+  onChangeLayers: (next: Map2DLayerFlags) => void;
+  probes: MooringProbeSpec[];
+  onAddProbe: (ix: number, iy: number) => void;
+  onRemoveProbe: (probeId: string) => void;
+  onOpenLexicon: (entryId: string) => void;
+  compact?: boolean;
+}
+
+interface StreamParticle {
+  x: number; // grid coords [0, nx - 1]
+  y: number; // grid coords [0, ny - 1]
+  age: number;
+  maxAge: number;
+  trail: Array<[number, number]>;
+}
+
+interface HoverReadout {
+  ix: number;
+  iy: number;
+  xKm: number;
+  yKm: number;
+  val: number;
+  eta: number;
+  d: number;
+  H: number;
+  speed: number;
+  status: 'wet' | 'dry' | 'land';
+}
+
+const STREAMLINE_PARTICLE_COUNT = 480;
+const STREAMLINE_TRAIL_LENGTH = 7;
+
+function obcBadgeInfo(side: SideBoundaryConfig): {
+  short: string;
+  color: string;
+  lexiconId: string;
+} {
+  const map: Record<BoundaryKind, { short: string; color: string; lexiconId: string }> = {
+    radiative: { short: 'RAD', color: '#38bdf8', lexiconId: 'obc-radiative' },
+    flather: { short: 'FLA', color: '#22d3ee', lexiconId: 'obc-flather' },
+    neumann: { short: 'NEU', color: '#a78bfa', lexiconId: 'obc-neumann' },
+    closed_noslip: { short: 'WALL-NS', color: '#94a3b8', lexiconId: 'obc-closed' },
+    closed_freeslip: { short: 'WALL-FS', color: '#cbd5e1', lexiconId: 'obc-closed' },
+  };
+  return map[side.kind];
+}
+
+export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>(
+  function Map2DViewport(
+    {
+      scenario,
+      nx,
+      ny,
+      dx,
+      dy,
+      bathymetry,
+      staticMask,
+      frame,
+      activeField,
+      onChangeField,
+      layers,
+      onChangeLayers,
+      probes,
+      onAddProbe,
+      onRemoveProbe,
+      onOpenLexicon,
+      compact = false,
+    },
+    ref,
+  ) {
+    const descriptor = FIELD_DESCRIPTORS[activeField];
+    const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
+    const [rangeMode, setRangeMode] = useState<RangeMode>(
+      descriptor.diverging ? 'symmetric' : 'auto',
+    );
+    const [manualMin, setManualMin] = useState<string>('-1');
+    const [manualMax, setManualMax] = useState<string>('1');
+    const [toolMode, setToolMode] = useState<MapToolMode>('inspect');
+    const [rendererMode, setRendererMode] = useState<'webgl2' | 'canvas2d'>('webgl2');
+    const [hoverInfo, setHoverInfo] = useState<HoverReadout | null>(null);
+    const [transect, setTransect] = useState<TransectEndpoints | null>(null);
+    const [draggingTransect, setDraggingTransect] = useState(false);
+    const [exaggerateTransectEta, setExaggerateTransectEta] = useState(true);
+    const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 480, h: 480 });
+
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const rendererRef = useRef<Map2DRenderBackend | null>(null);
+    const particlesRef = useRef<StreamParticle[]>([]);
+    const latestFrameRef = useRef<FrameEvent | null>(frame);
+    latestFrameRef.current = frame;
+
+    // Sync default colormap & range mode when user switches active field
+    const prevFieldRef = useRef<FieldKey>(activeField);
+    useEffect(() => {
+      if (prevFieldRef.current !== activeField) {
+        prevFieldRef.current = activeField;
+        const nextDesc = FIELD_DESCRIPTORS[activeField];
+        setColormap(nextDesc.defaultColormap);
+        setRangeMode(nextDesc.diverging ? 'symmetric' : 'auto');
+      }
+    }, [activeField]);
+
+    // Expose PNG export composite of base WebGL2/Canvas2D + HUD overlay
+    useImperativeHandle(
+      ref,
+      () => ({
+        capturePngDataUrl: () => {
+          const base = baseCanvasRef.current;
+          const overlay = overlayCanvasRef.current;
+          if (!base || !overlay) return null;
+          const out = document.createElement('canvas');
+          out.width = base.width;
+          out.height = base.height;
+          const ctx = out.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(base, 0, 0);
+          ctx.drawImage(overlay, 0, 0);
+          return out.toDataURL('image/png');
+        },
+      }),
+      [],
+    );
+
+    // Initialize WebGL2 (with Canvas2D fallback) renderer once
+    useEffect(() => {
+      const canvas = baseCanvasRef.current;
+      if (!canvas) return;
+      const backend = createMap2DRenderer(canvas, true);
+      rendererRef.current = backend;
+      setRendererMode(backend.mode);
+      return () => {
+        backend.dispose();
+        rendererRef.current = null;
+      };
+    }, []);
+
+    // Track container resize while preserving domain physical aspect ratio
+    useEffect(() => {
+      const el = containerRef.current;
+      if (!el || typeof ResizeObserver === 'undefined') return;
+      const update = () => {
+        const rect = el.getBoundingClientRect();
+        const availW = Math.max(120, Math.floor(rect.width));
+        const availH = Math.max(120, Math.floor(rect.height));
+        const aspect = (nx * dx) / Math.max(1e-6, ny * dy);
+        let w = availW;
+        let h = Math.round(w / aspect);
+        if (h > availH) {
+          h = availH;
+          w = Math.round(h * aspect);
+        }
+        setCanvasSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      };
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, [nx, ny, dx, dy]);
+
+    // Resolve active scalar data buffer
+    const activeData = useMemo<Float32Array | null>(() => {
+      if (activeField === 'd') return bathymetry.length === nx * ny ? bathymetry : null;
+      return frame?.fields[activeField] ?? null;
+    }, [activeField, bathymetry, frame, nx, ny]);
+
+    const wetMask = frame?.fields.wet_mask ?? null;
+    const isBathy = activeField === 'd';
+    const maskDryCells = activeField !== 'd' && activeField !== 'wet_mask';
+
+    // Compute display value range
+    const computedRange = useMemo(() => {
+      if (rangeMode === 'manual') {
+        const lo = Number.parseFloat(manualMin);
+        const hi = Number.parseFloat(manualMax);
+        if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
+          return { min: lo, max: hi };
+        }
+      }
+      if (!activeData) return { min: -1, max: 1 };
+      if (activeField === 'wet_mask') return { min: 0, max: 1 };
+      const r = computeFieldRange(activeData, {
+        wetMask: maskDryCells ? wetMask : null,
+        staticMask: maskDryCells ? staticMask : null,
+        ignoreDry: maskDryCells,
+        symmetric: rangeMode === 'symmetric',
+      });
+      return { min: r.min, max: r.max };
+    }, [activeData, activeField, manualMax, manualMin, maskDryCells, rangeMode, staticMask, wetMask]);
+
+    // Sync manual inputs when switching into lock mode
+    const handleSelectRangeMode = (mode: RangeMode) => {
+      if (mode === 'manual') {
+        setManualMin(computedRange.min.toPrecision(4));
+        setManualMax(computedRange.max.toPrecision(4));
+      }
+      setRangeMode(mode);
+    };
+
+    // Memoized bathymetry contours (recomputed only when bathymetry changes)
+    const contours = useMemo(() => {
+      if (!layers.contours || bathymetry.length !== nx * ny) return [];
+      return extractBathymetryContours(bathymetry, nx, ny, 7);
+    }, [bathymetry, layers.contours, nx, ny]);
+
+    // Render base scalar field via WebGL2 / Canvas2D
+    useEffect(() => {
+      const canvas = baseCanvasRef.current;
+      const backend = rendererRef.current;
+      if (!canvas || !backend || !activeData) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.max(1, Math.round(canvasSize.w * dpr));
+      const targetH = Math.max(1, Math.round(canvasSize.h * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      backend.render({
+        nx,
+        ny,
+        field: activeData,
+        wetMask,
+        staticMask,
+        colormap,
+        min: computedRange.min,
+        max: computedRange.max,
+        isBathymetryField: isBathy,
+        showDryLandHatch: layers.dryHatch,
+        maskDryCells,
+      });
+    }, [
+      activeData,
+      canvasSize,
+      colormap,
+      computedRange.max,
+      computedRange.min,
+      isBathy,
+      layers.dryHatch,
+      maskDryCells,
+      nx,
+      ny,
+      staticMask,
+      wetMask,
+    ]);
+
+    // Helper: spawn a random particle on a wet cell
+    const spawnParticle = useCallback(
+      (wet: Float32Array | null): StreamParticle => {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          const x = Math.random() * Math.max(1, nx - 1);
+          const y = Math.random() * Math.max(1, ny - 1);
+          const idx = Math.floor(y) * nx + Math.floor(x);
+          const isWet = (!staticMask.length || staticMask[idx] === 1) && (!wet || wet[idx] >= 0.5);
+          if (isWet) {
+            return {
+              x,
+              y,
+              age: 0,
+              maxAge: 35 + Math.floor(Math.random() * 55),
+              trail: [[x, y]],
+            };
+          }
+        }
+        const fx = Math.random() * Math.max(1, nx - 1);
+        const fy = Math.random() * Math.max(1, ny - 1);
+        return { x: fx, y: fy, age: 0, maxAge: 45, trail: [[fx, fy]] };
+      },
+      [nx, ny, staticMask],
+    );
+
+    // Reset particles when grid dimensions change
+    useEffect(() => {
+      const wet = latestFrameRef.current?.fields.wet_mask ?? null;
+      const arr: StreamParticle[] = [];
+      for (let i = 0; i < STREAMLINE_PARTICLE_COUNT; i++) {
+        arr.push(spawnParticle(wet));
+      }
+      particlesRef.current = arr;
+    }, [nx, ny, spawnParticle]);
+
+    // Draw Canvas2D overlay (contours, sponge shading, quivers, streamlines, probes, transect)
+    const drawOverlay = useCallback(
+      (advanceParticles: boolean) => {
+        const canvas = overlayCanvasRef.current;
+        if (!canvas) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.max(1, Math.round(canvasSize.w * dpr));
+        const targetH = Math.max(1, Math.round(canvasSize.h * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        const W = canvasSize.w;
+        const H = canvasSize.h;
+        ctx.clearRect(0, 0, W, H);
+
+        const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
+        const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
+        const currentFrame = latestFrameRef.current;
+        const uField = currentFrame?.fields.u_t ?? null;
+        const vField = currentFrame?.fields.v_t ?? null;
+        const wet = currentFrame?.fields.wet_mask ?? null;
+
+        // 1. Sponge Zone Shading & OBC Edge Highlight Strips
+        if (layers.obc) {
+          const sides = scenario.boundaryConditions.sides;
+          const cellW = W / nx;
+          const cellH = H / ny;
+
+          const drawSponge = (x: number, y: number, w: number, h: number) => {
+            ctx.save();
+            ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
+            ctx.setLineDash([4, 4]);
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+            ctx.restore();
+          };
+
+          if (sides.north.sponge.enabled) {
+            drawSponge(0, 0, W, Math.min(H * 0.4, sides.north.sponge.widthCells * cellH));
+          }
+          if (sides.south.sponge.enabled) {
+            const sh = Math.min(H * 0.4, sides.south.sponge.widthCells * cellH);
+            drawSponge(0, H - sh, W, sh);
+          }
+          if (sides.west.sponge.enabled) {
+            drawSponge(0, 0, Math.min(W * 0.4, sides.west.sponge.widthCells * cellW), H);
+          }
+          if (sides.east.sponge.enabled) {
+            const sw = Math.min(W * 0.4, sides.east.sponge.widthCells * cellW);
+            drawSponge(W - sw, 0, sw, H);
+          }
+
+          // Border colored lines per side
+          const borderEntries: Array<[SideBoundaryConfig, number, number, number, number]> = [
+            [sides.north, 0, 1.5, W, 1.5],
+            [sides.south, 0, H - 1.5, W, H - 1.5],
+            [sides.west, 1.5, 0, 1.5, H],
+            [sides.east, W - 1.5, 0, W - 1.5, H],
+          ];
+          for (const [side, x0, y0, x1, y1] of borderEntries) {
+            const info = obcBadgeInfo(side);
+            ctx.save();
+            ctx.strokeStyle = info.color;
+            ctx.lineWidth = 3;
+            if (side.kind === 'closed_freeslip') ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // 2. Bathymetry Contours
+        if (layers.contours && contours.length > 0) {
+          for (const level of contours) {
+            ctx.save();
+            ctx.strokeStyle = level.isShoreline
+              ? 'rgba(253, 224, 71, 0.92)'
+              : 'rgba(226, 232, 240, 0.34)';
+            ctx.lineWidth = level.isShoreline ? 1.8 : 0.9;
+            ctx.beginPath();
+            for (const seg of level.segments) {
+              ctx.moveTo(toPxX(seg.x0), toPxY(seg.y0));
+              ctx.lineTo(toPxX(seg.x1), toPxY(seg.y1));
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // 3. Animated Advected Streamline Particles
+        if (layers.streamlines && uField && vField && uField.length >= nx * ny) {
+          let maxSpd = 0;
+          const speedField = currentFrame?.fields.speed;
+          if (speedField) {
+            for (let k = 0; k < speedField.length; k++) {
+              if (speedField[k] > maxSpd) maxSpd = speedField[k];
+            }
+          } else {
+            for (let k = 0; k < uField.length; k++) {
+              const s = Math.hypot(uField[k], vField[k]);
+              if (s > maxSpd) maxSpd = s;
+            }
+          }
+          const speedNorm = Math.max(1e-4, maxSpd);
+          const stepScale = 0.55 / speedNorm; // ~0.55 grid cells per frame at max speed
+
+          const particles = particlesRef.current;
+          ctx.lineCap = 'round';
+          for (let pIdx = 0; pIdx < particles.length; pIdx++) {
+            const p = particles[pIdx];
+            if (advanceParticles) {
+              const u = bilinearSample(uField, nx, ny, p.x, p.y);
+              const v = bilinearSample(vField, nx, ny, p.x, p.y);
+              const spd = Math.hypot(u, v);
+              const nxPos = p.x + u * stepScale;
+              const nyPos = p.y + v * stepScale;
+              p.age++;
+
+              const outOfBounds = nxPos < 0 || nxPos > nx - 1 || nyPos < 0 || nyPos > ny - 1;
+              let hitDry = false;
+              if (!outOfBounds) {
+                const ci = Math.floor(nyPos) * nx + Math.floor(nxPos);
+                if (
+                  (staticMask.length && staticMask[ci] === 0) ||
+                  (wet && wet[ci] < 0.5)
+                ) {
+                  hitDry = true;
+                }
+              }
+
+              if (outOfBounds || hitDry || p.age > p.maxAge || spd < speedNorm * 0.008) {
+                particles[pIdx] = spawnParticle(wet);
+                continue;
+              }
+
+              p.x = nxPos;
+              p.y = nyPos;
+              p.trail.push([p.x, p.y]);
+              if (p.trail.length > STREAMLINE_TRAIL_LENGTH) {
+                p.trail.shift();
+              }
+            }
+
+            if (p.trail.length >= 2) {
+              const lifeFade = Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI);
+              for (let t = 1; t < p.trail.length; t++) {
+                const alpha = (t / p.trail.length) * 0.72 * Math.max(0.2, lifeFade);
+                ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.moveTo(toPxX(p.trail[t - 1][0]), toPxY(p.trail[t - 1][1]));
+                ctx.lineTo(toPxX(p.trail[t][0]), toPxY(p.trail[t][1]));
+                ctx.stroke();
+              }
+            }
+          }
+        }
+
+        // 4. Velocity Quiver Arrows
+        if (layers.quivers && uField && vField && uField.length >= nx * ny) {
+          const targetArrows = compact ? 14 : 20;
+          const strideX = Math.max(1, Math.round(nx / targetArrows));
+          const strideY = Math.max(1, Math.round(ny / targetArrows));
+
+          let maxSpd = 0;
+          for (let j = Math.floor(strideY / 2); j < ny; j += strideY) {
+            for (let i = Math.floor(strideX / 2); i < nx; i += strideX) {
+              const idx = j * nx + i;
+              if (wet && wet[idx] < 0.5) continue;
+              const s = Math.hypot(uField[idx], vField[idx]);
+              if (s > maxSpd) maxSpd = s;
+            }
+          }
+
+          if (maxSpd > 1e-6) {
+            const maxLenPx = Math.min((W / nx) * strideX, (H / ny) * strideY) * 0.85;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+            ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+            ctx.lineWidth = 1.15;
+
+            for (let j = Math.floor(strideY / 2); j < ny; j += strideY) {
+              for (let i = Math.floor(strideX / 2); i < nx; i += strideX) {
+                const idx = j * nx + i;
+                if (staticMask.length && staticMask[idx] === 0) continue;
+                if (wet && wet[idx] < 0.5) continue;
+                const ux = uField[idx];
+                const vy = vField[idx];
+                const spd = Math.hypot(ux, vy);
+                if (spd < maxSpd * 0.03) continue;
+
+                const len = Math.max(3, (spd / maxSpd) * maxLenPx);
+                const x0 = toPxX(i);
+                const y0 = toPxY(j);
+                const angle = Math.atan2(-vy, ux); // canvas Y points down
+                const x1 = x0 + Math.cos(angle) * len;
+                const y1 = y0 + Math.sin(angle) * len;
+
+                ctx.beginPath();
+                ctx.moveTo(x0, y0);
+                ctx.lineTo(x1, y1);
+                ctx.stroke();
+
+                // Arrowhead
+                const head = Math.min(5, Math.max(2.5, len * 0.35));
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(
+                  x1 - head * Math.cos(angle - Math.PI / 6),
+                  y1 - head * Math.sin(angle - Math.PI / 6),
+                );
+                ctx.lineTo(
+                  x1 - head * Math.cos(angle + Math.PI / 6),
+                  y1 - head * Math.sin(angle + Math.PI / 6),
+                );
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+            ctx.restore();
+          }
+        }
+
+        // 5. 1D Cross-Section Slicer Line
+        if (transect) {
+          const ax = toPxX(transect.x0);
+          const ay = toPxY(transect.y0);
+          const bx = toPxX(transect.x1);
+          const by = toPxY(transect.y1);
+
+          ctx.save();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (const [px, py, tag] of [
+            [ax, ay, 'A'],
+            [bx, by, 'B'],
+          ] as const) {
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(px, py, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, px, py + 0.5);
+          }
+          ctx.restore();
+        }
+
+        // 6. Virtual Mooring Probe Pins
+        if (layers.probes && probes.length > 0) {
+          for (const probe of probes) {
+            const px = toPxX(probe.ix);
+            const py = toPxY(probe.iy);
+
+            ctx.save();
+            // Outer halo
+            ctx.strokeStyle = probe.color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Center pin
+            ctx.fillStyle = probe.color;
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Label pill
+            const label = probe.label;
+            ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
+            const textW = ctx.measureText(label).width;
+            const bx = Math.min(W - textW - 10, px + 9);
+            const by = Math.max(10, py - 14);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.strokeStyle = probe.color;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(bx, by - 8, textW + 8, 16, 4);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, bx + 4, by);
+            ctx.restore();
+          }
+        }
+
+        ctx.restore();
+      },
+      [
+        canvasSize,
+        compact,
+        contours,
+        layers.contours,
+        layers.obc,
+        layers.probes,
+        layers.quivers,
+        layers.streamlines,
+        nx,
+        ny,
+        probes,
+        scenario.boundaryConditions.sides,
+        spawnParticle,
+        staticMask,
+        transect,
+      ],
+    );
+
+    // Animate streamlines at 60 FPS when enabled, otherwise render overlay cleanly on state change
+    useEffect(() => {
+      if (!layers.streamlines) {
+        drawOverlay(false);
+        return;
+      }
+      let rafId = 0;
+      const tick = () => {
+        drawOverlay(true);
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(rafId);
+    }, [drawOverlay, layers.streamlines, frame]);
+
+    // Convert mouse event to fractional grid coordinate
+    const mouseToGrid = (e: MouseEvent<HTMLCanvasElement>): { gx: number; gy: number } | null => {
+      const canvas = overlayCanvasRef.current;
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const fx = (e.clientX - rect.left) / rect.width;
+      const fy = (e.clientY - rect.top) / rect.height;
+      const gx = Math.max(0, Math.min(nx - 1, fx * nx - 0.5));
+      const gy = Math.max(0, Math.min(ny - 1, (1 - fy) * ny - 0.5));
+      return { gx, gy };
+    };
+
+    const handleMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
+      const pos = mouseToGrid(e);
+      if (!pos) return;
+      if (toolMode === 'probe') {
+        // Check if clicking near an existing probe -> remove it
+        const hit = probes.find((p) => Math.hypot(p.ix - pos.gx, p.iy - pos.gy) < Math.max(2, nx * 0.04));
+        if (hit) {
+          onRemoveProbe(hit.id);
+        } else {
+          onAddProbe(Math.round(pos.gx), Math.round(pos.gy));
+        }
+      } else if (toolMode === 'slicer') {
+        setTransect({ x0: pos.gx, y0: pos.gy, x1: pos.gx, y1: pos.gy });
+        setDraggingTransect(true);
+      }
+    };
+
+    const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
+      const pos = mouseToGrid(e);
+      if (!pos) return;
+
+      if (draggingTransect && toolMode === 'slicer') {
+        setTransect((prev) => (prev ? { ...prev, x1: pos.gx, y1: pos.gy } : null));
+      }
+
+      const ix = Math.max(0, Math.min(nx - 1, Math.round(pos.gx)));
+      const iy = Math.max(0, Math.min(ny - 1, Math.round(pos.gy)));
+      const idx = iy * nx + ix;
+      const d = bathymetry[idx] ?? 0;
+      const eta = frame?.fields.eta?.[idx] ?? 0;
+      const H = frame?.fields.H?.[idx] ?? Math.max(0, d + eta);
+      const speed = frame?.fields.speed?.[idx] ?? 0;
+      const val = activeData?.[idx] ?? 0;
+      const isLand = staticMask.length > idx && staticMask[idx] === 0;
+      const isDry = !isLand && wetMask !== null && wetMask[idx] < 0.5;
+      setHoverInfo({
+        ix,
+        iy,
+        xKm: (scenario.grid.xOrigin + ix * dx) / 1000,
+        yKm: (scenario.grid.yOrigin + iy * dy) / 1000,
+        val,
+        eta,
+        d,
+        H,
+        speed,
+        status: isLand ? 'land' : isDry ? 'dry' : 'wet',
+      });
+    };
+
+    const handleMouseUp = () => {
+      if (draggingTransect) {
+        setDraggingTransect(false);
+        setTransect((prev) => {
+          if (!prev) return null;
+          if (Math.hypot(prev.x1 - prev.x0, prev.y1 - prev.y0) < 1) return null;
+          return prev;
+        });
+      }
+    };
+
+    // Live 1D Cross-Section Slicer computation
+    const transectResult = useMemo(() => {
+      if (!transect || bathymetry.length !== nx * ny) return null;
+      return sampleTransect1D({
+        nx,
+        ny,
+        dx,
+        dy,
+        bathymetry,
+        eta: frame?.fields.eta ?? null,
+        wetMask,
+        scalarField: activeData,
+        endpoints: transect,
+        numSamples: 96,
+      });
+    }, [activeData, bathymetry, dx, dy, frame, nx, ny, transect, wetMask]);
+
+    const lut = getColormapLUT(colormap);
+    const sides = scenario.boundaryConditions.sides;
+
+    const toggleLayer = (key: keyof Map2DLayerFlags) => {
+      onChangeLayers({ ...layers, [key]: !layers[key] });
+    };
+
+    const cursorClass =
+      toolMode === 'probe'
+        ? 'cursor-crosshair'
+        : toolMode === 'slicer'
+          ? 'cursor-cell'
+          : 'cursor-default';
+
+    return (
+      <div className="flex h-full min-h-0 flex-col rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
+        {/* Top Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2.5 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-cyan-300">2D Map</span>
+            <select
+              aria-label="2D Scalar Field"
+              value={activeField}
+              onChange={(e) => onChangeField(e.target.value as FieldKey)}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+            >
+              {ALL_FIELD_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {FIELD_DESCRIPTORS[k].label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => onOpenLexicon(descriptor.lexiconId)}
+              title={`Open Lexicon: ${descriptor.label}`}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+            </button>
+
+            <select
+              aria-label="Colormap"
+              value={colormap}
+              onChange={(e) => setColormap(e.target.value as ColormapName)}
+              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
+            >
+              {COLORMAP_NAMES.map((cm) => (
+                <option key={cm} value={cm}>
+                  {cm}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center overflow-hidden rounded border border-slate-700 bg-slate-950 text-[11px]">
+              {(['auto', 'symmetric', 'manual'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => handleSelectRangeMode(mode)}
+                  className={`px-1.5 py-0.5 transition ${
+                    rangeMode === mode
+                      ? 'bg-cyan-600/80 text-white'
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {mode === 'auto' ? 'Auto' : mode === 'symmetric' ? '±Max' : 'Lock'}
+                </button>
+              ))}
+            </div>
+
+            {rangeMode === 'manual' && (
+              <div className="flex items-center gap-1 font-mono text-[11px]">
+                <input
+                  type="number"
+                  step="any"
+                  value={manualMin}
+                  onChange={(e) => setManualMin(e.target.value)}
+                  className="w-16 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-slate-100"
+                  aria-label="Manual min"
+                />
+                <span className="text-slate-500">..</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={manualMax}
+                  onChange={(e) => setManualMax(e.target.value)}
+                  className="w-16 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-slate-100"
+                  aria-label="Manual max"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Interactive Tool Mode Selector */}
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'inspect', label: 'Inspect', Icon: Crosshair },
+                { id: 'probe', label: 'Probe', Icon: MapPin },
+                { id: 'slicer', label: '1D Slice', Icon: Ruler },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setToolMode(id)}
+                className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                  toolMode === id
+                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/50'
+                    : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon className="h-3 w-3" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Overlay Toggle Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800/80 bg-slate-950/60 px-2.5 py-1 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            <Layers className="mr-0.5 h-3 w-3 text-slate-500" />
+            {(
+              [
+                ['quivers', 'Quivers', Wind],
+                ['streamlines', 'Streamlines', Sparkles],
+                ['contours', 'Contours', null],
+                ['obc', 'OBC/Sponge', null],
+                ['probes', `Probes (${probes.length})`, null],
+                ['dryHatch', 'Dry Hatch', null],
+              ] as const
+            ).map(([key, label, Icon]) => {
+              const active = layers[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => toggleLayer(key)}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 transition ${
+                    active
+                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/40'
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {Icon && <Icon className="h-3 w-3" />}
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+            {rendererMode === 'webgl2' ? 'WebGL2 R32F' : 'Canvas2D'}
+          </span>
+        </div>
+
+        {/* Main Canvas Viewport Area */}
+        <div
+          ref={containerRef}
+          className="relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-slate-950 p-2"
+        >
+          <div
+            className="relative shadow-2xl ring-1 ring-slate-700/80"
+            style={{ width: canvasSize.w, height: canvasSize.h }}
+          >
+            <canvas
+              ref={baseCanvasRef}
+              style={{ width: canvasSize.w, height: canvasSize.h }}
+              className="block"
+            />
+            <canvas
+              ref={overlayCanvasRef}
+              style={{ width: canvasSize.w, height: canvasSize.h }}
+              className={`absolute inset-0 block ${cursorClass}`}
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={() => {
+                setHoverInfo(null);
+                if (draggingTransect) setDraggingTransect(false);
+              }}
+            />
+
+            {/* OBC Side Badges */}
+            {layers.obc && (
+              <>
+                {(
+                  [
+                    ['N', sides.north, 'top-1 left-1/2 -translate-x-1/2'],
+                    ['S', sides.south, 'bottom-1 left-1/2 -translate-x-1/2'],
+                    ['W', sides.west, 'left-1 top-1/2 -translate-y-1/2'],
+                    ['E', sides.east, 'right-1 top-1/2 -translate-y-1/2'],
+                  ] as const
+                ).map(([dir, cfg, posClass]) => {
+                  const badge = obcBadgeInfo(cfg);
+                  return (
+                    <button
+                      key={dir}
+                      type="button"
+                      onClick={() => onOpenLexicon(badge.lexiconId)}
+                      title={`${dir} Boundary: ${cfg.kind}${cfg.sponge.enabled ? ` + Sponge (${cfg.sponge.widthCells} cells)` : ''}${cfg.externalEta.enabled ? ' + External Tide' : ''} — click for Lexicon`}
+                      className={`absolute ${posClass} pointer-events-auto flex items-center gap-1 rounded bg-slate-950/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold shadow ring-1 ring-slate-700 hover:ring-cyan-400`}
+                      style={{ color: badge.color }}
+                    >
+                      <span>{dir}:</span>
+                      <span>{badge.short}</span>
+                      {cfg.sponge.enabled && (
+                        <span className="rounded bg-purple-500/30 px-1 text-[9px] text-purple-200">
+                          SPG
+                        </span>
+                      )}
+                      {cfg.externalEta.enabled && (
+                        <span className="rounded bg-amber-500/30 px-1 text-[9px] text-amber-200">
+                          ~η
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
+          {/* Floating Hover Readout Pill */}
+          {hoverInfo && (
+            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-slate-950/90 px-2 py-1 font-mono text-[10px] text-slate-200 ring-1 ring-slate-700/80">
+              <span className="text-slate-400">
+                ({hoverInfo.ix},{hoverInfo.iy}) [{hoverInfo.xKm.toFixed(1)}, {hoverInfo.yKm.toFixed(1)} km]
+              </span>{' '}
+              <span className="text-cyan-300">
+                {descriptor.shortLabel}={formatScientific(hoverInfo.val, 3)} {descriptor.units}
+              </span>{' '}
+              <span className="text-slate-400">
+                d={hoverInfo.d.toFixed(1)}m η={hoverInfo.eta.toFixed(3)}m |u|={hoverInfo.speed.toFixed(3)}
+              </span>{' '}
+              <span
+                className={
+                  hoverInfo.status === 'wet'
+                    ? 'text-emerald-400'
+                    : hoverInfo.status === 'dry'
+                      ? 'text-amber-300'
+                      : 'text-slate-400'
+                }
+              >
+                [{hoverInfo.status.toUpperCase()}]
+              </span>
+            </div>
+          )}
+
+          {/* Tool Hint Pill */}
+          {toolMode !== 'inspect' && (
+            <div className="pointer-events-none absolute top-2 right-2 rounded bg-amber-950/85 px-2 py-0.5 text-[10px] text-amber-200 ring-1 ring-amber-500/40">
+              {toolMode === 'probe'
+                ? 'Click map to place/remove mooring pin'
+                : 'Drag across domain to draw 1D cross-section'}
+            </div>
+          )}
+        </div>
+
+        {/* Inline Live 1D Cross-Section Slicer Panel */}
+        {transect && transectResult && (
+          <div className="border-t border-slate-800 bg-slate-950/90 px-2.5 py-2">
+            <div className="mb-1 flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-amber-300">
+                  1D Cross-Section A→B ({(transectResult.totalLengthMeters / 1000).toFixed(2)} km)
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  η ∈ [{formatScientific(transectResult.minEta, 2)}, {formatScientific(transectResult.maxEta, 2)}] m
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={exaggerateTransectEta}
+                    onChange={(e) => setExaggerateTransectEta(e.target.checked)}
+                    className="accent-cyan-500"
+                  />
+                  Amplify η wave
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setTransect(null)}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  title="Close 1D Cross-Section"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <TransectSvgChart
+              result={transectResult}
+              exaggerateEta={exaggerateTransectEta}
+            />
+          </div>
+        )}
+
+        {/* Colorbar Footer */}
+        <div className="flex items-center gap-2 border-t border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[11px]">
+          <span className="font-mono text-slate-300">
+            {formatScientific(computedRange.min, 3)}
+          </span>
+          <div
+            className="h-2.5 flex-1 rounded-sm ring-1 ring-slate-700"
+            style={{ background: lut.cssGradient }}
+          />
+          <span className="font-mono text-slate-300">
+            {formatScientific(computedRange.max, 3)}
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">{descriptor.units}</span>
+          {layers.dryHatch && (
+            <span className="hidden items-center gap-1.5 pl-2 text-[10px] text-slate-400 sm:flex">
+              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#947f62] ring-1 ring-amber-200/40" />
+              Dry
+              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#2f3d4f] ring-1 ring-slate-500/50" />
+              Land
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  },
+);
+
+function TransectSvgChart({
+  result,
+  exaggerateEta,
+}: {
+  result: ReturnType<typeof sampleTransect1D>;
+  exaggerateEta: boolean;
+}) {
+  const W = 520;
+  const H = 104;
+  const padL = 42;
+  const padR = 12;
+  const padT = 10;
+  const padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const bedMin = Math.min(...result.points.map((p) => p.zBed), -1);
+  const bedMax = Math.max(...result.points.map((p) => p.zBed), 0);
+  const depthSpan = Math.max(1, bedMax - bedMin);
+  const etaAmp = Math.max(
+    1e-4,
+    Math.max(Math.abs(result.minEta), Math.abs(result.maxEta)),
+  );
+  const etaScale = exaggerateEta ? Math.min(200, (depthSpan * 0.22) / etaAmp) : 1;
+
+  const zMin = Math.min(bedMin, result.minEta * etaScale) - depthSpan * 0.06;
+  const zMax = Math.max(bedMax, result.maxEta * etaScale, depthSpan * 0.12) + depthSpan * 0.08;
+  const zSpan = Math.max(1e-3, zMax - zMin);
+
+  const sx = (frac: number) => padL + frac * plotW;
+  const sy = (z: number) => padT + ((zMax - z) / zSpan) * plotH;
+
+  // Build seabed polygon & water surface polyline
+  const bedPts = result.points.map((p) => `${sx(p.frac).toFixed(1)},${sy(p.zBed).toFixed(1)}`);
+  const bedArea = `M ${sx(0).toFixed(1)},${(padT + plotH).toFixed(1)} L ${bedPts.join(' L ')} L ${sx(1).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+
+  // Water polygon (only across wet segments)
+  const waterPolys: string[] = [];
+  const waterLines: string[] = [];
+  let segStart = -1;
+  for (let i = 0; i <= result.points.length; i++) {
+    const isWet = i < result.points.length && result.points[i].wet;
+    if (isWet && segStart === -1) {
+      segStart = i;
+    } else if (!isWet && segStart !== -1) {
+      const slice = result.points.slice(segStart, i);
+      if (slice.length >= 2) {
+        const top = slice.map(
+          (p) => `${sx(p.frac).toFixed(1)},${sy(p.eta * etaScale).toFixed(1)}`,
+        );
+        const bot = [...slice]
+          .reverse()
+          .map((p) => `${sx(p.frac).toFixed(1)},${sy(p.zBed).toFixed(1)}`);
+        waterPolys.push(`M ${top.join(' L ')} L ${bot.join(' L ')} Z`);
+        waterLines.push(`M ${top.join(' L ')}`);
+      }
+      segStart = -1;
+    }
+  }
+
+  const zeroY = sy(0);
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-[104px] w-full select-none">
+      {/* Grid & z=0 reference */}
+      <rect
+        x={padL}
+        y={padT}
+        width={plotW}
+        height={plotH}
+        fill="#020617"
+        stroke="#1e293b"
+      />
+      {zeroY >= padT && zeroY <= padT + plotH && (
+        <line
+          x1={padL}
+          y1={zeroY}
+          x2={padL + plotW}
+          y2={zeroY}
+          stroke="#334155"
+          strokeDasharray="3 3"
+        />
+      )}
+
+      {/* Water column fill */}
+      {waterPolys.map((d, idx) => (
+        <path key={idx} d={d} fill="rgba(34, 211, 238, 0.28)" />
+      ))}
+
+      {/* Seabed fill */}
+      <path d={bedArea} fill="#5c4d3c" stroke="#a88f70" strokeWidth={1.3} />
+
+      {/* Free surface line */}
+      {waterLines.map((d, idx) => (
+        <path key={idx} d={d} fill="none" stroke="#38bdf8" strokeWidth={1.8} />
+      ))}
+
+      {/* Axis Labels */}
+      <text x={padL - 4} y={padT + 8} textAnchor="end" fill="#94a3b8" fontSize={9} fontFamily="monospace">
+        {zMax.toFixed(0)}m
+      </text>
+      <text x={padL - 4} y={padT + plotH} textAnchor="end" fill="#94a3b8" fontSize={9} fontFamily="monospace">
+        {zMin.toFixed(0)}m
+      </text>
+      <text x={padL} y={H - 4} textAnchor="start" fill="#fbbf24" fontSize={9} fontFamily="monospace">
+        A (0 km)
+      </text>
+      <text x={padL + plotW} y={H - 4} textAnchor="end" fill="#fbbf24" fontSize={9} fontFamily="monospace">
+        B ({(result.totalLengthMeters / 1000).toFixed(1)} km)
+      </text>
+      {exaggerateEta && etaScale > 1.05 && (
+        <text x={padL + plotW - 4} y={padT + 10} textAnchor="end" fill="#38bdf8" fontSize={8.5} fontFamily="monospace">
+          η ×{etaScale.toFixed(0)}
+        </text>
+      )}
+    </svg>
+  );
+}
