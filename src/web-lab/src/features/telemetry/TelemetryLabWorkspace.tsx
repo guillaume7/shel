@@ -23,6 +23,11 @@ import type {
 } from '../../contracts';
 import { formatSimTime } from './fieldMetadata';
 import {
+  trackLabFeatureUsed,
+  trackSimulationRunStarted,
+  trackSimulationRunSummary,
+} from '../../telemetry/analytics';
+import {
   Map2DViewport,
   type Map2DLayerFlags,
   type Map2DViewportHandle,
@@ -118,6 +123,42 @@ export function TelemetryLabWorkspace({
   const lastFrameTsRef = useRef<number>(0);
   const probesRef = useRef<MooringProbeSpec[]>(probes);
   probesRef.current = probes;
+  const runStatsRef = useRef({
+    startStep: 0,
+    lastStep: 0,
+    simTime: 0,
+    stepMsSum: 0,
+    frameCount: 0,
+    maxCfl: 0,
+    wetFraction: 1,
+    unstable: false,
+  });
+  const scenarioRef = useRef(scenario);
+  scenarioRef.current = scenario;
+
+  const flushRunSummary = useCallback(
+    (reason: 'pause' | 'reset' | 'unstable' | 'unmount') => {
+      const st = runStatsRef.current;
+      const stepsExecuted = st.lastStep - st.startStep;
+      if (stepsExecuted > 0) {
+        trackSimulationRunSummary({
+          scenario: scenarioRef.current,
+          backend: workerClient.backendName,
+          stepsExecuted,
+          simTimeSec: st.simTime,
+          avgStepMs: st.frameCount > 0 ? st.stepMsSum / st.frameCount : 0,
+          maxCfl: st.maxCfl,
+          finalWetFraction: st.wetFraction,
+          unstable: st.unstable,
+          reason,
+        });
+        st.startStep = st.lastStep;
+        st.stepMsSum = 0;
+        st.frameCount = 0;
+      }
+    },
+    [workerClient.backendName],
+  );
 
   const activeFields = useMemo(
     () =>
@@ -170,6 +211,18 @@ export function TelemetryLabWorkspace({
         setLatestFrame(event);
         setReplayCount(replayRef.current.length);
         setHistoryVersion((v) => v + 1);
+
+        const st = runStatsRef.current;
+        st.lastStep = event.step;
+        st.simTime = event.time;
+        st.stepMsSum += event.stepMs;
+        st.frameCount += 1;
+        if (event.cfl > st.maxCfl) st.maxCfl = event.cfl;
+        st.wetFraction = event.telemetry.wetCellFraction;
+        if (event.unstable) {
+          st.unstable = true;
+          flushRunSummary('unstable');
+        }
       } else if (event.type === 'STATUS') {
         setSimState(event.state);
         setStatusMessage(event.message);
@@ -182,14 +235,16 @@ export function TelemetryLabWorkspace({
           type: 'application/json',
         });
         downloadBlob(blob, `shel-${snap.scenario.id}-step${snap.step}.json`);
+        trackLabFeatureUsed('snapshot_exported', { format: 'json', use_case_id: snap.scenario.id });
       }
     });
 
     return () => {
+      flushRunSummary('unmount');
       workerClient.pause();
       unsubscribe();
     };
-  }, [workerClient]);
+  }, [workerClient, flushRunSummary]);
 
   // Initialize simulation whenever scenario changes
   useEffect(() => {
@@ -226,22 +281,51 @@ export function TelemetryLabWorkspace({
   const handleTogglePlay = () => {
     if (isRunning) {
       workerClient.pause();
+      flushRunSummary('pause');
     } else {
       setReplayIndex(null);
+      runStatsRef.current.startStep = runStatsRef.current.lastStep;
+      runStatsRef.current.unstable = false;
+      trackSimulationRunStarted({
+        scenario,
+        backend: workerClient.backendName,
+        trigger: 'telemetry_play',
+        stepsPerFrame,
+      });
       workerClient.play(stepsPerFrame, 60, activeFieldsRef.current);
     }
   };
 
   const handleStep = (count: number) => {
-    if (isRunning) workerClient.pause();
+    if (isRunning) {
+      workerClient.pause();
+      flushRunSummary('pause');
+    }
     setReplayIndex(null);
+    trackSimulationRunStarted({
+      scenario,
+      backend: workerClient.backendName,
+      trigger: 'telemetry_step',
+      stepsPerFrame: count,
+    });
     workerClient.step(count, activeFieldsRef.current);
   };
 
   const handleReset = () => {
+    flushRunSummary('reset');
     workerClient.pause();
     historyRef.current.reset();
     replayRef.current.reset();
+    runStatsRef.current = {
+      startStep: 0,
+      lastStep: 0,
+      simTime: 0,
+      stepMsSum: 0,
+      frameCount: 0,
+      maxCfl: 0,
+      wetFraction: 1,
+      unstable: false,
+    };
     setReplayCount(0);
     setReplayIndex(null);
     setFps(0);
@@ -257,6 +341,10 @@ export function TelemetryLabWorkspace({
       if (prev.length >= 8) return prev;
       const nextProbe = createNextProbe(prev, ix, iy);
       historyRef.current.ensureProbeSeries(nextProbe.id);
+      trackLabFeatureUsed('mooring_probe_added', {
+        use_case_id: scenarioRef.current.id,
+        probe_count: prev.length + 1,
+      });
       return [...prev, nextProbe];
     });
   }, []);

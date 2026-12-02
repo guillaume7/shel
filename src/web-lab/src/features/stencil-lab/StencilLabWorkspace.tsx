@@ -13,6 +13,7 @@ import {
 } from '../../contracts';
 import { KatexMath } from '../lexicon/KatexMath';
 import { LEXICON_BY_ID } from '../lexicon/lexiconData';
+import { trackStencilExplored } from '../../telemetry/analytics';
 import { ArakawaCGridCanvas } from './ArakawaCGridCanvas';
 import { BoundaryCompass } from './BoundaryCompass';
 import { MethodBuilderPanel } from './MethodBuilderPanel';
@@ -100,6 +101,10 @@ export function StencilLabWorkspace({
 
   const validSubTerms = useMemo(() => getValidSubTerms(query.property), [query.property]);
   const stencil = useMemo(() => buildStencilSpec(query), [query]);
+
+  useEffect(() => {
+    trackStencilExplored(query);
+  }, [query]);
 
   const updateQuery = (patch: Partial<StencilQuery>) => {
     setQuery((prev) => {

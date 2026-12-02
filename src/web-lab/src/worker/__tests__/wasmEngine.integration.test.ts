@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initSync, ShelEngine, type InitOutput } from '../../wasm-pkg/shel_wasm_engine.js';
 import {
+  createDefaultScenario,
   createDefaultSide,
   FIELD_ID_MAP,
   type FieldKey,
@@ -197,6 +198,23 @@ describe('Compiled Rust WASM ShelEngine integration, parity & throughput', () =>
       for (let i = 0; i < hView.length; i++) {
         expect(hView[i]).toBeGreaterThanOrEqual(0);
       }
+    } finally {
+      engine.free();
+    }
+  });
+
+  it('runs createDefaultScenario (dt=2s) cleanly for 500 steps with finite energy and low CFL', () => {
+    const scenario = createDefaultScenario();
+    expect(scenario.time.dt).toBe(2);
+    const engine = new ShelEngine(JSON.stringify(scenario));
+    try {
+      expect(engine.step_n(500)).toBe(true);
+      engine.compute_diagnostics();
+      const tel = JSON.parse(engine.telemetry_json()) as ScalarTelemetry;
+      expect(Number.isFinite(tel.totalEnergy)).toBe(true);
+      expect(tel.totalEnergy).toBeGreaterThan(0);
+      expect(tel.cfl).toBeLessThan(0.1);
+      expect(Math.abs(tel.maxEta)).toBeLessThan(2.0);
     } finally {
       engine.free();
     }

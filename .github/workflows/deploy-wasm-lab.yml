@@ -1,0 +1,127 @@
+name: Deploy SHEL WASM Numerical Lab to Cloudflare Workers
+
+on:
+  push:
+    branches:
+      - develop
+      - master
+    paths:
+      - 'src/wasm-engine/**'
+      - 'src/web-lab/**'
+      - 'tests/golden_wasm/**'
+      - '.github/workflows/deploy-wasm-lab.yml'
+  pull_request:
+    branches:
+      - develop
+      - master
+    paths:
+      - 'src/wasm-engine/**'
+      - 'src/web-lab/**'
+      - 'tests/golden_wasm/**'
+      - '.github/workflows/deploy-wasm-lab.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-shel-wasm-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Test Rust WASM Engine & Build Web Lab
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/wasm-engine
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Run Rust native golden parity & wet-dry tests
+        working-directory: src/wasm-engine
+        run: cargo test --release
+
+      - name: Build release WebAssembly package
+        working-directory: src/wasm-engine
+        run: wasm-pack build --target web --release --out-dir ../web-lab/src/wasm-pkg
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/web-lab/package-lock.json
+
+      - name: Install Web Lab dependencies
+        working-directory: src/web-lab
+        run: npm ci
+
+      - name: Typecheck & run Vitest suite (including compiled WASM parity)
+        working-directory: src/web-lab
+        run: |
+          npm run typecheck
+          npm run test
+
+      - name: Build production static bundle (with PostHog telemetry env)
+        working-directory: src/web-lab
+        env:
+          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shel-wasm-lab-dist
+          path: src/web-lab/dist
+          retention-days: 7
+
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Workers Static Assets
+    needs: build-and-verify
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master'))
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref == 'refs/heads/master' && 'production' || 'preview' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built static bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: shel-wasm-lab-dist
+          path: src/web-lab/dist
+
+      - name: Check Cloudflare credentials configured
+        id: cf-check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping Cloudflare deploy: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy SPA to Cloudflare Workers Static Assets
+        if: steps.cf-check.outputs.configured == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: src/web-lab
+          command: deploy

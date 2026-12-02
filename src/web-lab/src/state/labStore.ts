@@ -12,6 +12,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -30,6 +31,18 @@ import {
   evaluateInitialElevation,
   roundSafeDt,
 } from '../features/builder';
+import {
+  initAnalytics,
+  trackFixDtClicked,
+  trackLabFeatureUsed,
+  trackLabSessionStarted,
+  trackLexiconEntryOpened,
+  trackSimulationInstability,
+  trackSimulationRunStarted,
+  trackStencilMethodApplied,
+  trackUseCaseSelected,
+  trackWorkspaceTabViewed,
+} from '../telemetry/analytics';
 import { createSimWorkerClient, type EngineBackend } from '../worker/wasmWorkerClient';
 
 export type LabTab = 'builder' | 'telemetry' | 'stencil' | 'lexicon';
@@ -179,11 +192,15 @@ export interface LabStoreValue {
 const LabStoreContext = createContext<LabStoreValue | null>(null);
 
 export function LabProvider({ children }: { children: ReactNode }) {
-  const [tab, setTab] = useState<LabTab>('builder');
+  const [tab, setTabState] = useState<LabTab>('builder');
+  const loadedFromUrlRef = useRef(false);
   const [scenario, setScenarioState] = useState<ScenarioConfig>(() => {
     if (typeof window !== 'undefined') {
       const fromUrl = readScenarioFromUrl(window.location.hash, window.location.search);
-      if (fromUrl) return fromUrl;
+      if (fromUrl) {
+        loadedFromUrlRef.current = true;
+        return fromUrl;
+      }
     }
     return createDefaultScenario();
   });
@@ -195,6 +212,27 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const [stencilPreset, setStencilPreset] = useState<LexiconStencilLink | null>(null);
   const [workerStatus, setWorkerStatus] = useState<StatusEvent['state']>('idle');
   const [workerStatusMessage, setWorkerStatusMessage] = useState<string | undefined>(undefined);
+
+  const scenarioRef = useRef(scenario);
+  scenarioRef.current = scenario;
+  const backendRef = useRef(engineBackend);
+  backendRef.current = engineBackend;
+  const lastInstabilityKeyRef = useRef<string | null>(null);
+
+  // Initialize PostHog telemetry once on client mount
+  useEffect(() => {
+    initAnalytics();
+    trackLabSessionStarted({
+      scenario: scenarioRef.current,
+      engineBackend: backendRef.current,
+      fromSharedUrl: loadedFromUrlRef.current,
+    });
+  }, []);
+
+  const setTab = useCallback((next: LabTab) => {
+    setTabState(next);
+    trackWorkspaceTabViewed(next, scenarioRef.current);
+  }, []);
 
   const workerClient = useMemo(() => createSimWorkerClient(engineBackend), [engineBackend]);
 
@@ -209,15 +247,39 @@ export function LabProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setWorkerStatus('idle');
     setWorkerStatusMessage(undefined);
+    lastInstabilityKeyRef.current = null;
     const unsub = workerClient.subscribe((event) => {
       if (event.type === 'STATUS') {
         setWorkerStatus(event.state);
         setWorkerStatusMessage(event.message);
+        if (event.state === 'unstable' || event.state === 'error') {
+          const key = `${scenarioRef.current.id}:${event.state}:${event.message ?? ''}`;
+          if (lastInstabilityKeyRef.current !== key) {
+            lastInstabilityKeyRef.current = key;
+            trackSimulationInstability({
+              scenario: scenarioRef.current,
+              backend: backendRef.current,
+              message: event.message,
+            });
+          }
+        }
       } else if (event.type === 'READY') {
         setWorkerStatus('paused');
         setWorkerStatusMessage(undefined);
+        lastInstabilityKeyRef.current = null;
       } else if (event.type === 'FRAME' && event.unstable) {
         setWorkerStatus('unstable');
+        const key = `${scenarioRef.current.id}:frame:${event.step}`;
+        if (lastInstabilityKeyRef.current !== key) {
+          lastInstabilityKeyRef.current = key;
+          trackSimulationInstability({
+            scenario: scenarioRef.current,
+            backend: backendRef.current,
+            step: event.step,
+            cfl: event.cfl,
+            message: 'Non-finite or CFL instability detected during stepping',
+          });
+        }
       }
     });
     return unsub;
@@ -237,10 +299,16 @@ export function LabProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setScenario = useCallback((next: ScenarioConfig) => {
+    if (next.id !== scenarioRef.current.id) {
+      trackUseCaseSelected(next);
+    }
     setScenarioState(next);
   }, []);
 
   const setEngineBackend = useCallback((next: EngineBackend) => {
+    if (next !== backendRef.current) {
+      trackLabFeatureUsed('engine_backend_switched', { from: backendRef.current, to: next });
+    }
     setEngineBackendState(next);
   }, []);
 
@@ -252,6 +320,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const openLexiconDrawer = useCallback((entryId: string) => {
     setDrawerLexiconId(entryId);
     setLexiconSelectedId(entryId);
+    trackLexiconEntryOpened(entryId, 'drawer');
   }, []);
 
   const closeLexiconDrawer = useCallback(() => {
@@ -261,28 +330,44 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const openStencilLab = useCallback((preset: LexiconStencilLink) => {
     setDrawerLexiconId(null);
     setStencilPreset({ ...preset });
-    setTab('stencil');
+    setTabState('stencil');
+    trackWorkspaceTabViewed('stencil', scenarioRef.current);
   }, []);
 
   const runScenarioInLab = useCallback(() => {
     setWorkerStatus('idle');
     setWorkerStatusMessage(undefined);
+    trackSimulationRunStarted({
+      scenario: scenarioRef.current,
+      backend: backendRef.current,
+      trigger: 'builder_run',
+    });
     // Pass a fresh top-level reference so TelemetryLabWorkspace initializes cleanly
     setScenarioState((prev) => ({ ...prev }));
-    setTab('telemetry');
+    setTabState('telemetry');
   }, []);
 
   const applyMethodAndRun = useCallback((patch: Partial<ScenarioConfig>) => {
     setWorkerStatus('idle');
     setWorkerStatusMessage(undefined);
-    setScenarioState((prev) => applyScenarioPatch(prev, patch));
-    setTab('telemetry');
+    setScenarioState((prev) => {
+      const merged = applyScenarioPatch(prev, patch);
+      trackStencilMethodApplied(merged);
+      trackSimulationRunStarted({
+        scenario: merged,
+        backend: backendRef.current,
+        trigger: 'stencil_apply',
+      });
+      return merged;
+    });
+    setTabState('telemetry');
   }, []);
 
   const returnToBuilderAndFixDt = useCallback(() => {
     workerClient.pause();
     setScenarioState((prev) => {
       const safeDt = computeSafeRecoveryDt(prev);
+      trackFixDtClicked({ scenario: prev, oldDt: prev.time.dt, newDt: safeDt });
       return {
         ...prev,
         time: {
@@ -293,7 +378,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
     });
     setWorkerStatus('paused');
     setWorkerStatusMessage(undefined);
-    setTab('builder');
+    setTabState('builder');
   }, [workerClient]);
 
   const shareScenarioUrl = useCallback(async (): Promise<ShareResult> => {
@@ -317,6 +402,11 @@ export function LabProvider({ children }: { children: ReactNode }) {
         copied = false;
       }
     }
+    trackLabFeatureUsed('scenario_shared', {
+      use_case_id: scenario.id,
+      copied,
+      stripped_custom_arrays: strippedCustomArrays,
+    });
     return { url, strippedCustomArrays, copied };
   }, [scenario]);
 

@@ -44,8 +44,9 @@ export function CflGuardBanner({
         }`
       : '∞ (f = 0)';
 
-  const needsSuggestion =
-    metrics.status !== 'safe' || Math.abs(metrics.suggestedSafeDt - dt) / Math.max(1e-6, dt) > 0.25;
+  // Only recommend reducing Δt when stability is degraded or Δt exceeds the safe bound;
+  // never nudge users to increase a conservative smaller Δt (e.g., 2 s).
+  const needsSuggestion = metrics.status !== 'safe' || dt > metrics.suggestedSafeDt * 1.05;
 
   return (
     <div

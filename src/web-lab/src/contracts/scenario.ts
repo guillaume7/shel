@@ -169,7 +169,7 @@ export function createDefaultScenario(): ScenarioConfig {
     name: 'Gaussian Surface Wave (Open Radiative)',
     description: 'Calibrated SHEL IC-B benchmark: radial gravity wave radiating cleanly through open boundaries.',
     grid: { nx: 64, ny: 64, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 25, numSteps: 600, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    time: { dt: 2, numSteps: 2000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,

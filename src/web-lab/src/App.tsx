@@ -17,6 +17,7 @@ import { TelemetryLabWorkspace } from './features/telemetry';
 import { StencilLabWorkspace } from './features/stencil-lab';
 import { LexiconDrawer, LexiconWorkspace } from './features/lexicon';
 import { LabProvider, useLabStore, type LabTab } from './state/labStore';
+import { isAnalyticsConfigured, isAnalyticsOptedOut, setAnalyticsOptOut } from './telemetry/analytics';
 
 const WORKSPACE_TABS: Array<{ id: LabTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
   {
@@ -77,6 +78,14 @@ function LabShell() {
   } = useLabStore();
 
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const analyticsConfigured = isAnalyticsConfigured();
+  const [analyticsOptOut, setAnalyticsOptOutState] = useState<boolean>(() => isAnalyticsOptedOut());
+
+  const handleToggleAnalytics = () => {
+    const next = !analyticsOptOut;
+    setAnalyticsOptOut(next);
+    setAnalyticsOptOutState(next);
+  };
 
   const handleShare = async () => {
     const res = await shareScenarioUrl();
@@ -185,6 +194,27 @@ function LabShell() {
               </>
             )}
           </button>
+
+          {/* Optional Privacy-First PostHog Opt-Out Toggle (visible only when VITE_POSTHOG_KEY is set) */}
+          {analyticsConfigured && (
+            <button
+              type="button"
+              data-testid="analytics-opt-out-btn"
+              onClick={handleToggleAnalytics}
+              title={
+                analyticsOptOut
+                  ? 'Anonymous usage telemetry is paused — click to re-enable'
+                  : 'Anonymous PostHog use-case telemetry active (zero PII) — click to opt out'
+              }
+              className={`rounded-md border px-2 py-1 font-mono text-[10px] font-medium transition ${
+                analyticsOptOut
+                  ? 'border-slate-700 bg-slate-900 text-slate-500 hover:text-slate-300'
+                  : 'border-cyan-500/30 bg-cyan-950/40 text-cyan-300 hover:border-cyan-400/60'
+              }`}
+            >
+              {analyticsOptOut ? 'Telemetry: Off' : 'Telemetry: On'}
+            </button>
+          )}
 
           {/* Contextual Quick Reference Drawer Trigger */}
           <button
