@@ -1,4 +1,4 @@
-import { createDefaultSide, type ScenarioConfig } from '../../contracts';
+import { createDefaultScenario, createDefaultSide, type ScenarioConfig } from '../../contracts';
 
 export type PresetCategory = 'benchmark' | 'gfd' | 'coastal';
 
@@ -71,47 +71,10 @@ export const SCENARIO_PRESETS: ScenarioPresetMeta[] = [
     id: 'ic-b-gaussian-wave',
     code: 'IC-B',
     title: 'Gaussian Surface Wave',
-    subtitle: 'Calibrated SHEL open radiative gravity-wave benchmark.',
+    subtitle: 'Geostrophic adjustment: radiating Poincaré waves leaving a rotating geostrophic lump.',
     category: 'benchmark',
-    highlights: ['Open Sommerfeld GWE', 'Radial dispersion', 'Flat 10m shelf'],
-    create: (): ScenarioConfig => ({
-      schemaVersion: 'shel-scenario/v1',
-      id: 'ic-b-gaussian-wave',
-      name: 'IC-B: Gaussian Surface Wave (Open Radiative)',
-      description:
-        'Calibrated SHEL IC-B benchmark: axisymmetric Gaussian elevation pulse radiating cleanly through 4-sided Sommerfeld GWE open boundaries.',
-      grid: { nx: 48, ny: 48, dx: 20, dy: 20, xOrigin: 0, yOrigin: 0 },
-      time: { dt: 0.5, numSteps: 400, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
-      physics: {
-        gravity: 9.8,
-        rho0: 1033.0,
-        coriolis: { enabled: false, mode: 'f_plane', f0: 0, beta: 0, latitudeDeg: 0 },
-        viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
-        advection: { enabled: true, scheme: 'centered_flux_matlab' },
-        bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
-        wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
-      },
-      boundaryConditions: {
-        openBoundaryNumerics: 'matlab',
-        noslipWalls: true,
-        sides: {
-          north: { ...createDefaultSide('radiative'), tangentialRadiation: false },
-          south: { ...createDefaultSide('radiative'), tangentialRadiation: false },
-          east: { ...createDefaultSide('radiative'), tangentialRadiation: false },
-          west: { ...createDefaultSide('radiative'), tangentialRadiation: false },
-        },
-      },
-      wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
-      bathymetry: { preset: 'flat', params: { depth0: 10 } },
-      initialElevation: { preset: 'gaussian', params: { amp: 0.12, sigma: 90 } },
-      initialVelocity: { preset: 'zero', params: {} },
-      tracer: {
-        enabled: false,
-        diffusivityK: 1.0,
-        initPreset: 'cylinder',
-        params: { c0: 1.0, radius: 100, x_offset: 0, y_offset: 0 },
-      },
-    }),
+    highlights: ['Geostrophic adjustment', 'f-plane Coriolis', 'Open Sommerfeld GWE'],
+    create: (): ScenarioConfig => createDefaultScenario(),
   },
   {
     id: 'c-su-wind-shelf',

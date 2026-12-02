@@ -166,8 +166,9 @@ export function createDefaultScenario(): ScenarioConfig {
   return {
     schemaVersion: 'shel-scenario/v1',
     id: 'ic-b-gaussian-wave',
-    name: 'Gaussian Surface Wave (Open Radiative)',
-    description: 'Calibrated SHEL IC-B benchmark: radial gravity wave radiating cleanly through open boundaries.',
+    name: 'IC-B: Gaussian Surface Wave (Geostrophic Adjustment)',
+    description:
+      'Rotating Gaussian elevation bump radiating Poincaré gravity waves cleanly through 4-sided Sommerfeld GWE open boundaries while leaving a geostrophic lump over the seamount.',
     grid: { nx: 64, ny: 64, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 2, numSteps: 2000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
