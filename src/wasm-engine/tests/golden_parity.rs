@@ -211,7 +211,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
             dt,
             num_steps,
             asselin_nu,
-            integrator: "leapfrog_asselin".to_string(),
+            integrator: "leapfrog_asselin_matlab_start".to_string(),
         },
         physics: PhysicsConfig {
             gravity,

@@ -5,6 +5,7 @@ import {
   type AdvectionScheme,
   type BottomFrictionScheme,
   type BoundaryKind,
+  INTEGRATOR_LABELS,
   type IntegratorKind,
   type OpenBoundaryNumerics,
   type ScenarioConfig,
@@ -215,7 +216,7 @@ export function MethodBuilderPanel({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
-          {(['leapfrog_asselin', 'rk2_heun'] as const).map((opt) => (
+          {(Object.keys(INTEGRATOR_LABELS) as IntegratorKind[]).map((opt) => (
             <button
               key={opt}
               type="button"
@@ -226,11 +227,11 @@ export function MethodBuilderPanel({
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700'
               }`}
             >
-              {opt === 'leapfrog_asselin' ? 'Leapfrog + Asselin' : 'RK2 (Heun)'}
+              {INTEGRATOR_LABELS[opt]}
             </button>
           ))}
         </div>
-        {integrator === 'leapfrog_asselin' && (
+        {(integrator === 'leapfrog_asselin' || integrator === 'leapfrog_asselin_matlab_start') && (
           <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
             <span>Asselin ν_A ({asselinNu.toFixed(2)})</span>
             <input

@@ -965,17 +965,17 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     id: 'obc-radiatetan',
     title: 'Tangential Velocity GWE Radiation (radiatetan)',
     category: 'boundary_condition',
-    symbolLatex: String.raw`\frac{\partial (Hv_t)}{\partial t} + c\,\frac{\partial v_t}{\partial n} = 0`,
+    symbolLatex: String.raw`\frac{\partial (Hv_t)}{\partial t} + Hc\,\frac{\partial v_t}{\partial n} = 0`,
     staggerLocation: 'V',
     summary:
       'Radiative open-boundary update for the velocity component tangential to an open boundary strip (e.g., v along West/East open edges and u along South/North open edges).',
     equationsLatex: [
-      String.raw`v^{n+1}_{1,j} = m_{v;1,j}\,\frac{v^{n-1}_{1,j}\!\left(H^{n-1}_{1,j}+H^{n-1}_{1,j-1}\right) - \frac{2\Delta t}{\Delta x}\sqrt{g\frac{H^{n-1}_{1,j}+H^{n-1}_{1,j-1}}{2}}\left(v^{n-1}_{1,j}-v^{n-1}_{2,j}\right)}{H^{n+1}_{1,j}+H^{n+1}_{1,j-1}}`,
+      String.raw`v^{n+1}_{1,j} = m_{v;1,j}\,\frac{v^{n-1}_{1,j}\!\left(H^{n-1}_{1,j}+H^{n-1}_{1,j-1}\right) - \left(H^{n-1}_{1,j}+H^{n-1}_{1,j-1}\right)\frac{2\Delta t}{\Delta x}\sqrt{g\frac{H^{n-1}_{1,j}+H^{n-1}_{1,j-1}}{2}}\left(v^{n-1}_{1,j}-v^{n-1}_{2,j}\right)}{H^{n+1}_{1,j}+H^{n+1}_{1,j-1}}`,
     ],
     numericalNotes: [
       'Updates interior tangential indices only (v(1 & M, 2:N) in Pass 2; u(2:M, 1 & N) in Pass 1), leaving corner normal faces untouched.',
       'Consumes freshly updated H_new from radiatelevel in its denominator.',
-      'Watch Trap #8: canonical MATLAB omits the factor 2*H_bar on the radiation flux term in the numerator, reducing the effective tangential radiation speed by 2*H_bar.',
+      'The old face depth weights both terms in the numerator. For constant depth this gives a radiation speed of sqrt(gH).',
     ],
     codeRefs: [
       'src/matlab/model_handles/ComputeOB_U.m',
@@ -1317,7 +1317,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     numericalNotes: [
       'In canonical MATLAB parity benchmarks (IC-B, IC-G), ONLY radiatelevel runs while boundary normal/tangential velocities remain frozen at u0/v0 (or 0 on closed walls).',
       'In the SHEL WASM Numerical Laboratory, you can toggle freely between canonical MATLAB mode and interactive per-side Flather / Neumann / radiatetan / Sponge schemes.',
-      'When radiatetan is enabled in MATLAB-compatible mode, its effective tangential wave speed is scaled by 1/(2*H_bar) due to the missing factor in ComputeOB_U.m:48-52.',
+      'The live WASM solver restores the old face depth in the radiation term when tangential radiation is enabled.',
     ],
     codeRefs: [
       'src/matlab/model_handles/ComputeOB_U.m',

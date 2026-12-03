@@ -1118,7 +1118,7 @@ function buildMomentumStencil(
         timeLevel: 'n-1',
         role: `Tangential Boundary Velocity (${tanEdge} strip)`,
         sign: 1,
-        weightFormula: String.raw`2\bar{H}^{n-1}`,
+        weightFormula: String.raw`2\bar{H}^{n-1}\left(1-\frac{2\Delta t}{${dPerp}}\sqrt{g\bar H^{n-1}}\right)`,
         active: true,
         maskFactor: `${maskSym} = 1`,
         explanation: `${sym} lies tangentially along the ${tanEdge} open boundary strip (${isU ? 'Pass 1 S/N' : 'Pass 2 W/E'}).`,
@@ -1135,7 +1135,7 @@ function buildMomentumStencil(
         sign: openBcScheme === 'radiatetan' ? 1 : 0,
         weightFormula:
           openBcScheme === 'radiatetan'
-            ? String.raw`+\frac{2\Delta t}{${dPerp}}\sqrt{g\bar{H}^{n-1}}`
+            ? String.raw`+2\bar{H}^{n-1}\frac{2\Delta t}{${dPerp}}\sqrt{g\bar{H}^{n-1}}`
             : '0',
         active: openBcScheme === 'radiatetan',
         maskFactor:
@@ -1195,13 +1195,13 @@ function buildMomentumStencil(
       openBcScheme === 'sponge'
         ? String.raw`${sym}^{n+1}_{\text{${tanEdge}}} \leftarrow \left(1 - \lambda(k)\right){${sym}}^{\ast}_{\text{${tanEdge}}} + \lambda(k)\,{${sym}}_{\text{ref}}`
         : openBcScheme === 'radiatetan'
-          ? String.raw`${sym}^{n+1}_{\text{${tanEdge}}} = ${maskSym}\,\frac{${sym}^{n-1}_{\text{${tanEdge}}}\left(H^{n-1}_L + H^{n-1}_R\right) - \frac{2\Delta t}{${dPerp}}\sqrt{g\frac{H^{n-1}_L + H^{n-1}_R}{2}}\left(${sym}^{n-1}_{\text{${tanEdge}}} - ${sym}^{n-1}_{\text{int}}\right)}{H^{n+1}_L + H^{n+1}_R}`
+          ? String.raw`${sym}^{n+1}_{\text{${tanEdge}}} = ${maskSym}\,\frac{${sym}^{n-1}_{\text{${tanEdge}}}\left(H^{n-1}_L + H^{n-1}_R\right) - \left(H^{n-1}_L + H^{n-1}_R\right)\frac{2\Delta t}{${dPerp}}\sqrt{g\frac{H^{n-1}_L + H^{n-1}_R}{2}}\left(${sym}^{n-1}_{\text{${tanEdge}}} - ${sym}^{n-1}_{\text{int}}\right)}{H^{n+1}_L + H^{n+1}_R}`
           : String.raw`${sym}^{n+1}_{\text{${tanEdge}}} = ${sym}^{0}_{\text{${tanEdge}}} \quad\text{(tangential along ${decoded.shortLabel}; enable }\texttt{radiatetan}\text{ to radiate)}`;
 
     const pseudocode = [
       `// ${isU ? 'Pass 1 (South/North)' : 'Pass 2 (West/East)'} — ${sym} is TANGENTIAL to open ${decoded.shortLabel} strip`,
       openBcScheme === 'radiatetan'
-        ? `${sym}_new[tan] = mask_${sym} * (${sym}_old*(H_old_L+H_old_R) - (2*dt/${isU ? 'dy' : 'dx'})*sqrt(g*0.5*(H_old_L+H_old_R))*(${sym}_old - ${sym}_old_int)) / (H_new_L+H_new_R);`
+        ? `${sym}_new[tan] = mask_${sym} * (${sym}_old*(H_old_L+H_old_R) - (H_old_L+H_old_R)*(2*dt/${isU ? 'dy' : 'dx'})*sqrt(g*0.5*(H_old_L+H_old_R))*(${sym}_old - ${sym}_old_int)) / (H_new_L+H_new_R);`
         : openBcScheme === 'sponge'
           ? `${sym}_new[tan] = (1 - lambda(k)) * ${sym}_new[tan];`
           : `// ${openBcScheme} acts on normal component (${crossSym}); tangential ${sym} stays unchanged unless radiatetan=1`,
@@ -1219,7 +1219,7 @@ function buildMomentumStencil(
       pseudocode,
       secretRecipeNote:
         openBcScheme === 'radiatetan'
-          ? 'SHEL Trap #8 (ComputeOB_U.m:48-52): The radiation flux term in MATLAB radiatetan omits the factor 2*H_bar present in the first numerator term, reducing effective tangential wave speed by 1/(2*H_bar).'
+          ? 'Both numerator terms use the old face depth. At constant depth the tangential disturbance radiates at sqrt(gH).'
           : `Along open ${decoded.shortLabel}, ${crossSym} is the normal velocity updated by ${openBcScheme} while ${sym} lies tangentially on the boundary strip.`,
       lexiconIds: dedupeStrings(lexiconIds),
     };

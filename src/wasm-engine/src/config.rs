@@ -254,6 +254,18 @@ pub struct TimeConfig {
     pub integrator: String,
 }
 
+impl TimeConfig {
+    /// Time span and Robert–Asselin coefficient for the current leapfrog update.
+    pub(crate) fn leapfrog_parameters(&self, first_step: bool) -> (f64, f64) {
+        if first_step && self.integrator != "leapfrog_asselin_matlab_start" {
+            // A single initial state supports one Euler step and no history filter.
+            (self.dt, 0.0)
+        } else {
+            (2.0 * self.dt, self.asselin_nu)
+        }
+    }
+}
+
 fn default_asselin() -> f64 {
     0.1
 }

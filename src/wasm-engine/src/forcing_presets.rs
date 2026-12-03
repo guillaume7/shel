@@ -799,8 +799,7 @@ pub fn run_gfd_step_with_forcing(
     cfg: &ScenarioConfig,
     t_next: f64,
 ) -> bool {
-    let dt = cfg.time.dt;
-    let dt2 = 2.0 * dt;
+    let (step_span, alpha) = cfg.time.leapfrog_parameters(t_next == cfg.time.dt);
     let nt = grid.nt();
     let nu_len = grid.nu();
     let nv_len = grid.nv();
@@ -808,7 +807,7 @@ pub fn run_gfd_step_with_forcing(
     // 1. Continuity RHS & free-surface Leapfrog update
     compute_continuity_rhs(&mut ws.rhs_eta, h, u, v, grid, &cfg.boundary_conditions);
     for k in 0..nt {
-        let e_new = ws.eta_old[k] + dt2 * ws.rhs_eta[k];
+        let e_new = ws.eta_old[k] + step_span * ws.rhs_eta[k];
         ws.eta_new[k] = e_new;
         ws.h_new[k] = e_new + d[k];
     }
@@ -870,7 +869,7 @@ pub fn run_gfd_step_with_forcing(
         &ws.h_new,
         &grid.mask_u,
         &grid.mask_v,
-        dt2,
+        step_span,
         grid,
         &cfg.physics,
         false,
@@ -886,7 +885,7 @@ pub fn run_gfd_step_with_forcing(
         grid,
         &cfg.boundary_conditions,
         cfg.physics.gravity,
-        dt2,
+        step_span,
         t_next,
     );
     for k in 0..nt {
@@ -903,7 +902,7 @@ pub fn run_gfd_step_with_forcing(
         grid,
         &cfg.boundary_conditions,
         cfg.physics.gravity,
-        dt2,
+        step_span,
         t_next,
     );
 
@@ -949,7 +948,6 @@ pub fn run_gfd_step_with_forcing(
     }
 
     // 4. Robert-Asselin filter on (eta, u, v)
-    let alpha = cfg.time.asselin_nu;
     for k in 0..nt {
         ws.eta_old[k] = eta[k] + alpha * (ws.eta_old[k] - 2.0 * eta[k] + ws.eta_new[k]);
     }

@@ -549,7 +549,7 @@ fn apply_flather_matlab(
     }
 }
 
-/// Exact MATLAB tangential radiation (`ComputeOB_U.m:48-52` / `momentum/strategies.py:9-89`).
+/// Radiate tangential velocity, then convert the old face transport to the new depth.
 #[allow(clippy::too_many_arguments)]
 fn apply_tangential_radiation_matlab(
     u: &mut [f64],
@@ -573,7 +573,7 @@ fn apply_tangential_radiation_matlab(
                 let c = (g * 0.5 * d_old.max(0.0)).sqrt();
                 let iv0 = grid.idx_v(j, 0);
                 let iv1 = grid.idx_v(j, 1);
-                let num = v_old[iv0] * d_old - (dt_step / grid.dx) * c * (v_old[iv0] - v_old[iv1]);
+                let num = d_old * (v_old[iv0] - (dt_step / grid.dx) * c * (v_old[iv0] - v_old[iv1]));
                 let den = if d_new.abs() < 1.0e-12 { 1.0e-12 } else { d_new };
                 let m = grid.mask_v[iv0] as f64;
                 v[iv0] = m * num / den;
@@ -586,7 +586,7 @@ fn apply_tangential_radiation_matlab(
                 let c = (g * 0.5 * d_old.max(0.0)).sqrt();
                 let iv_e = grid.idx_v(j, nx - 1);
                 let iv_i = grid.idx_v(j, nx - 2);
-                let num = v_old[iv_e] * d_old - (dt_step / grid.dx) * c * (v_old[iv_e] - v_old[iv_i]);
+                let num = d_old * (v_old[iv_e] - (dt_step / grid.dx) * c * (v_old[iv_e] - v_old[iv_i]));
                 let den = if d_new.abs() < 1.0e-12 { 1.0e-12 } else { d_new };
                 let m = grid.mask_v[iv_e] as f64;
                 v[iv_e] = m * num / den;
@@ -599,7 +599,7 @@ fn apply_tangential_radiation_matlab(
                 let c = (g * 0.5 * d_old.max(0.0)).sqrt();
                 let iu0 = grid.idx_u(0, i);
                 let iu1 = grid.idx_u(1, i);
-                let num = u_old[iu0] * d_old - (dt_step / grid.dy) * c * (u_old[iu0] - u_old[iu1]);
+                let num = d_old * (u_old[iu0] - (dt_step / grid.dy) * c * (u_old[iu0] - u_old[iu1]));
                 let den = if d_new.abs() < 1.0e-12 { 1.0e-12 } else { d_new };
                 let m = grid.mask_u[iu0] as f64;
                 u[iu0] = m * num / den;
@@ -613,7 +613,7 @@ fn apply_tangential_radiation_matlab(
                 let iu_n = grid.idx_u(ny - 1, i);
                 let iu_i = grid.idx_u(ny - 2, i);
                 let num =
-                    u_old[iu_n] * d_old - (dt_step / grid.dy) * c * (u_old[iu_n] - u_old[iu_i]);
+                    d_old * (u_old[iu_n] - (dt_step / grid.dy) * c * (u_old[iu_n] - u_old[iu_i]));
                 let den = if d_new.abs() < 1.0e-12 { 1.0e-12 } else { d_new };
                 let m = grid.mask_u[iu_n] as f64;
                 u[iu_n] = m * num / den;
