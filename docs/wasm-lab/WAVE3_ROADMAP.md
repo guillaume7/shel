@@ -2,7 +2,9 @@
 
 **Status:** Planned & Ready for Execution  
 **Authority Branch:** `develop` (releases merge to `master` → Cloudflare Workers Production + GitHub Pages mirror)  
-**Prerequisite:** Wave 1–2 (`S0–S5`) complete (`8/8` Rust golden parity tests, `49/49` Vitest tests, dual-colormap 2D WebGL2 + 3D Three.js live).
+**Prerequisites:**
+1. Wave 1–2 (`S0–S5`) complete (`8/8` Rust golden parity tests, `49/49` Vitest tests, dual-colormap 2D WebGL2 + 3D Three.js live).
+2. **Recommended First — Wave 2.5 (`X0–X4`, Transversal AI-Native Agency):** [`WAVE2.5_AI_ROADMAP.md`](WAVE2.5_AI_ROADMAP.md) & [`CONTRACTS_AI.md`](CONTRACTS_AI.md). Landing Wave 2.5 first introduces `window.__SHEL_LAB__`, `labExtensionRegistry.ts`, the portable `shel-lab` Skill/CLI, the client-side Second Brain, and the BYOK AI Tutor so every `A1–A4` and `B1–B4` feature automatically registers AI handles and tutorial notes from day one!
 
 ---
 
@@ -72,7 +74,7 @@ No stream may edit files owned by another stream. Shared contract files (`contra
 | **`B2`** | `feat/b2-bathy-import` | `src/web-lab/src/features/bathy-import/**`, `src/web-lab/public/samples/bathymetry/**` | No | [`handoffs/B2-real-bathymetry-import.md`](handoffs/B2-real-bathymetry-import.md) |
 | **`B3`** | `feat/b3-drifters-perturb` | `src/wasm-engine/src/drifters.rs`, `src/wasm-engine/src/live_perturb.rs`, `src/wasm-engine/tests/drifter_perturb_tests.rs`, `src/web-lab/src/features/drifters-perturb/**` | Yes | [`handoffs/B3-live-perturbation-drifters.md`](handoffs/B3-live-perturbation-drifters.md) |
 | **`B4`** | `feat/b4-two-layer` | `src/wasm-engine/src/two_layer.rs`, `src/wasm-engine/tests/two_layer_tests.rs`, `src/web-lab/src/features/baroclinic/**` | Yes | [`handoffs/B4-two-layer-baroclinic.md`](handoffs/B4-two-layer-baroclinic.md) |
-| **Gate `INT`** | `feat/wave34-integration` → `develop` → `master` | `src/wasm-engine/src/lib.rs`, `stepper.rs`, `src/web-lab/src/app/App.tsx`, `sim.worker.ts`, `wasmWorkerClient.ts` | Build | [`handoffs/WAVE3-INTEGRATION.md`](handoffs/WAVE3-INTEGRATION.md) |
+| **Gate `INT`** | `feat/wave34-integration` → `develop` → `master` | `src/wasm-engine/src/lib.rs`, `stepper.rs`, `src/web-lab/src/App.tsx`, `src/web-lab/src/worker/sim.worker.ts`, `src/web-lab/src/worker/wasmWorkerClient.ts` | Build | [`handoffs/WAVE3-INTEGRATION.md`](handoffs/WAVE3-INTEGRATION.md) |
 
 ---
 

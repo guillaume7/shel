@@ -4,7 +4,7 @@
 - **Git Branch:** `feat/wave34-integration` → merge to `develop` → merge to `master`
 - **Owned Shared Wiring Files:**
   - `src/wasm-engine/src/lib.rs`, `src/wasm-engine/src/stepper.rs`, `src/wasm-engine/src/momentum.rs`, `src/wasm-engine/src/ic.rs`
-  - `src/web-lab/src/app/App.tsx`, `src/web-lab/src/engine/sim.worker.ts`, `src/web-lab/src/engine/wasmWorkerClient.ts`
+  - `src/web-lab/src/App.tsx`, `src/web-lab/src/worker/sim.worker.ts`, `src/web-lab/src/worker/wasmWorkerClient.ts`
   - `src/web-lab/src/wasm-pkg/` (rebuilt via `wasm-pack`)
 
 ---

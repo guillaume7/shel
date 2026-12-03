@@ -143,7 +143,8 @@ SHEL was originally developed during doctoral research at Instituto Superior Té
   - [Part 2: Gaussian Bump Geometry, Energy & Conservation Validation](docs/markdown/swe-part2.md)
   - [Part 3: Energy Decay Half-Life, Radiation BCs, Geostrophic Equilibrium & Okubo–Weiss Analysis](docs/markdown/swe-part3.md)
   - [Conclusions & Bibliography](docs/markdown/swe-references.md)
-- **[Next-Generation Roadmap (Waves 3 & 4)](docs/wasm-lab/WAVE3_ROADMAP.md)** — Planned multi-stream expansion into Twin-Engine A/B Algorithm Diff (`A1`), von Neumann Dispersion Analyzer (`A2`), HLL/Rusanov Finite-Volume Solver (`A3`), Live RHS Force-Balance Inspector (`A4`), $\beta$-Plane Gyres & Kelvin Waves (`B1`), Real Bathymetry Importer (`B2`), Live Perturbation & Drifter Lab (`B3`), and 2-Layer Baroclinic Mode (`B4`).
+- **[Transversal AI-Native Agency Roadmap (Wave 2.5 — First)](docs/wasm-lab/WAVE2.5_AI_ROADMAP.md)** — Planned in-browser AI handles (`window.__SHEL_LAB__`) & data exporters (`X1`), portable AI Skill + `shel-lab` CLI (`X2`), client-side IndexedDB Second Brain with built-in space tutorials (`X3`), and zero-backend multi-provider BYOK AI Tutor chat supporting Gemini, OpenAI/Codex, Anthropic, and GitHub Models/Copilot (`X4`).
+- **[Next-Generation Physics & Algorithms Roadmap (Waves 3 & 4)](docs/wasm-lab/WAVE3_ROADMAP.md)** — Planned multi-stream expansion into Twin-Engine A/B Algorithm Diff (`A1`), von Neumann Dispersion Analyzer (`A2`), Finite-Volume HLL/Rusanov Solver (`A3`), Live RHS Force-Balance Inspector (`A4`), $\beta$-Plane Gyres & Kelvin Waves (`B1`), Real Bathymetry Importer (`B2`), Live Perturbation & Drifter Lab (`B3`), and 2-Layer Baroclinic Mode (`B4`).
 
 ---
 
