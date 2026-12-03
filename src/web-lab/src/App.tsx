@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -9,15 +9,25 @@ import {
   HelpCircle,
   Link2,
   Sliders,
+  Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
+import { SpotlightOverlay } from './features/ai-handles';
 import { ModelBuilderWorkspace } from './features/builder';
 import { TelemetryLabWorkspace } from './features/telemetry';
 import { StencilLabWorkspace } from './features/stencil-lab';
 import { LexiconDrawer, LexiconWorkspace } from './features/lexicon';
+import { useShelAiIntegration } from './app/useShelAiIntegration';
 import { LabProvider, useLabStore, type LabTab } from './state/labStore';
-import { isAnalyticsConfigured, isAnalyticsOptedOut, setAnalyticsOptOut } from './telemetry/analytics';
+import {
+  isAnalyticsConfigured,
+  isAnalyticsOptedOut,
+  setAnalyticsOptOut,
+  trackLabFeatureUsed,
+} from './telemetry/analytics';
+
+const AiAssistantLazyHost = lazy(() => import('./app/AiAssistantLazyHost'));
 
 const WORKSPACE_TABS: Array<{ id: LabTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
   {
@@ -78,8 +88,31 @@ function LabShell() {
   } = useLabStore();
 
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+  const { bridge, brainStore, telemetryControllerRef } = useShelAiIntegration();
   const analyticsConfigured = isAnalyticsConfigured();
   const [analyticsOptOut, setAnalyticsOptOutState] = useState<boolean>(() => isAnalyticsOptedOut());
+
+  const handleToggleAiDrawer = (next?: boolean) => {
+    setAiDrawerOpen((prev) => {
+      const target = typeof next === 'boolean' ? next : !prev;
+      if (target && !prev) {
+        trackLabFeatureUsed('ai_assistant_opened');
+      }
+      return target;
+    });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleToggleAiDrawer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleToggleAnalytics = () => {
     const next = !analyticsOptOut;
@@ -121,6 +154,7 @@ function LabShell() {
               key={t.id}
               type="button"
               data-testid={`nav-tab-${t.id}`}
+              data-shel-handle={`nav.tab.${t.id}`}
               onClick={() => setTab(t.id)}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 tab === t.id
@@ -178,6 +212,7 @@ function LabShell() {
           <button
             type="button"
             data-testid="share-scenario-btn"
+            data-shel-handle="nav.share"
             onClick={handleShare}
             title="Encode current ScenarioConfig into #scenario=... URL hash and copy link"
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60 hover:bg-slate-700"
@@ -193,6 +228,23 @@ function LabShell() {
                 <span className="hidden sm:inline">Share</span>
               </>
             )}
+          </button>
+
+          {/* Built-in BYOK AI Lab Tutor + Second Brain Drawer Toggle */}
+          <button
+            type="button"
+            data-testid="ai-assistant-toggle-btn"
+            data-shel-handle="nav.ai-assistant"
+            onClick={() => handleToggleAiDrawer()}
+            title="Open BYOK AI Lab Tutor, Site Tutorials & Persistent Second Brain (Ctrl/Cmd+K)"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
+              aiDrawerOpen
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-sm'
+                : 'border-cyan-500/40 bg-slate-800 text-cyan-200 hover:border-cyan-400 hover:bg-slate-700'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+            <span className="hidden sm:inline">AI Tutor</span>
           </button>
 
           {/* Optional Privacy-First PostHog Opt-Out Toggle (visible only when VITE_POSTHOG_KEY is set) */}
@@ -295,6 +347,7 @@ function LabShell() {
             workerClient={workerClient}
             onOpenLexicon={openLexiconDrawer}
             onEditScenario={() => setTab('builder')}
+            externalControllerRef={telemetryControllerRef}
           />
         )}
         {tab === 'stencil' && (
@@ -316,6 +369,21 @@ function LabShell() {
         onClose={closeLexiconDrawer}
         onOpenStencil={openStencilLab}
       />
+
+      {/* AI Visual Spotlight Overlay (driven by window.__SHEL_LAB__ & guided tours) */}
+      <SpotlightOverlay bridge={bridge} />
+
+      {/* Lazy-loaded BYOK AI Assistant Chat & Client-Side Second Brain */}
+      {aiDrawerOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantLazyHost
+            bridge={bridge}
+            brainStore={brainStore}
+            isOpen={aiDrawerOpen}
+            onOpenChange={handleToggleAiDrawer}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

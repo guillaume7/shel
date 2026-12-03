@@ -120,7 +120,7 @@ export function LexiconWorkspace({ selectedId, onOpenStencil }: LexiconWorkspace
             </div>
           </div>
 
-          <div className="relative w-full max-w-sm">
+          <div data-shel-handle="lexicon.search" className="relative w-full max-w-sm">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -145,7 +145,7 @@ export function LexiconWorkspace({ selectedId, onOpenStencil }: LexiconWorkspace
 
         {/* Category pills + Stagger location filter */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div data-shel-handle="lexicon.categories" className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setCategory('all')}
@@ -258,7 +258,7 @@ export function LexiconWorkspace({ selectedId, onOpenStencil }: LexiconWorkspace
         </aside>
 
         {/* Right detail reader */}
-        <section className="min-h-0 overflow-y-auto bg-slate-950 p-6 lg:col-span-8">
+        <section data-shel-handle="lexicon.entry" className="min-h-0 overflow-y-auto bg-slate-950 p-6 lg:col-span-8">
           {activeEntry ? (
             <div className="mx-auto max-w-3xl">
               <LexiconEntryDetail

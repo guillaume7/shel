@@ -356,7 +356,11 @@ export function trackLabFeatureUsed(
     | 'engine_backend_switched'
     | 'safe_dt_applied'
     | 'scenario_exported_json'
-    | 'scenario_imported_json',
+    | 'scenario_imported_json'
+    | 'ai_assistant_opened'
+    | 'ai_handle_invoked'
+    | 'second_brain_note_saved'
+    | 'data_exported',
   extra: Record<string, unknown> = {},
 ): void {
   captureEvent('lab_feature_used', {
