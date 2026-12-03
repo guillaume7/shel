@@ -167,7 +167,7 @@ export function StencilLabWorkspace({
         </div>
 
         {/* Row 1: Property Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div data-shel-handle="stencil.equation" className="flex flex-wrap items-center gap-1.5">
           {PROPERTY_TABS.map((p) => {
             const active = query.property === p.id;
             return (
@@ -193,7 +193,7 @@ export function StencilLabWorkspace({
         {/* Row 2: Topology + Slip / Open BC + Sub-Term selectors */}
         <div className="flex flex-wrap items-center gap-3">
           {/* Topology Class */}
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1">
+          <div data-shel-handle="stencil.topology" className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1">
             {TOPOLOGY_TABS.map((t) => {
               const active = query.topology === t.id;
               return (
@@ -235,7 +235,7 @@ export function StencilLabWorkspace({
 
           {/* Conditional Open BC Scheme Selector */}
           {query.topology === 'open' && (
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-1">
+            <div data-shel-handle="stencil.bc-scheme" className="flex flex-wrap items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-1">
               {(Object.keys(OPEN_BC_LABELS) as OpenBcScheme[]).map((scheme) => (
                 <button
                   key={scheme}
@@ -353,16 +353,18 @@ export function StencilLabWorkspace({
 
           {/* Center Column: Interactive SVG Canvas + KaTeX Equation + Pseudocode + Lexicon Links */}
           <div className={showMethodBuilder ? 'space-y-4 xl:col-span-6' : 'space-y-4 lg:col-span-8'}>
-            <ArakawaCGridCanvas
-              stencil={stencil}
-              hoveredId={hoveredId}
-              selectedId={selectedId}
-              onHoverChange={setHoveredId}
-              onSelectChange={setSelectedId}
-            />
+            <div data-shel-handle="stencil.canvas">
+              <ArakawaCGridCanvas
+                stencil={stencil}
+                hoveredId={hoveredId}
+                selectedId={selectedId}
+                onHoverChange={setHoveredId}
+                onSelectChange={setSelectedId}
+              />
+            </div>
 
             {/* Exact Discrete KaTeX Formula Card */}
-            <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+            <div data-shel-handle="stencil.formula" className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
                   Exact SHEL Discrete Stencil — {stencil.title}
@@ -418,7 +420,7 @@ export function StencilLabWorkspace({
 
           {/* Right Column: Numerical Method Builder Kit */}
           {showMethodBuilder && (
-            <div className="xl:col-span-3">
+            <div data-shel-handle="stencil.apply" className="xl:col-span-3">
               <MethodBuilderPanel
                 scenario={scenario}
                 onInspectStencil={updateQuery}

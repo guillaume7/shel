@@ -1,6 +1,6 @@
 # SHEL Numerical Laboratory — Wave 2.5: Transversal AI-Native Agency, Skill CLI & BYOK Second-Brain Assistant
 
-**Status:** Planned & Ready for Execution (**Recommended BEFORE Wave 3 `A1–A4` and Wave 4 `B1–B4`**)  
+**Status:** COMPLETE (`X0`, `X1`, `X2`, `X3`, `X4`, `X-INT` verified & shipped)  
 **Authority Branch:** `develop` (releases merge to `master` → Cloudflare Workers Production + GitHub Pages mirror)  
 **Why Transversal / First?** Because Wave 2.5 establishes SHEL's unified **AI-Handle Registry (`window.__SHEL_LAB__`)**, **Extension Registry (`labExtensionRegistry.ts`)**, **Persistent Client-Side Second Brain**, and **BYOK Agentic Chat**. Every subsequent Wave 3 (`A1–A4`) and Wave 4 (`B1–B4`) feature then plugs directly into these handles and tutorial chapters with zero retrofit!
 
@@ -108,9 +108,9 @@ Give each session `docs/wasm-lab/CONTRACTS_AI.md` plus its respective handoff br
 
 | Gate / Stream | Title | Status | Branch | Primary Verification |
 |---------------|-------|--------|--------|----------------------|
-| `X0` | Freeze `CONTRACTS_AI` & `labExtensionRegistry` | `READY` | `feat/x0-ai-contracts` | Typecheck + contract unit tests |
-| `X1` | In-Browser AI Handles, Exporters & Spotlight | `PLANNED` | `feat/x1-ai-handles` | 22+ handles + CSV/JSON export Vitest |
-| `X2` | Portable AI Skill (`SKILL.md`) + `shel-lab` CLI | `PLANNED` | `feat/x2-ai-skill-cli` | Headless WASM CLI run + live bridge + relay tests |
-| `X3` | Client-Side Second Brain (`IndexedDB`) + Tutorials | `PLANNED` | `feat/x3-second-brain` | BM25 search + CRUD + seed + Obsidian export tests |
-| `X4` | Built-In BYOK AI Chat + Dynamic Model Discovery | `PLANNED` | `feat/x4-byok-assistant` | 4 provider adapter mocks + tool-call loop + key vault tests |
-| `X-INT` | Wire `App.tsx`, DOM Handles, E2E QA & Ship | `PLANNED` | `feat/wave25-integration` | Full Vitest + headless Playwright CLI-drives-UI smoke |
+| `X0` | Freeze `CONTRACTS_AI` & `labExtensionRegistry` | `DONE` | `develop` (`08282af`) | Typecheck + contract unit tests |
+| `X1` | In-Browser AI Handles, Exporters & Spotlight | `DONE` | `develop` | 19/19 Vitest (30 core handles + CSV/JSON export + spotlight) |
+| `X2` | Portable AI Skill (`SKILL.md`) + `shel-lab` CLI | `DONE` | `develop` | 9/9 `node --test` (headless WASM CLI + live CDP + relay) |
+| `X3` | Client-Side Second Brain (`IndexedDB`) + Tutorials | `DONE` | `develop` | 14/14 Vitest (24 seed notes, 0 broken wikilinks, BM25 + Obsidian export) |
+| `X4` | Built-In BYOK AI Chat + Dynamic Model Discovery | `DONE` | `develop` | 20/20 Vitest (5 provider adapters + tool loop + WebCrypto key vault) |
+| `X-INT` | Wire `App.tsx`, DOM Handles, E2E QA & Ship | `DONE` | `develop` → `master` | Full Vitest + Vite build + CLI + live deploy |

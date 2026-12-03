@@ -1,0 +1,914 @@
+import type { BrainNoteUpsertInput } from '../../contracts';
+
+/**
+ * Semantic schema version for built-in SHEL Second Brain seed knowledge.
+ * Bump when canonical seed notes are meaningfully updated.
+ */
+export const SEED_SCHEMA_VERSION = 'shel-brain-seed/v1';
+
+export const SEED_TIMESTAMP = '2026-12-03T00:00:00.000Z';
+
+/**
+ * 24 curated, interlinked seed notes covering:
+ * - 7 Space Tutorials (referencing canonical `data-shel-handle` UI controls)
+ * - 7 GFD Science Notes
+ * - 6 Numerical Methods & SHEL Secret Recipes
+ * - 4 Interactive Curriculum Lessons (tag: `'curriculum'`)
+ */
+export const SEED_NOTES: readonly BrainNoteUpsertInput[] = [
+  // =========================================================================
+  // TRACK 1: SPACE TUTORIALS (7 notes)
+  // =========================================================================
+  {
+    id: 'tutorial/welcome-and-navigation',
+    title: 'Welcome to SHEL WASM Lab & Workspace Navigation',
+    category: 'tutorial',
+    tags: ['tutorial', 'navigation', 'getting-started', 'onboarding', 'spotlight', 'tour'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Welcome to SHEL WASM Numerical Laboratory
+
+SHEL (**SH**allow **E**quations **L**aboratory) is a browser-native Rust/WebAssembly 2D barotropic Shallow Water Equations solver built on the staggered Arakawa C-Grid. Everything runs locally in a dedicated Web Worker at interactive frame rates.
+
+## The Four Core Workspaces
+
+Use the top navigation bar to switch cleanly between the four integrated spaces:
+
+1. **Model Builder** (\`nav.tab.builder\`) — Configure presets, grid resolution, timestep, bathymetry sculpting, surface initial conditions, physical forcing, 4-edge open boundaries, and wetting & drying. See [[tutorial/model-builder-space]].
+2. **Live Lab (Telemetry)** (\`nav.tab.telemetry\`) — Play, pause, single-step, inspect **2D WebGL2** and **3D Three.js** dual-colormap viewports, place virtual mooring probes, slice 1D cross-sections, monitor conservation charts, and export data. See [[tutorial/live-lab-space]].
+3. **C-Grid Stencil Lab** (\`nav.tab.stencil\`) — Explore all 484 discrete Arakawa C-Grid stencils, closed no-slip/free-slip wall masks, and NVOE open-boundary signs with live LaTeX formulas. See [[tutorial/stencil-lab-space]].
+4. **Geophysics Lexicon** (\`nav.tab.lexicon\`) — Browse 48 KaTeX-typeset equations, diagnostics, and SHEL Secret Recipes linked from every \`?\` icon in the app. See [[tutorial/lexicon-and-sharing]].
+
+## Global Header Actions
+
+- **Share URL** (\`nav.share\`) — Copies a self-contained \`#scenario=\` link encoding your exact grid, bathymetry, physics, and boundary conditions.
+- **AI Assistant & Second Brain** (\`nav.ai-assistant\`) — Opens the BYOK AI Tutor and this persistent IndexedDB Second Brain notebook.
+
+## Recommended Spotlight Tour Script
+
+When guiding a new learner, spotlight these handles in sequence:
+1. \`nav.tab.builder\` → \`builder.presets\` → \`builder.cfl-banner\` → \`builder.launch\`
+2. \`nav.tab.telemetry\` → \`telemetry.transport\` → \`telemetry.map2d\` → \`telemetry.surface3d\`
+3. \`nav.tab.stencil\` → \`stencil.canvas\`
+4. \`nav.tab.lexicon\` → \`lexicon.search\`
+5. \`nav.share\` & \`nav.ai-assistant\`
+
+Ready to start hands-on? Follow [[tutorial/lesson-1-site-tour]] or jump directly to [[tutorial/use-case-modeling-workflow]].`,
+  },
+
+  {
+    id: 'tutorial/model-builder-space',
+    title: 'Model Builder Space: Presets, Bathymetry, Physics & OBC Compass',
+    category: 'tutorial',
+    tags: ['tutorial', 'model-builder', 'presets', 'bathymetry', 'cfl', 'obc', 'wetting-drying'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Model Builder Space
+
+The **Model Builder** (\`nav.tab.builder\`) lets you compose any barotropic shallow-water experiment without editing configuration files by hand.
+
+## 1. Scenario Presets (\`builder.presets\`)
+
+Start from curated benchmark presets such as **IC-B: Gaussian Surface Wave (Geostrophic Adjustment)**, **IC-G: Geostrophic Gyre**, **M2 Coastal Tide**, or **Sloping Beach Runup**. Selecting a preset populates the grid, bathymetry, physics, and boundary compass consistently.
+
+## 2. Grid & Time Integration (\`builder.grid\`, \`builder.time\`, \`builder.cfl-banner\`)
+
+- **Grid** (\`builder.grid\`): Set \`nx\`, \`ny\`, \`dx\`, and \`dy\` (in meters). Recall that finer grids increase the gravity-wave CFL number linearly and reduce the required timestep \`dt\`.
+- **Time** (\`builder.time\`): Choose \`dt\`, total \`numSteps\`, integrator (\`leapfrog_asselin\` or \`rk2_heun\`), and Robert–Asselin filter coefficient $\\nu_{\\text{RA}}$ (see [[numerics/leapfrog-and-robert-asselin]]).
+- **CFL Guard Banner** (\`builder.cfl-banner\`): Computes live $c_{\\max} = \\sqrt{g H_{\\max}}$, $\\mathrm{CFL}$, suggested safe $\\Delta t$, and Rossby deformation radius $R_d$. Never launch with a red CFL warning unless intentionally testing instability (see [[numerics/cfl-stability-criterion]]).
+
+## 3. Bathymetry & Interactive Sculptor (\`builder.bathymetry\`, \`builder.sculptor\`)
+
+Choose an analytical bathymetry preset (\`flat\`, \`seamount\`, \`bump\`, \`step\`, \`island\`, \`sloping_beach\`, \`canyon\`) in \`builder.bathymetry\`, or paint custom ridges, harbors, channels, and islands directly onto the 2D canvas with the **Bathymetry Sculptor** (\`builder.sculptor\`).
+
+## 4. Initial Conditions & Physics (\`builder.surface-ic\`, \`builder.physics\`)
+
+- **Surface & Velocity ICs** (\`builder.surface-ic\`): Configure initial elevation $\\eta_0$ (\`gaussian\`, \`dipole\`, \`dam_break\`, \`plane_wave\`, \`geostrophic_from_u\`), initial velocity, and passive tracer patches.
+- **Physics Panel** (\`builder.physics\`): Toggle Coriolis ($f$-plane or $\\beta$-plane), horizontal viscosity $\\nu$ (see [[numerics/numerical-vs-physical-viscosity-peclet]]), nonlinear advection, bottom drag (linear or log-law), and wind stress (see [[science/wind-setup-and-bottom-drag]]).
+
+## 5. Four-Edge OBC Compass & Wetting/Drying (\`builder.obc-compass\`, \`builder.wetdry\`)
+
+- **OBC Compass** (\`builder.obc-compass\`): Independently set North, South, East, and West boundaries to \`closed_noslip\`, \`closed_freeslip\`, \`radiative\`, \`flather\`, or \`neumann\`, with optional tangential radiation, sponge layers, and harmonic tidal forcing $\\eta_{\\text{ext}}(t)$ (see [[numerics/open-boundary-conditions-flather-gwe]] and [[science/tidal-forcing-and-shoaling]]).
+- **Wetting & Drying** (\`builder.wetdry\`): Enable coastal inundation thresholds $h_{\\text{dry}}$, $h_{\\min}$, and shallow drag ramping (see [[science/coastal-wetting-and-drying]]).
+
+## 6. Launch Simulation (\`builder.launch\`)
+
+Click **Launch in Live Lab** (\`builder.launch\`) to initialize the Rust WASM worker and switch straight into [[tutorial/live-lab-space]].`,
+  },
+
+  {
+    id: 'tutorial/live-lab-space',
+    title: 'Live Lab Space: 2D/3D Dual Colormaps, Mooring Probes & Transects',
+    category: 'tutorial',
+    tags: [
+      'tutorial',
+      'live-lab',
+      'telemetry',
+      '2d',
+      '3d',
+      'dual-colormap',
+      'colormap',
+      'mooring',
+      'probe',
+      'transect',
+      'uplot',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Live Lab Space (Real-Time Telemetry & Visualization)
+
+The **Live Lab** (\`nav.tab.telemetry\`) is your interactive oceanography cockpit for steering the WASM solver and diagnosing fluid structures in real time.
+
+## 1. Transport Controls (\`telemetry.transport\`)
+
+Use \`telemetry.transport\` to **Play**, **Pause**, **Single-Step** (ideal for inspecting boundary reflections or CFL growth), **Reset**, or adjust steps-per-frame pacing.
+
+## 2. Independent 2D WebGL2 & 3D Three.js Dual Colormaps
+
+SHEL renders two synchronized, independently configurable viewports side by side:
+
+- **2D WebGL2 Map** (\`telemetry.map2d\`):
+  - **Field Selector** (\`telemetry.map2d.field\`): Switch between sea-surface elevation $\\eta$, total depth $H$, speed $|\\mathbf{u}|$, relative vorticity $\\zeta$, potential vorticity $q$, Okubo–Weiss $W$, divergence, and passive tracer $C$.
+  - **Colormap Selector** (\`telemetry.map2d.colormap\`): Choose perceptual palettes (\`RdBu\`, \`Viridis\`, \`Cmocean Thermal\`, \`Curl\`, \`Bathymetry\`) independently of the 3D surface.
+  - **Vector Overlays** (\`telemetry.map2d.overlays\`): Overlay velocity quivers, streamlines, bathymetry contours, and dry-cell masks.
+- **3D Three.js Surface** (\`telemetry.surface3d\`, \`telemetry.surface3d.field\`):
+  - Displays exaggerated 3D free-surface elevation $\\eta(x,y)$ over submerged bathymetry $-d(x,y)$ while painting an **independent secondary field and dual colormap** (for example, 2D Okubo–Weiss vortex cores paired with 3D elevation colored by speed or tracer!).
+
+## 3. Virtual Mooring Probes (\`telemetry.probes\`)
+
+Click on the 2D map or use the **Probes panel** (\`telemetry.probes\`) to drop virtual mooring buoys at specific $(i, j)$ grid cells. Each mooring probe records live time series of $\\eta(t)$, $u(t)$, $v(t)$, and tracer concentration—perfect for measuring tidal phases, Poincaré oscillation periods, or geostrophic equilibrium.
+
+## 4. 1D Cross-Section Transect Slicer (\`telemetry.transect\`)
+
+Use \`telemetry.transect\` to slice any horizontal (West→East) or vertical (South→North) cross-section through the domain, plotting free-surface height $\\eta$, seabed profile $-d$, and along/cross-transect velocity profiles.
+
+## 5. Conservation & Diagnostic Charts (\`telemetry.charts\`)
+
+Interactive **uPlot** charts (\`telemetry.charts\`) track total mechanical energy $E = KE + PE$, kinetic vs. potential energy partition, domain volume conservation, $\\max|\\eta|$, and $\\max|\\mathbf{u}|$. Sudden exponential jumps in energy indicate a CFL or boundary instability—see [[numerics/troubleshooting-blowups]].
+
+## 6. Instant Export (\`telemetry.export\`)
+
+Export \`telemetry.csv\`, 2D field CSV grids, and JSON snapshots directly from \`telemetry.export\`. See [[tutorial/data-extraction-guide]] for full file formats.`,
+  },
+
+  {
+    id: 'tutorial/stencil-lab-space',
+    title: 'Stencil Lab Space: Exploring 484 Arakawa C-Grid Stencils & OBC Signs',
+    category: 'tutorial',
+    tags: ['tutorial', 'stencil-lab', 'c-grid', 'nvoe', 'flather', 'noslip', 'freeslip', 'discrete'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# C-Grid Stencil Lab Space
+
+The **Stencil Lab** (\`nav.tab.stencil\`) is an interactive discrete-numerics microscope covering all **484 C-grid stencil combinations** in SHEL (inner cells, closed wall bitmasks, and open-boundary edges/corners).
+
+## Interactive Controls
+
+- **Equation / Property Selector** (\`stencil.equation\`): Inspect discrete stencils for **Water-Level Continuity** ($T$-cell), **Momentum $u$** ($U$-face), **Momentum $v$** ($V$-face), **Vorticity / Coriolis** ($W$-corner), and **Tracer Advection-Diffusion**.
+- **Cell Topology & Wall Bitmask** (\`stencil.topology\`): Toggle between interior cells, closed coastal walls (comparing **no-slip** vs. **free-slip** ghost velocity signs), and open boundaries (N, S, E, W, and multi-side corners).
+- **Open-Boundary Scheme** (\`stencil.bc-scheme\`): Inspect **Sommerfeld/GWE \`radiative\`**, **Flather characteristic \`flather\`** (verifying the outward $+\\sqrt{g/H}$ East/North and $-\\sqrt{g/H}$ West/South signs!), **Neumann zero-gradient**, and **tangential \`radiatetan\`**.
+- **Interactive Stencil Canvas** (\`stencil.canvas\`): Color-codes $T$-cells, $U$-faces, $V$-faces, and $W$-corners participating in the selected finite-difference update, showing exact Herzfeld (2008) **NVOE** (Normal Velocity Outside of Elevation node) indexing.
+- **Discrete Formula Inspector** (\`stencil.formula\`): Renders the exact KaTeX finite-difference formula matching the Rust WASM kernel and canonical MATLAB reference.
+- **Apply to Builder** (\`stencil.apply\`): Push the inspected boundary configuration directly into the active scenario in [[tutorial/model-builder-space]].
+
+Deepen your understanding with [[numerics/arakawa-c-grid-staggering]] and [[numerics/open-boundary-conditions-flather-gwe]].`,
+  },
+
+  {
+    id: 'tutorial/lexicon-and-sharing',
+    title: 'Lexicon Reference & Reproducible #scenario= URL Sharing',
+    category: 'tutorial',
+    tags: ['tutorial', 'lexicon', 'katex', 'sharing', 'scenario-hash', 'reproducibility'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Geophysics Lexicon & Reproducible Scenario Sharing
+
+SHEL pairs every numerical knob with instant mathematical documentation and one-click URL reproducibility.
+
+## Using the 48-Entry KaTeX Lexicon (\`nav.tab.lexicon\`)
+
+- **Contextual \`?\` Icons**: Throughout Model Builder and Live Lab, clicking any \`?\` badge opens the exact Lexicon entry in a slide-over drawer without interrupting your running simulation.
+- **Full Lexicon Search** (\`lexicon.search\`): Search by physical concept, equation symbol, variable name, or code reference (e.g., \`Flather\`, \`Asselin\`, \`Okubo-Weiss\`, \`PV\`, \`NVOE\`).
+- **Category & Stagger Filters** (\`lexicon.categories\`): Filter by *Governing Equations*, *Physical Variables*, *Numerical Algorithms*, *Boundary Conditions*, *Field Diagnostics*, and *SHEL Secret Recipes*, or by C-grid stagger location ($T$, $U$, $V$, $W$, scalar).
+- **Entry Detail & Stencil Jump** (\`lexicon.entry\`): Every entry renders full KaTeX equations, numerical notes, source file references, and a button to open the matching stencil in [[tutorial/stencil-lab-space]].
+
+## Sharing Exact Experiments via \`#scenario=\` (\`nav.share\`)
+
+Click **Share** (\`nav.share\`) in the top bar to serialize the current \`ScenarioConfig v1\` into a compact URL hash token (\`#scenario=...\`).
+
+- Anyone opening that URL immediately loads the identical grid, bathymetry, physics, and OBC configuration.
+- You can also attach a \`#scenario=\` hash to any Second Brain note or experiment log so clicking **Load Linked Scenario** restores that exact experiment state in one click!
+
+See [[tutorial/data-extraction-guide]] for archival JSON and CSV exports, and [[tutorial/use-case-modeling-workflow]] for structuring reproducible lab notebooks.`,
+  },
+
+  {
+    id: 'tutorial/use-case-modeling-workflow',
+    title: '6-Step Modeling Workflow: From Hypothesis to Reproducible Archive',
+    category: 'tutorial',
+    tags: ['tutorial', 'workflow', 'methodology', 'modeling', 'experiment', 'best-practices'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# 6-Step Coastal & Oceanic Modeling Workflow
+
+Follow this disciplined six-step blueprint whenever you design a new SHEL experiment—from classroom exercises to research sensitivity sweeps.
+
+## Step 1: Formulate Physical Scales & Hypothesis
+Estimate the controlling dimensionless numbers before touching the grid:
+- Wave phase speed $c = \\sqrt{gH}$ and crossing time $L/c$.
+- Rossby deformation radius $R_d = \\sqrt{gH}/|f|$ (compare against feature size $L$; see [[science/geostrophic-adjustment-rossby-radius]]).
+- Grid Péclet number $\\mathrm{Pe} = U\\Delta x / \\nu$ (see [[numerics/numerical-vs-physical-viscosity-peclet]]).
+
+## Step 2: Configure Geometry & Bathymetry (\`builder.grid\`, \`builder.bathymetry\`, \`builder.sculptor\`)
+Choose grid spacing $\\Delta x, \\Delta y$ fine enough to resolve $R_d$ or topographic slopes by at least 6–10 cells. Sculpt shelves, seamounts, or canyons cleanly without single-cell spikes.
+
+## Step 3: Select Physics & Open Boundaries (\`builder.physics\`, \`builder.obc-compass\`, \`builder.wetdry\`)
+- Pick closed walls (\`closed_noslip\` / \`closed_freeslip\`) for enclosed basins/seiches or \`radiative\` / \`flather\` for open oceans (see [[numerics/open-boundary-conditions-flather-gwe]]).
+- Enable wetting & drying (\`builder.wetdry\`) if total depth $H = d + \\eta$ approaches zero along a sloping beach (see [[science/coastal-wetting-and-drying]]).
+
+## Step 4: Validate Stability (\`builder.cfl-banner\`)
+Check the **CFL Guard** before launching. Keep $\\mathrm{CFL} < 0.5$ for nonlinear runs and ensure viscous diffusion satisfies $\\nu \\Delta t / \\Delta x^2 < 0.125$ (see [[numerics/cfl-stability-criterion]]).
+
+## Step 5: Run, Instrument & Diagnose (\`telemetry.transport\`, \`telemetry.probes\`, \`telemetry.charts\`)
+Launch into [[tutorial/live-lab-space]], place virtual mooring probes at strategic sites, inspect 2D vorticity/PV alongside 3D surface elevation, and verify energy and volume curves in \`telemetry.charts\`.
+
+## Step 6: Log & Archive (\`nav.share\`, \`telemetry.export\`, \`nav.ai-assistant\`)
+Record your hypothesis, observations, scenario parameters, and \`#scenario=\` token as an Experiment Note in this Second Brain, and export raw CSV/JSON artifacts using [[tutorial/data-extraction-guide]]. Practice this full cycle in [[tutorial/lesson-4-build-your-own-model]].`,
+  },
+
+  {
+    id: 'tutorial/data-extraction-guide',
+    title: 'Data Extraction Guide: Scenario JSON, Telemetry CSV, Field Grids & Obsidian Notes',
+    category: 'tutorial',
+    tags: ['tutorial', 'export', 'csv', 'json', 'obsidian', 'markdown', 'data', 'reproducibility'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Data Extraction & Archival Guide
+
+SHEL keeps every input configuration, diagnostic time series, 2D physical field, and research note portable in open text formats suitable for Python, MATLAB, R, and Obsidian.
+
+## 1. Input Configuration (\`scenario.json\` & \`#scenario=\`)
+
+- Export the exact \`ScenarioConfig v1\` JSON from Model Builder or via the AI handle \`data.exportScenarioJson\`.
+- Share lightweight state links via \`nav.share\` (\`data.exportShareUrl\`). See [[tutorial/lexicon-and-sharing]].
+
+## 2. Time-Series Telemetry (\`telemetry.csv\`)
+
+From **Live Lab Export** (\`telemetry.export\`) or \`data.exportTelemetryCsv\`, download a tidy CSV containing every sampled step:
+- \`step\`, \`time_sec\`, \`total_energy\`, \`kinetic_energy\`, \`potential_energy\`, \`volume\`, \`max_eta\`, \`max_speed\`, plus any active **virtual mooring probe** columns (\`telemetry.probes\`).
+
+## 3. 2D Spatial Field Grids (\`field.csv\` & \`snapshot.json\`)
+
+- **2D Field CSV** (\`data.exportFieldCsv\`): Exports the active 2D grid (\`eta\`, \`H\`, \`u\`, \`v\`, \`speed\`, \`vorticity\`, \`pv\`, \`okubo_weiss\`, or \`tracer\`) in row-major \`(ny, nx)\` order where \`j = 0\` is South and \`i = 0\` is West.
+- **Full Snapshot JSON** (\`data.exportSnapshotJson\`): Bundles scenario metadata, current step/time, diagnostics, and field statistics for automated pipelines or regression checks.
+
+## 4. Second Brain → Obsidian Markdown Vault
+
+Inside the **Second Brain Explorer** (\`nav.ai-assistant\`) or via \`brain.exportMarkdown\`:
+- **Export Obsidian Markdown**: Generates YAML frontmatter (\`id\`, \`title\`, \`category\`, \`tags\`, \`scenarioHash\`, timestamps) plus clean Markdown preserving every \`[[wikilink]]\` and KaTeX equation.
+- **JSON Backup & Import**: Export all notes as a single \`shel-second-brain/v1\` JSON archive and re-import across browsers without losing your personal experiments.
+
+Combine this guide with [[tutorial/live-lab-space]] and [[tutorial/use-case-modeling-workflow]].`,
+  },
+
+  // =========================================================================
+  // TRACK 2: GEOPHYSICAL FLUID DYNAMICS SCIENCE (7 notes)
+  // =========================================================================
+  {
+    id: 'science/shallow-water-equations',
+    title: 'Shallow Water Equations: Continuity, Momentum & Hydrostatic Balance',
+    category: 'science',
+    tags: ['science', 'gfd', 'swe', 'continuity', 'momentum', 'hydrostatic', 'pde'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# The 2D Barotropic Shallow Water Equations (SWE)
+
+When horizontal motion scales $L$ vastly exceed the ocean depth $H$ ($H / L \\ll 1$), vertical accelerations are negligible compared to gravity and the fluid obeys **hydrostatic balance**: $\\partial p / \\partial z = -\\rho_0 g$.
+
+Depth-integrating the Navier–Stokes equations from seabed $z = -d(x,y)$ to free surface $z = \\eta(x,y,t)$, with total water column thickness $H = d + \\eta$, yields SHEL's governing system:
+
+## Mass Continuity
+
+$$\\frac{\\partial \\eta}{\\partial t} + \\frac{\\partial (Hu)}{\\partial x} + \\frac{\\partial (Hv)}{\\partial y} = 0$$
+
+## Horizontal Momentum ($u$ and $v$)
+
+$$\\frac{\\partial u}{\\partial t} + u\\frac{\\partial u}{\\partial x} + v\\frac{\\partial u}{\\partial y} - f v = -g\\frac{\\partial \\eta}{\\partial x} + \\nu \\nabla^2 u + \\frac{\\tau_{s,x} - \\tau_{b,x}}{\\rho_0 H}$$
+
+$$\\frac{\\partial v}{\\partial t} + u\\frac{\\partial v}{\\partial x} + v\\frac{\\partial v}{\\partial y} + f u = -g\\frac{\\partial \\eta}{\\partial y} + \\nu \\nabla^2 v + \\frac{\\tau_{s,y} - \\tau_{b,y}}{\\rho_0 H}$$
+
+## Key Physical Consequences
+
+- **External Gravity Waves**: Linearizing about rest gives non-dispersive gravity waves traveling at $c = \\sqrt{gH}$. On a rotating earth ($f \\neq 0$), these become dispersive **Poincaré waves** with $\\omega^2 = f^2 + gH(k^2 + l^2)$.
+- **Energy Budget**: Total mechanical energy $E = \\iint \\left(\\frac{1}{2}\\rho_0 H(u^2+v^2) + \\frac{1}{2}\\rho_0 g \\eta^2\\right) dA$ is conserved in the inviscid, unforced closed limit.
+- **Vorticity & Balance**: Rotation organizes balanced eddies via [[science/geostrophic-adjustment-rossby-radius]] and constrains column stretching via [[science/potential-vorticity-conservation]].
+
+Explore how SHEL discretizes these PDEs in [[numerics/arakawa-c-grid-staggering]] and [[numerics/leapfrog-and-robert-asselin]].`,
+  },
+
+  {
+    id: 'science/geostrophic-adjustment-rossby-radius',
+    title: 'Geostrophic Adjustment & the Rossby Radius of Deformation',
+    category: 'science',
+    tags: ['science', 'gfd', 'geostrophic', 'coriolis', 'rossby-radius', 'poincare-waves'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Geostrophic Adjustment & the Rossby Deformation Radius
+
+When an unbalanced sea-surface elevation anomaly $\\eta_0(x,y)$ is released in a rotating ocean ($f = 2\\Omega\\sin\\phi$), gravity pushes fluid outward while the Coriolis force deflects motion to the right (Northern Hemisphere, $f > 0$).
+
+## Geostrophic Balance
+
+At equilibrium, horizontal pressure gradients balance Coriolis acceleration:
+
+$$u_g = -\\frac{g}{f}\\frac{\\partial \\eta}{\\partial y}, \\qquad v_g = +\\frac{g}{f}\\frac{\\partial \\eta}{\\partial x}$$
+
+Around a positive sea-surface bump ($\\eta > 0$) with $f > 0$, balanced flow circulates **clockwise (anticyclonically)**; around a depression ($\\eta < 0$), it circulates **counterclockwise (cyclonically)**.
+
+## Barotropic Rossby Radius of Deformation
+
+The natural length scale separating gravity-dominated from rotation-dominated dynamics is the **Rossby deformation radius**:
+
+$$R_d = \\frac{\\sqrt{gH}}{|f|}$$
+
+- **Small anomaly ($L \\ll R_d$)**: Most potential energy radiates away rapidly as fast Poincaré gravity waves; the remaining geostrophic lump is weak.
+- **Large anomaly ($L \\gtrsim R_d$)**: Rotation arrests the collapse before the bump flattens, trapping a persistent balanced vortex. For a canonical step or Gaussian bump in an open rotating basin, roughly **1/3** of the initial energy stays trapped in the balanced eddy while **2/3** radiates outward through open boundaries.
+
+## Seeing It in SHEL
+
+Run the default **IC-B: Gaussian Surface Wave** preset (see [[tutorial/lesson-2-geostrophic-adjustment]]) and watch:
+1. Initial ring of Poincaré waves radiating smoothly through the 4-sided radiative boundaries ([[numerics/open-boundary-conditions-flather-gwe]]).
+2. A persistent anticyclonic vortex remaining over the seamount, governed by [[science/potential-vorticity-conservation]] and [[science/okubo-weiss-vortex-strain]].`,
+  },
+
+  {
+    id: 'science/potential-vorticity-conservation',
+    title: 'Potential Vorticity Conservation & Topographic Steering',
+    category: 'science',
+    tags: ['science', 'gfd', 'potential-vorticity', 'pv', 'vorticity', 'seamount', 'taylor-column'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Potential Vorticity (PV) Conservation
+
+In an inviscid, unforced shallow-water layer, every fluid parcel conserves its **shallow-water potential vorticity** $q$:
+
+$$\\frac{Dq}{Dt} = 0, \\qquad q = \\frac{\\zeta + f}{H}, \\qquad \\zeta = \\frac{\\partial v}{\\partial x} - \\frac{\\partial u}{\\partial y}$$
+
+where $\\zeta$ is relative vorticity, $f = f_0 + \\beta y$ is planetary vorticity, and $H = d + \\eta$ is total water depth.
+
+## Physical Intuition: Vortex Stretching & Squashing
+
+- **Flow onto a Seamount ($H$ decreases)**: To keep $(\\zeta + f)/H$ constant when $f > 0$, relative vorticity $\\zeta$ must **decrease** (become more negative / anticyclonic). Thus a Taylor cap over a submerged seamount spins clockwise in the Northern Hemisphere.
+- **Flow into a Deep Canyon ($H$ increases)**: Column stretching forces $\\zeta$ to **increase** (spin cyclonically).
+- **Planetary $\\beta$-Effect**: Moving poleward increases $f$, inducing anticyclonic relative vorticity and driving westward-propagating **Rossby waves** on a $\\beta$-plane.
+
+## Diagnosing PV in SHEL
+
+In [[tutorial/live-lab-space]], select **Potential Vorticity ($q$)** or **Relative Vorticity ($\\zeta$)** in \`telemetry.map2d.field\` while viewing 3D elevation over the seamount in \`telemetry.surface3d\`. Compare PV contours against passive tracer filaments to verify material conservation—and notice how excessive viscosity $\\nu$ blurs PV filaments (see [[numerics/numerical-vs-physical-viscosity-peclet]] and [[science/shallow-water-equations]]).`,
+  },
+
+  {
+    id: 'science/okubo-weiss-vortex-strain',
+    title: 'Okubo–Weiss Parameter: Separating Coherent Vortices from Strain',
+    category: 'science',
+    tags: ['science', 'gfd', 'okubo-weiss', 'vortex', 'strain', 'eddies', 'diagnostics'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Okubo–Weiss Parameter ($W$)
+
+The **Okubo–Weiss parameter** decomposes a 2D velocity gradient field into **strain-dominated (hyperbolic)** regions that stretch tracer filaments and **vorticity-dominated (elliptic)** coherent eddy cores:
+
+$$W = s_n^2 + s_s^2 - \\zeta^2$$
+
+where:
+- **Normal strain**: $s_n = \\frac{\\partial u}{\\partial x} - \\frac{\\partial v}{\\partial y}$
+- **Shear strain**: $s_s = \\frac{\\partial v}{\\partial x} + \\frac{\\partial u}{\\partial y}$
+- **Relative vorticity**: $\\zeta = \\frac{\\partial v}{\\partial x} - \\frac{\\partial u}{\\partial y}$
+
+## Interpreting the Sign of $W$
+
+| Regime | Criterion | Physical Behavior |
+| :--- | :--- | :--- |
+| **Vortex Core (Elliptic)** | $W < -W_0$ | Rotation dominates; fluid parcels orbit coherently and trap passive tracers inside eddies. |
+| **Strain Ring / Saddle (Hyperbolic)** | $W > +W_0$ | Deformation dominates; tracer blobs rapidly elongate into thin filaments along unstable manifolds. |
+| **Background Quiescent Flow** | $|W| \\le W_0$ | Weak velocity gradients; often thresholded by $W_0 \\approx 0.2\\,\\sigma_W$. |
+
+## Using Dual Colormaps in SHEL
+
+In [[tutorial/live-lab-space]], set the 2D map (\`telemetry.map2d.field\`) to **Okubo–Weiss ($W$)** with a diverging \`RdBu\` colormap while rendering **Passive Tracer** on the 3D surface (\`telemetry.surface3d.field\`). You will immediately see tracer patches trapped inside negative-$W$ eddy cores while filaments peel off along surrounding positive-$W$ strain rings. Relates directly to [[science/geostrophic-adjustment-rossby-radius]] and [[science/potential-vorticity-conservation]].`,
+  },
+
+  {
+    id: 'science/wind-setup-and-bottom-drag',
+    title: 'Wind Setup, Storm Surge & Bottom Drag Parameterizations',
+    category: 'science',
+    tags: ['science', 'gfd', 'wind', 'storm-surge', 'bottom-friction', 'drag', 'ekman'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Wind Setup, Storm Surge & Bottom Drag
+
+Wind blowing over a bounded coastal sea transfers momentum across the air–sea interface, piling water up against the downwind shore (**wind setup** or **storm surge**), while seabed friction opposes depth-averaged currents.
+
+## Surface Wind Stress ($\\boldsymbol{\\tau}_s$)
+
+$$\\boldsymbol{\\tau}_s = \\rho_{\\text{air}} C_D |\\mathbf{U}_{10}| \\mathbf{U}_{10}$$
+
+SHEL supports both a constant drag coefficient (\`constant_cd\`) and a wind-speed-dependent piecewise parameterization (\`matlab_piecewise\`, e.g., Wu/Large–Pond scaling). Because surface stress enters the momentum equation as $\\boldsymbol{\\tau}_s / (\\rho_0 H)$, **shallow water accelerates much more strongly than deep water** for the same wind!
+
+In steady 1D equilibrium without rotation, wind stress balances the free-surface pressure gradient:
+
+$$g \\frac{\\partial \\eta}{\\partial x} \\approx \\frac{\\tau_{s,x}}{\\rho_0 H}$$
+
+## Bottom Friction ($\\boldsymbol{\\tau}_b$)
+
+In \`builder.physics\`, SHEL provides three bottom-friction closures:
+1. **None** (\`none\`): Inviscid seabed for pure wave/PV benchmarks.
+2. **Linear Rayleigh Drag** (\`linear\`): $\\boldsymbol{\\tau}_b / (\\rho_0 H) = r\\,\\mathbf{u}$, giving clean exponential damping $e^{-rt}$.
+3. **Quadratic Log-Law Drag** (\`loglaw_matlab\`): Uses von Kármán constant $\\kappa = 0.4$ and roughness length $l_b$ to compute $C_b(H) = \\left[\\frac{\\kappa}{\\ln(H / l_b)}\\right]^2$, yielding $\\boldsymbol{\\tau}_b = \\rho_0 C_b |\\mathbf{u}|\\mathbf{u}$.
+
+When combining wind setup with shallow shelves, enable [[science/coastal-wetting-and-drying]] so receding upwind water does not create negative depths. Also see [[science/shallow-water-equations]] and [[tutorial/model-builder-space]].`,
+  },
+
+  {
+    id: 'science/tidal-forcing-and-shoaling',
+    title: 'Harmonic Tidal Forcing, Shoaling & Green’s Law',
+    category: 'science',
+    tags: ['science', 'gfd', 'tides', 'm2', 'shoaling', 'greens-law', 'flather', 'harmonic'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Tidal Forcing, Wavelength Compression & Shoaling
+
+Astronomical tides enter coastal seas as long barotropic gravity waves driven from the open ocean boundary. In SHEL, any open edge configured with **Flather** or **Sponge** in \`builder.obc-compass\` can inject harmonic external elevation:
+
+$$\\eta_{\\text{ext}}(t) = A \\sin\\!\\left(\\frac{2\\pi t}{T} + \\varphi_0\\right)$$
+
+The default period $T = 44{,}714\\text{ s}$ ($12.42\\text{ hours}$) matches the principal lunar semidiurnal **$M_2$ tide**.
+
+## Wave Shoaling & Green’s Law
+
+As a long tidal wave travels from deep shelf water ($H_1$) into shallower coastal water ($H_2 < H_1$):
+- Phase speed drops as $c = \\sqrt{gH}$, compressing the wavelength $\\lambda = cT$.
+- Neglecting friction and reflection, constant energy flux $F \\propto c\\,\\eta^2 = \\text{const}$ yields **Green’s Law**:
+
+$$\\frac{\\eta_2}{\\eta_1} = \\left(\\frac{H_1}{H_2}\\right)^{1/4}$$
+
+- Combined with geometric funneling or quarter-wave harbor resonance ($L_{\\text{bay}} \\approx \\lambda / 4$), modest offshore tides can amplify dramatically near the coast.
+
+## Why Flather Is Essential for Tidal Boundaries
+
+Pairing $\\eta_{\\text{ext}}(t)$ with the Flather characteristic condition
+
+$$u_n^{n+1} = \\pm\\sqrt{\\frac{g}{H^{n+1}}}\\left(\\eta^{n+1} - \\eta_{\\text{ext}}(t^{n+1})\\right)$$
+
+lets the incoming tidal wave enter cleanly while allowing waves reflected off the coastline or bathymetry to exit the open boundary without trapping spurious basin resonance! See [[numerics/open-boundary-conditions-flather-gwe]] and [[science/coastal-wetting-and-drying]].`,
+  },
+
+  {
+    id: 'science/coastal-wetting-and-drying',
+    title: 'Coastal Wetting & Drying: Runup, Drawdown & Mass-Conserving Thresholds',
+    category: 'science',
+    tags: ['science', 'gfd', 'wetting-drying', 'runup', 'inundation', 'coast', 'beach'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Coastal Wetting & Drying (Inundation Dynamics)
+
+On gently sloping beaches, estuaries, and tidal flats, the moving shoreline crosses grid cells as water rises (**wetting / runup**) and recedes (**drying / drawdown**). Without a wetting-and-drying scheme, total depth $H = d + \\eta$ can become zero or negative, causing instant division-by-zero blowups in $1/H$ friction, wind, and Flather terms.
+
+## SHEL’s Wetting & Drying Parameters (\`builder.wetdry\`)
+
+1. **Dry Threshold ($h_{\\text{dry}}$, default $0.05\\text{ m}$)**: Cells with $H \\le h_{\\text{dry}}$ are flagged dry. Outgoing volume fluxes from dry cells are blocked so a dry cell can never lose water it does not have, while an adjacent wet cell with a higher free surface can still flood into it.
+2. **Minimum Floor ($h_{\\min}$, default $10^{-4}\\text{ m}$)**: Numerical safety floor preventing $H \\le 0$ singularities in depth-divided terms.
+3. **Drag Ramp Depth ($h_{\\text{ramp}}$, default $0.25\\text{ m}$)**: Smoothly intensifies bottom friction as water thins toward the moving shoreline, suppressing unphysical high-speed shooting jets in millimeter-thin water films.
+
+## Practical Guidelines
+
+- Pair wetting & drying with a \`sloping_beach\` bathymetry preset and either a \`plane_wave\`, \`dam_break\`, or harmonic $M_2$ tide (see [[science/tidal-forcing-and-shoaling]]).
+- Monitor **Domain Volume** in \`telemetry.charts\` (\`nav.tab.telemetry\`): a healthy wetting-and-drying run conserves volume cleanly when all boundaries are closed.
+- If thin shoreline cells oscillate, slightly increase \`hDry\` or bottom drag, or reduce \`dt\` (see [[numerics/cfl-stability-criterion]] and [[numerics/troubleshooting-blowups]]).`,
+  },
+
+  // =========================================================================
+  // TRACK 3: NUMERICAL METHODS & SHEL SECRET RECIPES (6 notes)
+  // =========================================================================
+  {
+    id: 'numerics/arakawa-c-grid-staggering',
+    title: 'Arakawa C-Grid Staggering & Herzfeld NVOE Topology',
+    category: 'numerics',
+    tags: ['numerics', 'c-grid', 'arakawa', 'nvoe', 'staggering', 'discretization'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Arakawa C-Grid Staggering & Herzfeld NVOE Topology
+
+SHEL discretizes the shallow-water equations on an **Arakawa C-Grid**, placing scalar elevations and normal velocities at staggered locations to eliminate the 2$\\Delta x$ pressure-velocity checkerboard mode that plagues unstaggered A-grids.
+
+## Variable Staggering
+
+- **$T$-cells** $(i, j)$ — shape \`(ny, nx)\`: elevation $\\eta$, resting depth $d$, total depth $H = d + \\eta$, passive tracer $C$.
+- **$U$-faces** $(i \\pm \\tfrac{1}{2}, j)$ — shape \`(ny, nx + 1)\`: zonal velocity $u$.
+- **$V$-faces** $(i, j \\pm \\tfrac{1}{2})$ — shape \`(ny + 1, nx)\`: meridional velocity $v$.
+- **$W$-corners** $(i \\pm \\tfrac{1}{2}, j \\pm \\tfrac{1}{2})$: relative vorticity $\\zeta$ and potential vorticity $q$.
+
+## Compact 2-Point Stencils
+
+Because $U$-faces sit directly between neighboring $T$-cells, both the pressure gradient and mass divergence take compact, centered 2-point forms:
+
+$$\\left(\\frac{\\partial \\eta}{\\partial x}\\right)_{i+1/2,j} \\approx \\frac{\\eta_{i+1,j} - \\eta_{i,j}}{\\Delta x}, \\qquad \\left(\\frac{\\partial (Hu)}{\\partial x}\\right)_{i,j} \\approx \\frac{\\bar{H}_{i+1/2,j} u_{i+1/2,j} - \\bar{H}_{i-1/2,j} u_{i-1/2,j}}{\\Delta x}$$
+
+Only the Coriolis cross-terms ($-fv$ on $U$-faces and $+fu$ on $V$-faces) require 4-point spatial averaging.
+
+## Herzfeld (2008) NVOE Convention
+
+SHEL uses **NVOE (Normal Velocity Outside of Elevation node)** with **zero external ghost halo**:
+- \`u[:, 0]\` lies immediately outside West \`eta[:, 0]\`; \`u[:, nx]\` lies immediately outside East \`eta[:, nx - 1]\`.
+- \`v[0, :]\` lies immediately outside South \`eta[0, :]\`; \`v[ny, :]\` lies immediately outside North \`eta[ny - 1, :]\`.
+- All 2D arrays in WASM/Python are row-major \`(ny, nx)\` with \`j = 0\` South and \`i = 0\` West.
+
+Inspect every interior, wall, and open-boundary stencil visually in [[tutorial/stencil-lab-space]], and read how NVOE interacts with open boundaries in [[numerics/open-boundary-conditions-flather-gwe]].`,
+  },
+
+  {
+    id: 'numerics/leapfrog-and-robert-asselin',
+    title: 'Leapfrog Time-Stepping, Robert–Asselin Filter & Unfiltered H_old Recipe',
+    category: 'numerics',
+    tags: ['numerics', 'leapfrog', 'robert-asselin', 'time-stepping', 'secret-recipe', 'rk2'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Leapfrog Time-Stepping & the Robert–Asselin Filter
+
+SHEL’s canonical time integrator (\`leapfrog_asselin\`) advances $\\eta$, $u$, and $v$ with a 3-level centered leapfrog scheme:
+
+$$\\psi^{n+1} = \\psi^{n-1} + 2\\Delta t \\, \\mathcal{F}(\\psi^n)$$
+
+## Eliminating the Computational Mode
+
+Centered leapfrog is second-order accurate and non-dissipative for pure gravity waves, making it ideal for energy-conserving ocean modeling. However, odd and even time levels can decouple into a sawtooth **computational mode** $(-1)^n$.
+
+SHEL suppresses this splitting at the end of every step using the **Robert–Asselin (RA) time filter** (parameter \`asselinNu\` $= \\gamma$, default $0.1$):
+
+$$\\tilde{\\psi}^n = \\psi^n + \\frac{\\gamma}{2}\\left(\\psi^{n-1} - 2\\psi^n + \\psi^{n+1}\\right)$$
+
+## SHEL Secret Recipe: Why $H_{\\text{old}}$ Remains Unfiltered
+
+In canonical SHEL (\`ComputeLeapfrog.m\` and \`src/wasm-engine/src/stepper.rs\`), the Robert–Asselin filter smooths $\\eta$, $u$, and $v$ before shifting them into \`*_old\`, whereas **$H_{\\text{old}}$ receives the raw, UNFILTERED $H^n = d + \\eta^n$**:
+
+$$\\eta_{\\text{old}} \\leftarrow \\tilde{\\eta}^n, \\qquad H_{\\text{old}} \\leftarrow H^n = d + \\eta^n \\neq d + \\tilde{\\eta}^n$$
+
+Filtering $H_{\\text{old}}$ alongside $\\eta_{\\text{old}}$ introduces an $\\mathcal{O}(\\gamma \\Delta t^2)$ drift in momentum denominators, viscosity, and wave phase speed, breaking machine-precision ($L_2 \\le 10^{-12}$) parity with the reference solver!
+
+## When to Switch to \`rk2_heun\`
+
+For strongly diffusive runs or sharp wetting-and-drying fronts ([[science/coastal-wetting-and-drying]]), you can switch \`builder.time\` to the two-stage **RK2 (Heun)** integrator, which has no computational mode. Also see [[numerics/cfl-stability-criterion]] and [[numerics/troubleshooting-blowups]].`,
+  },
+
+  {
+    id: 'numerics/cfl-stability-criterion',
+    title: 'CFL Stability Criterion: Gravity Waves, Diffusion & Coriolis Limits',
+    category: 'numerics',
+    tags: ['numerics', 'cfl', 'stability', 'timestep', 'courant', 'diffusion'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# CFL Stability Criterion & Timestep Selection
+
+Explicit shallow-water solvers require information to propagate less than one grid cell per timestep. SHEL’s **CFL Guard** (\`builder.cfl-banner\`) continuously computes the fastest barotropic gravity-wave speed and checks your timestep $\\Delta t$.
+
+## 1. 2D Gravity-Wave Courant Number
+
+With maximum wave celerity $c_{\\max} = \\sqrt{g H_{\\max}}$ (including any initial elevation peak), the 2D gravity-wave CFL condition is:
+
+$$\\mathrm{CFL} = c_{\\max}\\,\\Delta t\\sqrt{\\frac{1}{\\Delta x^2} + \\frac{1}{\\Delta y^2}} \\le 1$$
+
+- **Safe Zone**: $\\mathrm{CFL} \\le 0.5$ (recommended for nonlinear advection, steep seamounts, and open boundaries).
+- **Caution Zone**: $0.5 < \\mathrm{CFL} < 0.85$ (linear flat-bottom runs may survive, but strong currents $u$ add to $c_{\\max}$).
+- **Danger Zone**: $\\mathrm{CFL} \\ge 0.85$ (imminent exponential blowup under leapfrog!).
+
+## 2. Explicit Viscous Diffusion Limit
+
+Horizontal Laplacian viscosity $\\nu \\nabla^2 \\mathbf{u}$ is evaluated at time level $n-1$ (forward-in-time over $2\\Delta t$ inside leapfrog) for stability, requiring:
+
+$$\\frac{2\\Delta t\\,\\nu}{\\Delta x^2} + \\frac{2\\Delta t\\,\\nu}{\\Delta y^2} \\le \\frac{1}{2} \\quad\\Longrightarrow\\quad \\Delta t \\le \\frac{\\Delta x^2}{8\\nu} \\;\\;(\\Delta x = \\Delta y)$$
+
+Notice the **quadratic scaling** $\\Delta t \\propto \\Delta x^2$: halving $\\Delta x$ tightens the viscous limit by $4\\times$!
+
+## 3. Inertial (Coriolis) Limit
+
+On a rotating plane, $|f|\\Delta t \\ll 1$ is almost always satisfied automatically since $f \\sim 10^{-4}\\text{ s}^{-1}$ and $\\Delta t \\sim 1\\text{--}30\\text{ s}$.
+
+Balance diffusion stability against advection dispersion using [[numerics/numerical-vs-physical-viscosity-peclet]], and diagnose crashes with [[numerics/troubleshooting-blowups]].`,
+  },
+
+  {
+    id: 'numerics/numerical-vs-physical-viscosity-peclet',
+    title: 'Numerical vs. Physical Viscosity & the Grid Péclet Criterion',
+    category: 'numerics',
+    tags: ['numerics', 'viscosity', 'peclet', 'advection', 'dispersion', 'upwind', 'centered'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Numerical vs. Physical Viscosity & the Grid Péclet Number
+
+Choosing the right horizontal viscosity $\\nu$ and advection scheme in \`builder.physics\` is the single most important craft skill in shallow-water modeling.
+
+## Grid Péclet (Cell Reynolds) Number
+
+The **grid Péclet number** measures the ratio of advective transport to explicit viscous diffusion across one grid cell:
+
+$$\\mathrm{Pe} = \\frac{U\\,\\Delta x}{\\nu}$$
+
+- **Centered Advection (\`centered_flux_matlab\`)**: Non-dissipative and energy-preserving, so it keeps vortices crisp—**but** when $\\mathrm{Pe} > 2$, steep velocity or tracer fronts can develop grid-scale $2\\Delta x$ dispersive wiggles. Adding modest physical viscosity $\\nu \\gtrsim \\frac{1}{2} U \\Delta x$ (or switching to biharmonic viscosity) damps $2\\Delta x$ noise cleanly without smearing large eddies.
+- **First-Order Upwind (\`upwind_first\`)**: Monotonic and wiggle-free, because it implicitly adds **numerical viscosity**:
+
+$$\\nu_{\\text{num}} \\approx \\frac{|u|\\,\\Delta x}{2}\\left(1 - \\frac{|u|\\Delta t}{\\Delta x}\\right)$$
+
+Beware: if $\\nu_{\\text{num}}$ exceeds your physical $\\nu$, upwind diffusion will artificially damp eddies and erase potential vorticity filaments!
+
+## Practical Tuning Recipe in SHEL
+
+1. Estimate characteristic current speed $U$ (e.g., $0.2\\text{ m/s}$) and grid spacing $\\Delta x$ (e.g., $2000\\text{ m}$).
+2. Target $\\mathrm{Pe} \\in [1, 4]$ with centered advection: $\\nu \\sim 50\\text{--}200\\text{ m}^2/\\text{s}$.
+3. Verify the explicit viscous CFL bound $\\Delta t \\le \\Delta x^2 / (8\\nu)$ (see [[numerics/cfl-stability-criterion]]).
+4. Compare centered vs. upwind runs interactively in [[tutorial/lesson-3-numerics-obc-peclet]].`,
+  },
+
+  {
+    id: 'numerics/open-boundary-conditions-flather-gwe',
+    title: 'Open Boundary Conditions: Flather Eastern Sign Erratum, GWE & NVOE Order',
+    category: 'numerics',
+    tags: [
+      'numerics',
+      'obc',
+      'flather',
+      'eastern',
+      'sign',
+      'gwe',
+      'radiative',
+      'nvoe',
+      'secret-recipe',
+      'erratum',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Open Boundary Conditions: Flather, Sommerfeld GWE & SHEL Secret Recipes
+
+Open boundaries let internal gravity and Poincaré waves radiate cleanly out of a limited-area coastal model without reflecting back into the interior—while optionally letting external tides enter.
+
+## 1. Mandatory NVOE Execution Order (Secret Recipe #2)
+
+On SHEL’s Herzfeld NVOE C-grid ([[numerics/arakawa-c-grid-staggering]]), every open-boundary pass **must** follow this exact sequence:
+
+1. **Zero Continuity on Open T-Ring (Secret Recipe #1)**: Interior continuity does **not** advance outer open boundary T-cells, so pre-OB $H^{n+1}_{\\text{bnd}} = H^{n-1}_{\\text{bnd}}$ during the interior momentum update.
+2. **Water-Level Radiation (\`radiatelevel\` / GWE)**: Advance boundary $\\eta^{n+1}_{\\text{bnd}}$ using the 1D Sommerfeld gravity-wave equation with celerity $c = \\sqrt{g H^{n-1}}$.
+3. **Refresh Total Depth Immediately**: Update $H^{n+1}_{\\text{bnd}} = \\eta^{n+1}_{\\text{bnd}} + d$ (unmasked!) before any momentum OBC executes.
+4. **Normal & Tangential Momentum OBC**: Evaluate Flather (or Neumann) normal velocity and optional \`radiatetan\` tangential radiation using the freshly updated $\\eta^{n+1}$ and $H^{n+1}$.
+5. **Corner Pass Order**: Pass 1 runs South/North (updating S/N edges + 4 corners); Pass 2 runs West/East and overwrites the 4 corner T-cells from un-mutated $\\eta^{n-1}, H^{n-1}$.
+
+## 2. Flather Characteristic Sign & the 2026 / 2010 Eastern Boundary Erratum (Secret Recipe #3)
+
+The **Flather (1976)** characteristic normal velocity condition is:
+
+$$u_n^{n+1} = s_{\\text{side}}\\,m_{\\text{face}}\\sqrt{\\frac{g}{H^{n+1}_{\\text{bnd}}}}\\left(\\eta^{n+1}_{\\text{bnd}} - \\eta_{\\text{ext}}\\right) + u_{\\text{ext}}$$
+
+where the outward normal sign vector $s_{\\text{side}}$ is **strictly**:
+- **East boundary**: $s_{\\text{East}} = +1 \\implies u^{n+1}_{\\text{East}} = +\\sqrt{\\frac{g}{H^{n+1}}}(\\eta^{n+1} - \\eta_{\\text{ext}})$
+- **West boundary**: $s_{\\text{West}} = -1 \\implies u^{n+1}_{\\text{West}} = -\\sqrt{\\frac{g}{H^{n+1}}}(\\eta^{n+1} - \\eta_{\\text{ext}})$
+- **North boundary**: $s_{\\text{North}} = +1 \\implies v^{n+1}_{\\text{North}} = +\\sqrt{\\frac{g}{H^{n+1}}}(\\eta^{n+1} - \\eta_{\\text{ext}})$
+- **South boundary**: $s_{\\text{South}} = -1 \\implies v^{n+1}_{\\text{South}} = -\\sqrt{\\frac{g}{H^{n+1}}}(\\eta^{n+1} - \\eta_{\\text{ext}})$
+
+> **Critical Erratum**: The 2010 thesis report (\`swe-report.tex\`) famously misprinted a **minus sign** on the **Eastern Flather boundary**, and \`ComputeOB_U.m\` had swapped East/West comments! Physically, a positive elevation crest ($\\eta > 0$) exiting the **East** edge must carry fluid in the $+x$ direction ($u_{\\text{East}} > 0$, i.e. $+\\sqrt{g/H}$). Flipping the Eastern Flather sign injects energy instead of radiating it and causes immediate runaway blowup!
+
+Verify all four signs visually in [[tutorial/stencil-lab-space]], test tidal forcing in [[science/tidal-forcing-and-shoaling]], and practice in [[tutorial/lesson-3-numerics-obc-peclet]].`,
+  },
+
+  {
+    id: 'numerics/troubleshooting-blowups',
+    title: 'Troubleshooting Blowups: NaN, Checkerboards & Energy Spikes',
+    category: 'numerics',
+    tags: ['numerics', 'debugging', 'blowup', 'nan', 'instability', 'troubleshooting', 'cfl'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Troubleshooting Simulation Blowups & Numerical Artifacts
+
+If the Live Lab status turns **unstable** or energy in \`telemetry.charts\` explodes exponentially, diagnose the root cause systematically using this checklist:
+
+## 1. Gravity-Wave CFL Violation
+- **Symptom**: Rapid grid-scale checkerboard blowing up across the deepest part of the basin within 10–50 steps.
+- **Fix**: Check \`builder.cfl-banner\` and cut \`dt\` in half so $\\mathrm{CFL} \\le 0.45$ (see [[numerics/cfl-stability-criterion]]).
+
+## 2. Viscous Diffusion CFL Violation
+- **Symptom**: High-frequency oscillations exploding immediately even when gravity-wave $\\mathrm{CFL} < 0.3$.
+- **Fix**: Check $\\nu \\Delta t / \\Delta x^2 < 0.125$. Lower $\\nu$ or decrease $\\Delta t$, especially after refining $\\Delta x$ (see [[numerics/numerical-vs-physical-viscosity-peclet]]).
+
+## 3. Steep Bathymetry or Negative Total Depth ($H \\le 0$)
+- **Symptom**: Instant \`NaN\` along a beach, island shore, or sharp seamount peak.
+- **Fix**: Enable **Wetting & Drying** (\`builder.wetdry\`) with $h_{\\text{dry}} \\ge 0.05\\text{ m}$ and drag ramping, or smooth single-cell bathymetry spikes in \`builder.sculptor\` (see [[science/coastal-wetting-and-drying]]).
+
+## 4. Open-Boundary Energy Injection or Corner Noise
+- **Symptom**: Energy grows from a single edge or corner of the 2D map.
+- **Fix**:
+  - Enable a 4–6 cell **Sponge layer** ($\\gamma \\approx 0.05$) in \`builder.obc-compass\`.
+  - Verify bathymetry is flat across the outer 2–3 boundary cells so wave speed $c = \\sqrt{gH}$ is well-posed for Flather/GWE radiation (see [[numerics/open-boundary-conditions-flather-gwe]]).
+
+## 5. Leapfrog Time-Splitting
+- **Symptom**: Step-to-step alternating oscillation in \`telemetry.charts\`.
+- **Fix**: Ensure Robert–Asselin $\\nu_{\\text{RA}} \\in [0.05, 0.15]$ or switch to \`rk2_heun\` (see [[numerics/leapfrog-and-robert-asselin]]).`,
+  },
+
+  // =========================================================================
+  // TRACK 4: INTERACTIVE CURRICULUM LESSONS (4 notes, tag: 'curriculum')
+  // =========================================================================
+  {
+    id: 'tutorial/lesson-1-site-tour',
+    title: 'Lesson 1: Interactive Tour of the SHEL WASM Laboratory',
+    category: 'tutorial',
+    tags: ['curriculum', 'lesson', 'beginner', 'tour', 'spotlight', 'onboarding'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Lesson 1: Interactive Tour of the SHEL WASM Laboratory
+
+**Level:** Beginner · **Estimated time:** 5 minutes  
+**Prerequisites:** None · **Reference:** [[tutorial/welcome-and-navigation]]
+
+## Learning Objectives
+1. Navigate all four SHEL spaces and understand how each contributes to a scientific workflow.
+2. Launch a built-in preset and observe live 2D/3D fluid evolution.
+3. Place a virtual mooring probe and inspect energy diagnostics.
+
+## Guided Interactive Steps (AI Spotlight Script)
+
+1. **Inspect Model Builder** — Navigate to \`nav.tab.builder\` and spotlight \`builder.presets\`. Load **IC-B: Gaussian Surface Wave**.
+2. **Check the CFL Guard** — Spotlight \`builder.cfl-banner\`. Confirm the gravity-wave CFL is green ($< 0.5$) and note the computed Rossby radius $R_d$.
+3. **Launch Live Lab** — Click \`builder.launch\` to jump to \`nav.tab.telemetry\`.
+4. **Dual 2D/3D Exploration** — Spotlight \`telemetry.transport\`, press Play for ~150 steps, then inspect \`telemetry.map2d\` (set \`telemetry.map2d.field\` to vorticity) alongside \`telemetry.surface3d\`.
+5. **Drop a Mooring Probe** — Spotlight \`telemetry.probes\` and add a probe near the domain center to record $\\eta(t)$ oscillations.
+6. **Peek Under the Hood** — Visit \`nav.tab.stencil\` (\`stencil.canvas\`) and \`nav.tab.lexicon\` (\`lexicon.search\`) to see the exact discrete math behind what just ran.
+
+## Self-Check
+- Why did the initial sea-surface bump split into an outward-traveling wave ring and a lingering central eddy? Continue to [[tutorial/lesson-2-geostrophic-adjustment]] to quantify it!`,
+  },
+
+  {
+    id: 'tutorial/lesson-2-geostrophic-adjustment',
+    title: 'Lesson 2: Geostrophic Adjustment, Rossby Radius & Okubo–Weiss',
+    category: 'tutorial',
+    tags: ['curriculum', 'lesson', 'geostrophic', 'coriolis', 'rossby-radius', 'okubo-weiss'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Lesson 2: Geostrophic Adjustment & Vortex Coherence
+
+**Level:** Intermediate · **Estimated time:** 12 minutes  
+**Science Background:** [[science/geostrophic-adjustment-rossby-radius]], [[science/potential-vorticity-conservation]], [[science/okubo-weiss-vortex-strain]]
+
+## Hypothesis
+Increasing Coriolis frequency $f_0$ shrinks the Rossby deformation radius $R_d = \\sqrt{gH}/|f_0|$, trapping a larger fraction of the initial Gaussian bump's potential energy inside a coherent anticyclonic vortex rather than radiating it away as Poincaré waves.
+
+## Hands-On Procedure
+
+1. **Baseline Run ($f_0 = 0$, Non-Rotating)**:
+   - In \`builder.presets\`, load **IC-B: Gaussian Surface Wave**.
+   - In \`builder.physics\`, temporarily disable Coriolis ($f_0 = 0$).
+   - Launch (\`builder.launch\`), run 400 steps in \`telemetry.transport\`, and record final \`totalEnergy\` in \`telemetry.charts\`. Almost 100% of energy radiates out!
+2. **Rotating Run ($f_0 = 1.0 \\times 10^{-4}\\text{ s}^{-1}$)**:
+   - Re-enable Coriolis in \`builder.physics\` and note $R_d$ in \`builder.cfl-banner\`.
+   - Run 400 steps. Observe velocity quivers (\`telemetry.map2d.overlays\`) circulating **clockwise** around the surviving central high.
+3. **Vortex Core vs. Strain Ring**:
+   - Switch \`telemetry.map2d.field\` to **Okubo–Weiss ($W$)** and \`telemetry.surface3d.field\` to **Tracer ($C$)**.
+   - Confirm the negative-$W$ elliptic core traps the rotating eddy while positive-$W$ rings shear tracer filaments.
+4. **Log Your Findings**:
+   - Save an Experiment Note in your Second Brain comparing trapped energy fractions for $f_0 = 0$, $10^{-4}$, and $2 \\times 10^{-4}\\text{ s}^{-1}$.
+
+Next up: master boundary physics and numerical dissipation in [[tutorial/lesson-3-numerics-obc-peclet]].`,
+  },
+
+  {
+    id: 'tutorial/lesson-3-numerics-obc-peclet',
+    title: 'Lesson 3: Numerical Craft — Open Boundaries, Flather Signs & Péclet Tuning',
+    category: 'tutorial',
+    tags: ['curriculum', 'lesson', 'numerics', 'flather', 'obc', 'peclet', 'viscosity'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Lesson 3: Numerical Craft — Open Boundaries & Péclet Tuning
+
+**Level:** Intermediate–Advanced · **Estimated time:** 15 minutes  
+**Technical References:** [[numerics/open-boundary-conditions-flather-gwe]], [[numerics/numerical-vs-physical-viscosity-peclet]], [[numerics/cfl-stability-criterion]]
+
+## Learning Objectives
+1. Quantify boundary reflection differences between closed walls, radiative GWE, and Flather characteristic OBCs.
+2. Inspect the exact Eastern Flather $+\\sqrt{g/H}$ stencil sign in the Stencil Lab.
+3. Compare centered advection vs. upwind advection across low and high grid Péclet numbers.
+
+## Hands-On Procedure
+
+### Part A — Boundary Reflection Shootout
+1. Open \`nav.tab.stencil\`, choose \`momentum_u\` (\`stencil.equation\`), **Open East** (\`stencil.topology\`), and \`flather\` (\`stencil.bc-scheme\`). Confirm the $+\\sqrt{g/H}$ outward sign in \`stencil.formula\`.
+2. In \`builder.obc-compass\`, run the same Gaussian pulse with:
+   - Run 1: All 4 edges \`closed_noslip\` → energy stays conserved as waves bounce forever.
+   - Run 2: All 4 edges \`flather\` → wave ring exits cleanly with minimal reflection in \`telemetry.charts\`.
+3. Add a mooring probe (\`telemetry.probes\`) 5 cells from the East boundary to compare reflected amplitude directly.
+
+### Part B — Péclet Number & Tracer Filamentation
+1. In \`builder.physics\`, set \`centered_flux_matlab\` with $\\nu = 5\\text{ m}^2/\\text{s}$ (high $\\mathrm{Pe}$) vs. $\\nu = 100\\text{ m}^2/\\text{s}$ (moderate $\\mathrm{Pe}$).
+2. Switch advection to \`upwind_first\` and notice how implicit numerical viscosity blurs the tracer edge and damps small-scale vorticity.
+
+Ready to design an original ocean scenario? Proceed to [[tutorial/lesson-4-build-your-own-model]].`,
+  },
+
+  {
+    id: 'tutorial/lesson-4-build-your-own-model',
+    title: 'Lesson 4: Capstone — Build, Validate & Export Your Own Coastal Model',
+    category: 'tutorial',
+    tags: ['curriculum', 'lesson', 'capstone', 'workflow', 'bathymetry', 'tides', 'export'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Lesson 4: Capstone — Build Your Own Coastal Ocean Model
+
+**Level:** Applied Capstone · **Estimated time:** 20 minutes  
+**Workflow Guide:** [[tutorial/use-case-modeling-workflow]], [[tutorial/data-extraction-guide]]
+
+## Mission
+
+Design an original coastal basin experiment from scratch, validate its physical and numerical stability, diagnose its dynamics, and export a complete reproducible research package.
+
+## Choose One Capstone Prompt (or Invent Your Own)
+
+1. **Tidal Shoaling Over a Sculpted Shelf & Canyon**:
+   - Use \`builder.sculptor\` to carve a submarine canyon cutting across a continental shelf.
+   - Drive an $M_2$ harmonic tide ($T = 44{,}714\\text{ s}$, $A = 0.4\\text{ m}$) on the West Flather boundary (\`builder.obc-compass\`), with closed East coast and wetting & drying enabled (\`builder.wetdry\`).
+   - Measure shoaling amplification with two mooring probes (\`telemetry.probes\`) and compare against Green’s Law ([[science/tidal-forcing-and-shoaling]]).
+2. **Wind-Driven Coastal Upwelling / Storm Surge**:
+   - Enable steady onshore wind in \`builder.physics\` with quadratic log-law bottom drag ([[science/wind-setup-and-bottom-drag]]).
+   - Slice a cross-shore 1D transect (\`telemetry.transect\`) to measure steady sea-surface tilt $\\partial \\eta / \\partial x$.
+
+## Capstone Completion Checklist
+
+- [ ] CFL validated green in \`builder.cfl-banner\` ([[numerics/cfl-stability-criterion]]).
+- [ ] Simulation ran smoothly without blowup ([[numerics/troubleshooting-blowups]]).
+- [ ] At least two mooring probes and one 1D transect analyzed in [[tutorial/live-lab-space]].
+- [ ] Structured Experiment Note logged in Second Brain with your \`#scenario=\` link (\`nav.share\`).
+- [ ] Data exported via \`telemetry.export\` and notebook backed up as Obsidian Markdown ([[tutorial/data-extraction-guide]]).`,
+  },
+];
+
+/**
+ * Returns the canonical seed notes merged with any Wave 3/4 extension seed notes
+ * registered externally (deduplicated by ID, with extension notes appended).
+ */
+export function getSeedNotes(
+  extraSeedNotes: readonly BrainNoteUpsertInput[] = [],
+): BrainNoteUpsertInput[] {
+  const byId = new Map<string, BrainNoteUpsertInput>();
+  for (const note of SEED_NOTES) {
+    byId.set(note.id, note);
+  }
+  for (const extra of extraSeedNotes) {
+    if (extra?.id) {
+      byId.set(extra.id, extra);
+    }
+  }
+  return Array.from(byId.values());
+}

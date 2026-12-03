@@ -1,0 +1,20 @@
+{
+  "name": "shel-lab-cli",
+  "version": "0.1.0",
+  "description": "Headless WASM runner, scenario validator, parameter sweeper, live CDP handle bridge, and zero-logging BYOK CORS relay for the SHEL WASM Numerical Laboratory.",
+  "type": "module",
+  "bin": {
+    "shel-lab": "./bin/shel-lab.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "node --check ./bin/shel-lab.mjs ./src/index.mjs ./src/cli.mjs ./src/presets.mjs ./src/physics.mjs ./src/serialization.mjs ./src/patch.mjs ./src/wasmRunner.mjs ./src/sweep.mjs ./src/liveCdp.mjs ./src/relay.mjs",
+    "test": "node --test ./test/cli.test.mjs"
+  },
+  "license": "MIT"
+}

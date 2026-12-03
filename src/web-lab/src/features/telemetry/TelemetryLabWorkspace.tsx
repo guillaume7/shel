@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -41,6 +41,8 @@ import {
 } from './telemetryStore';
 import { TimeSeriesDashboard } from './TimeSeriesDashboard';
 
+import type { LiveTelemetryBridgeHandle } from '../../app/useShelAiIntegration';
+
 export type WorkspaceLayout = 'split' | '2d' | '3d' | 'telemetry';
 
 export interface TelemetryLabWorkspaceProps {
@@ -48,6 +50,7 @@ export interface TelemetryLabWorkspaceProps {
   workerClient: SimWorkerClient;
   onOpenLexicon: (entryId: string) => void;
   onEditScenario: () => void;
+  externalControllerRef?: MutableRefObject<LiveTelemetryBridgeHandle | null>;
 }
 
 function downloadBlob(blob: Blob, filename: string): void {
@@ -66,6 +69,7 @@ export function TelemetryLabWorkspace({
   workerClient,
   onOpenLexicon,
   onEditScenario,
+  externalControllerRef,
 }: TelemetryLabWorkspaceProps) {
   const [layout, setLayout] = useState<WorkspaceLayout>('split');
   const [simState, setSimState] = useState<StatusEvent['state']>('idle');
@@ -182,6 +186,73 @@ export function TelemetryLabWorkspace({
   useEffect(() => {
     workerClient.setProbes(probes);
   }, [probes, workerClient]);
+
+  // Attach live viewport/probe/history handle for window.__SHEL_LAB__ (Wave 2.5 AI Agency)
+  const latestFrameRef = useRef<FrameEvent | null>(latestFrame);
+  latestFrameRef.current = latestFrame;
+  const gridBathyRef = useRef<Float32Array>(gridState.bathymetry);
+  gridBathyRef.current = gridState.bathymetry;
+  const viewStateRef = useRef({
+    map2dField: active2DField,
+    map3dField: active3DField,
+    showQuivers: layers.quivers,
+    showStreamlines: layers.streamlines,
+    showBathyContours: layers.contours,
+    show3D: layout === 'split' || layout === '3d',
+  });
+  viewStateRef.current = {
+    map2dField: active2DField,
+    map3dField: active3DField,
+    showQuivers: layers.quivers,
+    showStreamlines: layers.streamlines,
+    showBathyContours: layers.contours,
+    show3D: layout === 'split' || layout === '3d',
+  };
+
+  useEffect(() => {
+    if (!externalControllerRef) return;
+    externalControllerRef.current = {
+      getViewState: () => viewStateRef.current,
+      setViewState: (patch) => {
+        if (patch.map2dField) setActive2DField(patch.map2dField);
+        if (patch.map3dField) setActive3DField(patch.map3dField);
+        if (
+          patch.showQuivers !== undefined ||
+          patch.showStreamlines !== undefined ||
+          patch.showBathyContours !== undefined
+        ) {
+          setLayers((prev) => ({
+            ...prev,
+            quivers: patch.showQuivers ?? prev.quivers,
+            streamlines: patch.showStreamlines ?? prev.streamlines,
+            contours: patch.showBathyContours ?? prev.contours,
+          }));
+        }
+        if (patch.show3D === false) setLayout('2d');
+        else if (patch.show3D === true && layout === '2d') setLayout('split');
+        const next = { ...viewStateRef.current, ...patch };
+        viewStateRef.current = next;
+        return next;
+      },
+      getProbes: () => probesRef.current,
+      addProbe: (probe) => {
+        setProbes((prev) => [...prev, probe]);
+      },
+      removeProbe: (probeId) => {
+        const exists = probesRef.current.some((p) => p.id === probeId);
+        if (exists) {
+          setProbes((prev) => prev.filter((p) => p.id !== probeId));
+        }
+        return exists;
+      },
+      getHistory: () => historyRef.current,
+      getLatestFrame: () => latestFrameRef.current,
+      getBathymetry: () => (gridBathyRef.current.length > 0 ? gridBathyRef.current : null),
+    };
+    return () => {
+      externalControllerRef.current = null;
+    };
+  }, [externalControllerRef, layout]);
 
   // Subscribe to SimWorkerClient events
   useEffect(() => {
@@ -395,7 +466,7 @@ export function TelemetryLabWorkspace({
       {/* Top Simulation Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
         {/* Left: Transport & Speed */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div data-shel-handle="telemetry.transport" className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={handleTogglePlay}
@@ -539,6 +610,7 @@ export function TelemetryLabWorkspace({
 
           <button
             type="button"
+            data-shel-handle="telemetry.export"
             onClick={handleExportJson}
             title="Export current frame snapshot as JSON"
             className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
@@ -610,7 +682,7 @@ export function TelemetryLabWorkspace({
       <div className="min-h-0 flex-1 overflow-auto p-2.5">
         {layout === 'split' && (
           <div className="grid h-full min-h-[680px] grid-cols-1 gap-2.5 xl:grid-cols-12 xl:grid-rows-12">
-            <div className="min-h-[360px] xl:col-span-7 xl:row-span-7">
+            <div data-shel-handle="telemetry.map2d" className="min-h-[360px] xl:col-span-7 xl:row-span-7">
               <Map2DViewport
                 ref={map2DRef}
                 scenario={scenario}
@@ -632,7 +704,7 @@ export function TelemetryLabWorkspace({
               />
             </div>
 
-            <div className="min-h-[360px] xl:col-span-5 xl:row-span-7">
+            <div data-shel-handle="telemetry.surface3d" className="min-h-[360px] xl:col-span-5 xl:row-span-7">
               <Surface3DViewport
                 nx={gridState.nx}
                 ny={gridState.ny}
@@ -647,7 +719,7 @@ export function TelemetryLabWorkspace({
               />
             </div>
 
-            <div className="min-h-[280px] xl:col-span-12 xl:row-span-5">
+            <div data-shel-handle="telemetry.charts" className="min-h-[280px] xl:col-span-12 xl:row-span-5">
               <TimeSeriesDashboard
                 history={historyRef.current}
                 historyVersion={historyVersion}

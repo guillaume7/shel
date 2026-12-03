@@ -146,13 +146,16 @@ export function ModelBuilderWorkspace({
             />
           </div>
           <div className="hidden h-5 w-px bg-slate-800 md:block" />
-          <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="bar" />
+          <div data-shel-handle="builder.presets">
+            <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="bar" />
+          </div>
         </div>
 
         <button
           type="button"
           onClick={onRunScenario}
           data-testid="run-in-laboratory-btn"
+          data-shel-handle="builder.launch"
           className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow transition ${
             stabilityMetrics.status === 'danger'
               ? 'bg-rose-600 hover:bg-rose-500'
@@ -170,15 +173,17 @@ export function ModelBuilderWorkspace({
       </div>
 
       {/* Live Stability Health Strip */}
-      <CflGuardBanner
-        metrics={stabilityMetrics}
-        dt={scenario.time.dt}
-        onApplySafeDt={(safeDt) =>
-          onChangeScenario({ ...scenario, time: { ...scenario.time, dt: safeDt } })
-        }
-        onOpenLexicon={onOpenLexicon}
-        compact
-      />
+      <div data-shel-handle="builder.cfl-banner">
+        <CflGuardBanner
+          metrics={stabilityMetrics}
+          dt={scenario.time.dt}
+          onApplySafeDt={(safeDt) =>
+            onChangeScenario({ ...scenario, time: { ...scenario.time, dt: safeDt } })
+          }
+          onOpenLexicon={onOpenLexicon}
+          compact
+        />
+      </div>
 
       {/* Main 2-Pane Construction Studio */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
@@ -187,12 +192,21 @@ export function ModelBuilderWorkspace({
           <div className="flex flex-wrap gap-1 border-b border-slate-800 bg-slate-950/60 p-2">
             {tabs.map((t) => {
               const active = activeTab === t.id;
+              const tabDomHandle: Record<BuilderTab, string> = {
+                presets: 'builder.presets',
+                bathymetry: 'builder.bathymetry',
+                surface: 'builder.surface-ic',
+                physics: 'builder.physics',
+                obc: 'builder.obc-compass',
+                wetdry: 'builder.wetdry',
+              };
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => handleSelectTab(t.id)}
                   data-testid={`builder-tab-${t.id}`}
+                  data-shel-handle={tabDomHandle[t.id]}
                   className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
                     active
                       ? 'bg-cyan-600 text-white shadow-sm'
@@ -269,7 +283,7 @@ export function ModelBuilderWorkspace({
         </div>
 
         {/* Right Pane: Live Interactive 2D Canvas Preview & Sculptor */}
-        <div className="min-h-[420px] lg:col-span-6 xl:col-span-7">
+        <div data-shel-handle="builder.sculptor" className="min-h-[420px] lg:col-span-6 xl:col-span-7">
           <InteractiveCanvasSculptor
             scenario={scenario}
             depthField={depthField}
