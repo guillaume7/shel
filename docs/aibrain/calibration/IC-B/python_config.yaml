@@ -1,0 +1,43 @@
+grid:
+  nx: 30
+  ny: 30
+  dx: 20.0
+  dy: 20.0
+
+model:
+  timestep: 0.1
+  num_steps: 100
+  output_interval: 1
+  gravity: 9.8
+  viscosity: 0.0
+  bottom_drag_coef: 0.0
+  coriolis_parameter: 0.0
+  asselin_coefficient: 0.1
+  bottom_stress_scheme: "linear"
+  wind_stress_scheme: "none"
+  open_boundary_numerics: "matlab"
+  open_boundary_radiative_tangential: false
+
+bathymetry:
+  type: "flat"
+  depth: 10.0
+
+initial_conditions:
+  type: "gaussian_bump"
+  amplitude: 0.01
+  sigma: 60.0
+  x_center: 300.0
+  y_center: 300.0
+
+boundary_conditions:
+  north: "radiative"
+  south: "radiative"
+  east: "radiative"
+  west: "radiative"
+
+output:
+  enabled: true
+  directory: "docs/aibrain/calibration/IC-B/python"
+
+communication:
+  enable_zmq: false

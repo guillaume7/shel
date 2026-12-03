@@ -1,0 +1,33 @@
+18:function s = model_handles
+34:function ComputeModelInput
+50:function ComputeTime
+62:function L_L = getL (duration_L, dt_L)
+67:function makecoordinates
+146:function fillfields
+512:function map_L = cylindermap(map_L, l, sx, sy, x_L, y_L)
+521:function map_L = bumpmap(l, sx, sy, x_L, y_L)
+536:function depth = makeisland(depth, x_L, y_L, r)
+553:function ugeo_L = ugeo(eta_L)
+572:function vgeo_L = vgeo(eta_L)
+589:function bath = makestep(bath,depth)
+605:function makeGeostLevelFromU
+646:function ComputeModelOutput( handles )
+753:function kernel_SHEL(l)
+815:function ComputeLeapfrog
+909:function RHSeta = ComputeContinuity(H, eta, u, v, mask)
+930:function RHS = ComputeContinuityU(H,u,mask,dx)
+939:function RHSu = ComputeSpaceU_CS( ...
+1059:function u_new = ComputeTimeU_FT(u_old, u_new, RHSu, H_old, H_new, mask_u, dt)
+1072:function [eta_new, H_new, u_new, v_new] = ComputeOB_U( ...
+1127:function [Tr, dttr] = ComputeTracer_FT(Tr, K_L)
+1167:function RHSt = ComputeSpaceT_UP_U(H, u, mask_u, Tr, K_L, dx_L)
+1210:function RHSt = ComputeFaceFluxT_UP(Hm, TrUp, TrUm, TrDif, dx_L, K_L)
+1218:function av = fouraverage_u(v, M, N) 
+1228:function av = twoaverage_u( H, M, N)
+1233:function tb_L = bottomstress( u_L, v_L, H_L, lb, karman) 
+1245:function u_L = windstress(u_L, v_L, rho0, rho_air) 
+1264:function diag = ComputeDiagnostics(l)
+1456:function computeCurl_w
+1506:function computeShearRate_w
+1553:function computePotentialVorticity_w
+1603:function tgrid = interpolFtoT(fgrid, mask, M, N)

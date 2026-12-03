@@ -263,7 +263,7 @@ global mask_v; %flux mask of the v-component of velocity.
 
 %Z-cells
 global curl_w; %The curl of velocity (v_x - u_y)
-global potvorticity_w; %Rossby's potential vorticity
+global potvorticity_w; %Rossbys potential vorticity
 global shearrate_w; % shear rate. (v_x + u_y) %Check Arakawa 1966
 global sqshearrate_w; % the square of the shear rate.
 global enstrophy_w; % enstrophy (0.5 * curl * curl)
@@ -1393,7 +1393,7 @@ sqdivergence_t = .5 * divergence_t.^2 .* mask;
 okuboweiss_w = (sqshearrate_w - enstrophy_w);
 okuboweiss_t = interpolFtoT(okuboweiss_w, mask, M, N);
 okuboweiss_t = okuboweiss_t + sqstrechrate_t .* mask;
-%versão do Aires do escalar de Okubo-Weiss
+%versï¿½o do Aires do escalar de Okubo-Weiss
 okuboweiss_t = okuboweiss_t  - sqdivergence_t;
 
 %%interpolate from U and V to T cells
@@ -1612,6 +1612,6 @@ tgrid = .25 * mask .* ( ...
 %--------------------------------------------------------------------------
 %SHEL SHallow-water numerical modEL
 %Copyright (C) 2006,2009,2010,2011. Guillaume Riflet,
-%Instituto Superior Técnico da Universidade Técnica de Lisboa.
+%Instituto Superior Tï¿½cnico da Universidade Tï¿½cnica de Lisboa.
 %--------------------------------------------------------------------------
         

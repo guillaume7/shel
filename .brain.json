@@ -1,0 +1,20 @@
+{
+  "authority": "develop",
+  "documents": [
+    "docs/aibrain",
+    "docs/wasm-lab",
+    "docs"
+  ],
+  "exclusions": [
+    "src/web-lab/node_modules/**",
+    "src/web-lab/dist/**",
+    "src/web-lab/src/wasm-pkg/**",
+    "src/wasm-engine/target/**",
+    "docs/aibrain/calibration/*/matlab/**",
+    "docs/aibrain/calibration/*/python/**",
+    "graphify-out/**",
+    "venv/**"
+  ],
+  "name": "shel",
+  "schema": 1
+}

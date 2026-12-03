@@ -146,7 +146,7 @@ $$U_0^2 = \frac{TE_0}{\rho \, \pi \, \sigma_x \, \sigma_y \, H}$$
 as the squared characteristic velocity in the wake of the gaussian elevation wave front. An estimative of the width of the gaussian bump wave front is simply given by $\sigma = \frac{\sigma_x + \sigma_y}{2}$. Thus, a plausible estimative of the viscous dissipation coefficient for a gaussian bump initial elevation, shortly the initial instant is:
 
 $$\epsilon_{\sigma}(x,\, y,\, t_0) = \begin{cases} 
-\nu \, \left(\frac{U_0}{\sigma}\right)^2, & \text{if } x^2 + y^2 < \sigma\\
+\nu \, \left(\frac{U_0}{\sigma}\right)^2, & \text{if } x^2 + y^2 < \sigma^2\\
 0, & \text{if not}
 \end{cases}$$
 
@@ -210,7 +210,7 @@ The figures below show the state of the waterlevel and the flow of the velocity 
 
 In the present test-case, the conservation of volume, vorticity and momentum are expected. The conservation of energy is not expected due to the artificial numerical viscosity inherent in this type of finite-diferencing technique. Fig. 8 shows the time evolution of the volume. The total volume is conserved as expected both from the continuity equation condition and from the conservative nature of the finite-volume CTCS diferencing technique applied to regularly-spaced grid cells.
 
-**Fig. 8:** ![Time evolution of the volume. The boundaries are closed and the volume is conserved at $4.9 \times 10^12$ m$^3$.](figs/validation-l-001-180000s-volume-f.svg)
+**Fig. 8:** ![Time evolution of the volume. The boundaries are closed and the volume is conserved at $4.9 \times 10^{12}$ m$^3$.](figs/validation-l-001-180000s-volume-f.svg)
 
 The figures below display the vertical curl field:
 

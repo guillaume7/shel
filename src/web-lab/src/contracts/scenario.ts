@@ -1,0 +1,204 @@
+/**
+ * Frozen ScenarioConfig v1 contract — shared across Model Builder (Stream 2),
+ * Telemetry Lab (Stream 3), Stencil Method Kit (Stream 4), and Rust WASM Engine (Stream 1).
+ *
+ * SI units everywhere. All 2D arrays are row-major (ny, nx) with j=0 South, i=0 West.
+ */
+
+export type BoundaryKind =
+  | 'closed_noslip'
+  | 'closed_freeslip'
+  | 'radiative'
+  | 'flather'
+  | 'neumann';
+
+export type IntegratorKind = 'leapfrog_asselin' | 'rk2_heun';
+export type CoriolisMode = 'f_plane' | 'beta_plane';
+export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
+export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first';
+export type BottomFrictionScheme = 'none' | 'linear' | 'loglaw_matlab';
+export type WindScheme = 'matlab_piecewise' | 'constant_cd';
+export type OpenBoundaryNumerics = 'matlab' | 'legacy';
+
+export type BathymetryPreset =
+  | 'flat'
+  | 'bump'
+  | 'seamount'
+  | 'step'
+  | 'island'
+  | 'sloping_beach'
+  | 'canyon'
+  | 'custom';
+
+export type ElevationPreset =
+  | 'flat'
+  | 'gaussian'
+  | 'dipole'
+  | 'dam_break'
+  | 'plane_wave'
+  | 'geostrophic_from_u'
+  | 'custom';
+
+export type VelocityPreset = 'zero' | 'geostrophic_gyre' | 'uniform_jet' | 'solid_body';
+export type TracerPreset = 'cylinder' | 'gaussian' | 'stripe' | 'custom';
+
+export interface SpongeConfig {
+  enabled: boolean;
+  widthCells: number;
+  gamma: number;
+}
+
+export interface ExternalEtaConfig {
+  enabled: boolean;
+  amplitude: number;
+  periodSec: number;
+  phaseRad: number;
+}
+
+export interface SideBoundaryConfig {
+  kind: BoundaryKind;
+  tangentialRadiation: boolean;
+  sponge: SpongeConfig;
+  externalEta: ExternalEtaConfig;
+}
+
+export interface ScenarioConfig {
+  schemaVersion: 'shel-scenario/v1';
+  id: string;
+  name: string;
+  description: string;
+  grid: {
+    nx: number;
+    ny: number;
+    dx: number;
+    dy: number;
+    xOrigin: number;
+    yOrigin: number;
+  };
+  time: {
+    dt: number;
+    numSteps: number;
+    asselinNu: number;
+    integrator: IntegratorKind;
+  };
+  physics: {
+    gravity: number;
+    rho0: number;
+    coriolis: {
+      enabled: boolean;
+      mode: CoriolisMode;
+      f0: number;
+      beta: number;
+      latitudeDeg?: number;
+    };
+    viscosity: {
+      enabled: boolean;
+      nu: number;
+      scheme: ViscosityScheme;
+    };
+    advection: {
+      enabled: boolean;
+      scheme: AdvectionScheme;
+    };
+    bottomFriction: {
+      scheme: BottomFrictionScheme;
+      linearDragR: number;
+      roughnessLb: number;
+      karman: number;
+    };
+    wind: {
+      enabled: boolean;
+      scheme: WindScheme;
+      uWind: number;
+      vWind: number;
+      rhoAir: number;
+    };
+  };
+  boundaryConditions: {
+    openBoundaryNumerics: OpenBoundaryNumerics;
+    noslipWalls: boolean;
+    sides: {
+      north: SideBoundaryConfig;
+      south: SideBoundaryConfig;
+      east: SideBoundaryConfig;
+      west: SideBoundaryConfig;
+    };
+  };
+  wettingDrying: {
+    enabled: boolean;
+    hDry: number;
+    hMin: number;
+    dragRampDepth: number;
+  };
+  bathymetry: {
+    preset: BathymetryPreset;
+    params: Record<string, number>;
+    customDepth?: number[];
+  };
+  initialElevation: {
+    preset: ElevationPreset;
+    params: Record<string, number>;
+    customEta?: number[];
+  };
+  initialVelocity: {
+    preset: VelocityPreset;
+    params: Record<string, number>;
+  };
+  tracer: {
+    enabled: boolean;
+    diffusivityK: number;
+    initPreset: TracerPreset;
+    params: Record<string, number>;
+    customTracer?: number[];
+  };
+}
+
+export function createDefaultSide(kind: BoundaryKind = 'radiative'): SideBoundaryConfig {
+  return {
+    kind,
+    tangentialRadiation: kind === 'radiative' || kind === 'flather',
+    sponge: { enabled: false, widthCells: 4, gamma: 0.05 },
+    externalEta: { enabled: false, amplitude: 0.2, periodSec: 44714, phaseRad: 0 },
+  };
+}
+
+export function createDefaultScenario(): ScenarioConfig {
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'ic-b-gaussian-wave',
+    name: 'IC-B: Gaussian Surface Wave (Geostrophic Adjustment)',
+    description:
+      'Rotating Gaussian elevation bump radiating Poincaré gravity waves cleanly through 4-sided Sommerfeld GWE open boundaries while leaving a geostrophic lump over the seamount.',
+    grid: { nx: 64, ny: 64, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 2, numSteps: 2000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1033.0,
+      coriolis: { enabled: true, mode: 'f_plane', f0: 1.0e-4, beta: 0, latitudeDeg: 43.3 },
+      viscosity: { enabled: true, nu: 50.0, scheme: 'laplacian_matlab' },
+      advection: { enabled: true, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: true,
+      sides: {
+        north: createDefaultSide('radiative'),
+        south: createDefaultSide('radiative'),
+        east: createDefaultSide('radiative'),
+        west: createDefaultSide('radiative'),
+      },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'seamount', params: { depth0: 120, amp: 60, sigma: 18000 } },
+    initialElevation: { preset: 'gaussian', params: { amp: 0.5, sigma: 12000 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: {
+      enabled: true,
+      diffusivityK: 100.0,
+      initPreset: 'cylinder',
+      params: { c0: 1.0, radius: 14000, x_offset: 12000, y_offset: -8000 },
+    },
+  };
+}

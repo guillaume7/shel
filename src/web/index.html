@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHEL - Shallow Water Model</title>
+</head>
+
+<body>
+  <div id="app">
+    <header>
+      <div class="header-title">
+        <h1>SHEL</h1>
+        <span class="subtitle">Shallow-Water Numerical Model</span>
+      </div>
+      <div id="status-bar">
+        <span id="connection-status" class="status-chip">Disconnected</span>
+        <span id="solver-state-chip" class="state-chip state-idle">IDLE</span>
+        <span id="sim-time" class="status-mono">t = 0.00 s</span>
+        <span id="step-count" class="status-mono">Step: 0 / –</span>
+      </div>
+    </header>
+
+    <div class="main-container">
+      <!-- ── Left control panel ── -->
+      <aside id="control-panel">
+
+        <!-- Execution controls -->
+        <section class="control-section">
+          <h2>Controls</h2>
+          <div class="button-group">
+            <button id="btn-start" class="btn btn-primary" title="Start or resume simulation">▶ Start / Resume</button>
+            <button id="btn-pause-resume" class="btn btn-warning" disabled title="Pause simulation">⏸ Pause</button>
+            <button id="btn-reset" class="btn btn-secondary" title="Reset simulation">⟳ Reset</button>
+          </div>
+        </section>
+
+        <!-- Step-by-step trace execution -->
+        <section class="control-section">
+          <h2>Step-by-Step</h2>
+          <div class="step-controls">
+            <div class="step-input-row">
+              <label for="step-count-input">Steps:</label>
+              <input type="number" id="step-count-input" value="1" min="1" max="1000" step="1" />
+            </div>
+            <button id="btn-step" class="btn btn-step" title="Advance by N steps">⏭ Step</button>
+          </div>
+        </section>
+
+        <!-- Scenario selector -->
+        <section class="control-section">
+          <h2>Scenario</h2>
+          <div class="param-group">
+            <label>
+              <span class="param-label">Initial Conditions</span>
+              <select id="param-scenario">
+                <option value="">— custom —</option>
+                <option value="tc_bump">Gaussian Bump</option>
+                <option value="tc_geostrophic">Geostrophic Bump</option>
+                <option value="tc_isla">Island</option>
+                <option value="tc_taylor">Taylor Column</option>
+                <option value="step">Step Shelf</option>
+              </select>
+            </label>
+            <p id="scenario-description" class="scenario-desc"></p>
+          </div>
+        </section>
+
+        <!-- Grid & physics parameters -->
+        <section class="control-section">
+          <h2>Parameters</h2>
+          <div class="param-group">
+            <div class="param-row">
+              <label class="param-label" for="param-nx">Grid NX</label>
+              <input type="number" id="param-nx" value="100" min="10" max="500" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-ny">Grid NY</label>
+              <input type="number" id="param-ny" value="100" min="10" max="500" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-dx">dx (m)</label>
+              <input type="number" id="param-dx" value="1000" min="100" max="100000" step="100" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-dy">dy (m)</label>
+              <input type="number" id="param-dy" value="1000" min="100" max="100000" step="100" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-dt">dt (s)</label>
+              <input type="number" id="param-dt" value="0.5" min="0.01" max="10" step="0.01" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-nu">ν (m²/s)</label>
+              <input type="number" id="param-nu" value="0" min="0" max="10000" step="10" />
+            </div>
+            <div class="param-row">
+              <label class="param-label" for="param-coriolis">f (rad/s)</label>
+              <input type="number" id="param-coriolis" value="0" min="-0.001" max="0.001" step="0.00001" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Live diagnostics -->
+        <section class="control-section">
+          <h2>Diagnostics</h2>
+          <div id="diag-values">
+            <div class="diag-item">
+              <span class="diag-label">Volume (m³)</span>
+              <span id="diag-volume" class="diag-value">–</span>
+            </div>
+            <div class="diag-item">
+              <span class="diag-label">Total Energy (J)</span>
+              <span id="diag-energy" class="diag-value">–</span>
+            </div>
+            <div class="diag-item">
+              <span class="diag-label">Kinetic Energy (J)</span>
+              <span id="diag-ke" class="diag-value">–</span>
+            </div>
+            <div class="diag-item">
+              <span class="diag-label">Potential Energy (J)</span>
+              <span id="diag-pe" class="diag-value">–</span>
+            </div>
+            <div class="diag-item">
+              <span class="diag-label">Enstrophy (s⁻²)</span>
+              <span id="diag-enstrophy" class="diag-value">–</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Execution trace log -->
+        <section class="control-section trace-section">
+          <div class="trace-header">
+            <h2>Trace Log</h2>
+            <button id="btn-clear-trace" class="btn-icon" title="Clear trace">✕</button>
+          </div>
+          <div id="trace-log">
+            <div class="trace-empty">No trace events yet.<br>Use Step or run the simulation.</div>
+          </div>
+        </section>
+
+      </aside>
+
+      <!-- ── Plot area ── -->
+      <main id="plot-area">
+        <div class="plot-grid">
+          <div class="plot-container">
+            <div class="plot-label">Surface Elevation η</div>
+            <div id="plot-eta" class="plot"></div>
+          </div>
+          <div class="plot-container">
+            <div class="plot-label">Velocity Magnitude</div>
+            <div id="plot-velocity" class="plot"></div>
+          </div>
+          <div class="plot-container">
+            <div class="plot-label">Velocity Field (Quiver)</div>
+            <div id="plot-quiver" class="plot"></div>
+          </div>
+          <div class="plot-container">
+            <div class="plot-label">Diagnostics Time Series</div>
+            <div id="plot-diagnostics" class="plot"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <footer>
+      <div id="progress-container" title="">
+        <div id="progress-bar" style="width: 0%"></div>
+      </div>
+      <span id="progress-message" class="progress-text">Ready</span>
+    </footer>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+
+</html>

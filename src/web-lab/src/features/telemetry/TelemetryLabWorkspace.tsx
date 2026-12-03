@@ -1,0 +1,728 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Camera,
+  Download,
+  FastForward,
+  HelpCircle,
+  LayoutGrid,
+  Pause,
+  Play,
+  RotateCcw,
+  Sliders,
+  StepForward,
+} from 'lucide-react';
+import type {
+  ExportedSnapshot,
+  FieldKey,
+  FrameEvent,
+  MooringProbeSpec,
+  ScenarioConfig,
+  SimWorkerClient,
+  StatusEvent,
+} from '../../contracts';
+import { formatSimTime } from './fieldMetadata';
+import {
+  trackLabFeatureUsed,
+  trackSimulationRunStarted,
+  trackSimulationRunSummary,
+} from '../../telemetry/analytics';
+import {
+  Map2DViewport,
+  type Map2DLayerFlags,
+  type Map2DViewportHandle,
+} from './Map2DViewport';
+import { Surface3DViewport } from './Surface3DViewport';
+import {
+  computeRequiredActiveFields,
+  createNextProbe,
+  FrameReplayBuffer,
+  TelemetryHistoryBuffer,
+} from './telemetryStore';
+import { TimeSeriesDashboard } from './TimeSeriesDashboard';
+
+export type WorkspaceLayout = 'split' | '2d' | '3d' | 'telemetry';
+
+export interface TelemetryLabWorkspaceProps {
+  scenario: ScenarioConfig;
+  workerClient: SimWorkerClient;
+  onOpenLexicon: (entryId: string) => void;
+  onEditScenario: () => void;
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function TelemetryLabWorkspace({
+  scenario,
+  workerClient,
+  onOpenLexicon,
+  onEditScenario,
+}: TelemetryLabWorkspaceProps) {
+  const [layout, setLayout] = useState<WorkspaceLayout>('split');
+  const [simState, setSimState] = useState<StatusEvent['state']>('idle');
+  const [statusMessage, setStatusMessage] = useState<string | undefined>(undefined);
+  const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
+  const [active2DField, setActive2DField] = useState<FieldKey>('eta');
+  const [active3DField, setActive3DField] = useState<FieldKey>('eta');
+  const [layers, setLayers] = useState<Map2DLayerFlags>({
+    quivers: true,
+    streamlines: false,
+    contours: true,
+    obc: true,
+    probes: true,
+    dryHatch: true,
+  });
+
+  // Grid geometry & static bathymetry populated on READY
+  const [gridState, setGridState] = useState<{
+    nx: number;
+    ny: number;
+    dx: number;
+    dy: number;
+    bathymetry: Float32Array;
+    staticMask: Uint8Array;
+  }>(() => ({
+    nx: scenario.grid.nx,
+    ny: scenario.grid.ny,
+    dx: scenario.grid.dx,
+    dy: scenario.grid.dy,
+    bathymetry: new Float32Array(0),
+    staticMask: new Uint8Array(0),
+  }));
+
+  // Initial mooring probe near domain interior for instant probe telemetry
+  const [probes, setProbes] = useState<MooringProbeSpec[]>(() => [
+    {
+      id: 'probe-1-init',
+      label: 'P1',
+      ix: Math.floor(scenario.grid.nx * 0.62),
+      iy: Math.floor(scenario.grid.ny * 0.55),
+      color: '#22d3ee',
+    },
+  ]);
+
+  const [latestFrame, setLatestFrame] = useState<FrameEvent | null>(null);
+  const [historyVersion, setHistoryVersion] = useState<number>(0);
+  const [replayCount, setReplayCount] = useState<number>(0);
+  // null means pinned to LIVE latest frame; integer index means scrubbing replay frame
+  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [fps, setFps] = useState<number>(0);
+
+  const historyRef = useRef<TelemetryHistoryBuffer>(new TelemetryHistoryBuffer(1600));
+  const replayRef = useRef<FrameReplayBuffer>(new FrameReplayBuffer(120));
+  const map2DRef = useRef<Map2DViewportHandle | null>(null);
+  const lastFrameTsRef = useRef<number>(0);
+  const probesRef = useRef<MooringProbeSpec[]>(probes);
+  probesRef.current = probes;
+  const runStatsRef = useRef({
+    startStep: 0,
+    lastStep: 0,
+    simTime: 0,
+    stepMsSum: 0,
+    frameCount: 0,
+    maxCfl: 0,
+    wetFraction: 1,
+    unstable: false,
+  });
+  const scenarioRef = useRef(scenario);
+  scenarioRef.current = scenario;
+
+  const flushRunSummary = useCallback(
+    (reason: 'pause' | 'reset' | 'unstable' | 'unmount') => {
+      const st = runStatsRef.current;
+      const stepsExecuted = st.lastStep - st.startStep;
+      if (stepsExecuted > 0) {
+        trackSimulationRunSummary({
+          scenario: scenarioRef.current,
+          backend: workerClient.backendName,
+          stepsExecuted,
+          simTimeSec: st.simTime,
+          avgStepMs: st.frameCount > 0 ? st.stepMsSum / st.frameCount : 0,
+          maxCfl: st.maxCfl,
+          finalWetFraction: st.wetFraction,
+          unstable: st.unstable,
+          reason,
+        });
+        st.startStep = st.lastStep;
+        st.stepMsSum = 0;
+        st.frameCount = 0;
+      }
+    },
+    [workerClient.backendName],
+  );
+
+  const activeFields = useMemo(
+    () =>
+      computeRequiredActiveFields(
+        active2DField,
+        active3DField,
+        layers.quivers,
+        layers.streamlines,
+      ),
+    [active2DField, active3DField, layers.quivers, layers.streamlines],
+  );
+  const activeFieldsRef = useRef<FieldKey[]>(activeFields);
+  activeFieldsRef.current = activeFields;
+
+  // Keep worker activeFields synchronized
+  useEffect(() => {
+    workerClient.setActiveFields(activeFields);
+  }, [activeFields, workerClient]);
+
+  // Keep worker probes synchronized
+  useEffect(() => {
+    workerClient.setProbes(probes);
+  }, [probes, workerClient]);
+
+  // Subscribe to SimWorkerClient events
+  useEffect(() => {
+    const unsubscribe = workerClient.subscribe((event) => {
+      if (event.type === 'READY') {
+        setGridState({
+          nx: event.nx,
+          ny: event.ny,
+          dx: event.dx,
+          dy: event.dy,
+          bathymetry: event.bathymetry,
+          staticMask: event.staticMask,
+        });
+      } else if (event.type === 'FRAME') {
+        const now = performance.now();
+        if (lastFrameTsRef.current > 0) {
+          const dtMs = now - lastFrameTsRef.current;
+          if (dtMs > 0 && dtMs < 2000) {
+            const instFps = 1000 / dtMs;
+            setFps((prev) => (prev === 0 ? instFps : prev * 0.8 + instFps * 0.2));
+          }
+        }
+        lastFrameTsRef.current = now;
+
+        historyRef.current.push(event);
+        replayRef.current.push(event);
+        setLatestFrame(event);
+        setReplayCount(replayRef.current.length);
+        setHistoryVersion((v) => v + 1);
+
+        const st = runStatsRef.current;
+        st.lastStep = event.step;
+        st.simTime = event.time;
+        st.stepMsSum += event.stepMs;
+        st.frameCount += 1;
+        if (event.cfl > st.maxCfl) st.maxCfl = event.cfl;
+        st.wetFraction = event.telemetry.wetCellFraction;
+        if (event.unstable) {
+          st.unstable = true;
+          flushRunSummary('unstable');
+        }
+      } else if (event.type === 'STATUS') {
+        setSimState(event.state);
+        setStatusMessage(event.message);
+        if (event.state !== 'running') {
+          lastFrameTsRef.current = 0;
+        }
+      } else if (event.type === 'SNAPSHOT') {
+        const snap: ExportedSnapshot = event.snapshot;
+        const blob = new Blob([JSON.stringify(snap, null, 2)], {
+          type: 'application/json',
+        });
+        downloadBlob(blob, `shel-${snap.scenario.id}-step${snap.step}.json`);
+        trackLabFeatureUsed('snapshot_exported', { format: 'json', use_case_id: snap.scenario.id });
+      }
+    });
+
+    return () => {
+      flushRunSummary('unmount');
+      workerClient.pause();
+      unsubscribe();
+    };
+  }, [workerClient, flushRunSummary]);
+
+  // Initialize simulation whenever scenario changes
+  useEffect(() => {
+    historyRef.current.reset();
+    replayRef.current.reset();
+    setReplayCount(0);
+    setReplayIndex(null);
+    setLatestFrame(null);
+    setFps(0);
+    lastFrameTsRef.current = 0;
+
+    // Clamp existing probes to new grid bounds
+    const clampedProbes = probesRef.current.map((p) => ({
+      ...p,
+      ix: Math.max(0, Math.min(scenario.grid.nx - 1, p.ix)),
+      iy: Math.max(0, Math.min(scenario.grid.ny - 1, p.iy)),
+    }));
+    setProbes(clampedProbes);
+    workerClient.setProbes(clampedProbes);
+    workerClient.setActiveFields(activeFieldsRef.current);
+    workerClient.init(scenario);
+    setHistoryVersion((v) => v + 1);
+  }, [scenario, workerClient]);
+
+  // Update play speed live if running
+  const isRunning = simState === 'running';
+  const handleChangeStepsPerFrame = (next: number) => {
+    setStepsPerFrame(next);
+    if (isRunning) {
+      workerClient.play(next, 60, activeFieldsRef.current);
+    }
+  };
+
+  const handleTogglePlay = () => {
+    if (isRunning) {
+      workerClient.pause();
+      flushRunSummary('pause');
+    } else {
+      setReplayIndex(null);
+      runStatsRef.current.startStep = runStatsRef.current.lastStep;
+      runStatsRef.current.unstable = false;
+      trackSimulationRunStarted({
+        scenario,
+        backend: workerClient.backendName,
+        trigger: 'telemetry_play',
+        stepsPerFrame,
+      });
+      workerClient.play(stepsPerFrame, 60, activeFieldsRef.current);
+    }
+  };
+
+  const handleStep = (count: number) => {
+    if (isRunning) {
+      workerClient.pause();
+      flushRunSummary('pause');
+    }
+    setReplayIndex(null);
+    trackSimulationRunStarted({
+      scenario,
+      backend: workerClient.backendName,
+      trigger: 'telemetry_step',
+      stepsPerFrame: count,
+    });
+    workerClient.step(count, activeFieldsRef.current);
+  };
+
+  const handleReset = () => {
+    flushRunSummary('reset');
+    workerClient.pause();
+    historyRef.current.reset();
+    replayRef.current.reset();
+    runStatsRef.current = {
+      startStep: 0,
+      lastStep: 0,
+      simTime: 0,
+      stepMsSum: 0,
+      frameCount: 0,
+      maxCfl: 0,
+      wetFraction: 1,
+      unstable: false,
+    };
+    setReplayCount(0);
+    setReplayIndex(null);
+    setFps(0);
+    lastFrameTsRef.current = 0;
+    workerClient.setProbes(probesRef.current);
+    workerClient.setActiveFields(activeFieldsRef.current);
+    workerClient.init(scenario);
+    setHistoryVersion((v) => v + 1);
+  };
+
+  const handleAddProbe = useCallback((ix: number, iy: number) => {
+    setProbes((prev) => {
+      if (prev.length >= 8) return prev;
+      const nextProbe = createNextProbe(prev, ix, iy);
+      historyRef.current.ensureProbeSeries(nextProbe.id);
+      trackLabFeatureUsed('mooring_probe_added', {
+        use_case_id: scenarioRef.current.id,
+        probe_count: prev.length + 1,
+      });
+      return [...prev, nextProbe];
+    });
+  }, []);
+
+  const handleAddDefaultProbe = useCallback(() => {
+    const idx = probesRef.current.length;
+    const angle = idx * 1.15;
+    const rx = Math.round(gridState.nx * (0.5 + 0.22 * Math.cos(angle)));
+    const ry = Math.round(gridState.ny * (0.5 + 0.22 * Math.sin(angle)));
+    handleAddProbe(
+      Math.max(1, Math.min(gridState.nx - 2, rx)),
+      Math.max(1, Math.min(gridState.ny - 2, ry)),
+    );
+  }, [gridState.nx, gridState.ny, handleAddProbe]);
+
+  const handleRemoveProbe = useCallback((probeId: string) => {
+    setProbes((prev) => prev.filter((p) => p.id !== probeId));
+    historyRef.current.removeProbeSeries(probeId);
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const handleExportPng = () => {
+    const dataUrl = map2DRef.current?.capturePngDataUrl();
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `shel-${scenario.id}-step${displayedFrame?.step ?? 0}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleExportJson = () => {
+    workerClient.exportSnapshot();
+  };
+
+  // Frame currently displayed across 2D & 3D viewports (live or scrubbed replay)
+  const displayedFrame: FrameEvent | null =
+    replayIndex !== null ? (replayRef.current.get(replayIndex) ?? latestFrame) : latestFrame;
+
+  const isScrubbing = replayIndex !== null && replayIndex < replayCount - 1;
+  const isUnstable = Boolean(displayedFrame?.unstable || simState === 'unstable' || simState === 'error');
+  const cflVal = displayedFrame?.cfl ?? 0;
+  const wetPct = displayedFrame ? displayedFrame.telemetry.wetCellFraction * 100 : 100;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-slate-950 text-slate-100">
+      {/* Top Simulation Control Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
+        {/* Left: Transport & Speed */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleTogglePlay}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold shadow transition ${
+              isRunning
+                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+            }`}
+          >
+            {isRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {isRunning ? 'Pause' : 'Play'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleStep(1)}
+            title="Advance 1 time step"
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            <StepForward className="h-3.5 w-3.5" />
+            +1
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleStep(10)}
+            title="Advance 10 time steps"
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            +10
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            title="Reset simulation to t=0"
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
+
+          <label className="ml-1 flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
+            <span className="text-slate-400">Steps/f:</span>
+            <input
+              type="range"
+              min={1}
+              max={20}
+              value={stepsPerFrame}
+              onChange={(e) => handleChangeStepsPerFrame(Number(e.target.value))}
+              className="w-16 accent-cyan-500"
+              aria-label="Steps per frame"
+            />
+            <span className="w-5 text-right font-mono font-semibold text-cyan-300">
+              {stepsPerFrame}
+            </span>
+          </label>
+        </div>
+
+        {/* Center: Live Readout Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+          <span className="rounded bg-slate-950 px-2 py-0.5 text-slate-300 ring-1 ring-slate-800">
+            Step <b className="text-white">{displayedFrame?.step ?? 0}</b>
+          </span>
+          <span className="rounded bg-slate-950 px-2 py-0.5 text-slate-300 ring-1 ring-slate-800">
+            t <b className="text-cyan-300">{formatSimTime(displayedFrame?.time ?? 0)}</b>
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenLexicon('var-cfl')}
+            title="Courant–Friedrichs–Lewy stability number — click for Lexicon"
+            className={`flex items-center gap-1 rounded bg-slate-950 px-2 py-0.5 ring-1 transition ${
+              cflVal > 0.9
+                ? 'text-rose-300 ring-rose-500/60'
+                : cflVal > 0.65
+                  ? 'text-amber-300 ring-amber-500/50'
+                  : 'text-emerald-300 ring-slate-800 hover:ring-cyan-500/60'
+            }`}
+          >
+            CFL <b>{cflVal.toFixed(3)}</b>
+            <HelpCircle className="h-3 w-3 opacity-70" />
+          </button>
+          <span className="rounded bg-slate-950 px-2 py-0.5 text-slate-300 ring-1 ring-slate-800">
+            <b>{fps > 0 ? fps.toFixed(0) : '—'}</b> FPS
+          </span>
+          <span className="rounded bg-slate-950 px-2 py-0.5 text-slate-400 ring-1 ring-slate-800">
+            {displayedFrame ? `${displayedFrame.stepMs.toFixed(1)} ms` : '— ms'}
+          </span>
+          <span className="rounded bg-slate-950 px-2 py-0.5 text-emerald-300 ring-1 ring-slate-800">
+            Wet <b>{wetPct.toFixed(1)}%</b>
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+              workerClient.backendName === 'wasm'
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
+            }`}
+          >
+            {workerClient.backendName}
+          </span>
+          {isUnstable && (
+            <span
+              title={statusMessage ?? 'Numerical instability (NaN/Inf) detected'}
+              className="flex animate-pulse items-center gap-1 rounded bg-rose-600/30 px-2 py-0.5 font-sans text-[11px] font-bold text-rose-200 ring-1 ring-rose-500"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              UNSTABLE
+            </span>
+          )}
+        </div>
+
+        {/* Right: Layout Switcher, Export & Scenario Edit */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-[11px]">
+            <span className="px-1.5 text-slate-500">
+              <LayoutGrid className="h-3.5 w-3.5" />
+            </span>
+            {(
+              [
+                ['split', 'Split'],
+                ['2d', '2D'],
+                ['3d', '3D'],
+                ['telemetry', 'Charts'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setLayout(id)}
+                className={`px-2 py-1 font-medium transition ${
+                  layout === id
+                    ? 'bg-cyan-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExportJson}
+            title="Export current frame snapshot as JSON"
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+          >
+            <Download className="h-3 w-3" />
+            JSON
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPng}
+            title="Export 2D map viewport as PNG image"
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+          >
+            <Camera className="h-3 w-3" />
+            PNG
+          </button>
+
+          <button
+            type="button"
+            onClick={onEditScenario}
+            title="Return to Model Builder to edit scenario parameters"
+            className="flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-950/50 px-2 py-1 text-[11px] text-cyan-200 hover:bg-cyan-900/60"
+          >
+            <Sliders className="h-3 w-3" />
+            Scenario
+          </button>
+        </div>
+      </div>
+
+      {/* Timeline Scrubbing Replay Bar */}
+      <div className="flex items-center gap-2.5 border-b border-slate-800/80 bg-slate-950/90 px-3 py-1 text-[11px]">
+        <span className="shrink-0 font-medium text-slate-400">
+          Replay Buffer ({replayCount}/{replayRef.current.capacity}):
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(0, replayCount - 1)}
+          value={replayIndex !== null ? replayIndex : Math.max(0, replayCount - 1)}
+          disabled={replayCount <= 1}
+          onChange={(e) => {
+            const idx = Number(e.target.value);
+            if (isRunning) workerClient.pause();
+            setReplayIndex(idx >= replayCount - 1 ? null : idx);
+          }}
+          className="flex-1 accent-amber-400 disabled:opacity-40"
+          aria-label="Replay timeline scrubber"
+        />
+        {isScrubbing ? (
+          <button
+            type="button"
+            onClick={() => setReplayIndex(null)}
+            className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/50 hover:bg-amber-500/30"
+          >
+            REPLAY #{(replayIndex ?? 0) + 1} · Jump to LIVE
+          </button>
+        ) : (
+          <span className="shrink-0 rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/40">
+            ● LIVE
+          </span>
+        )}
+        <span className="hidden truncate text-[10px] text-slate-500 md:inline">
+          {scenario.name} ({gridState.nx}×{gridState.ny})
+        </span>
+      </div>
+
+      {/* Multi-Viewport Grid */}
+      <div className="min-h-0 flex-1 overflow-auto p-2.5">
+        {layout === 'split' && (
+          <div className="grid h-full min-h-[680px] grid-cols-1 gap-2.5 xl:grid-cols-12 xl:grid-rows-12">
+            <div className="min-h-[360px] xl:col-span-7 xl:row-span-7">
+              <Map2DViewport
+                ref={map2DRef}
+                scenario={scenario}
+                nx={gridState.nx}
+                ny={gridState.ny}
+                dx={gridState.dx}
+                dy={gridState.dy}
+                bathymetry={gridState.bathymetry}
+                staticMask={gridState.staticMask}
+                frame={displayedFrame}
+                activeField={active2DField}
+                onChangeField={setActive2DField}
+                layers={layers}
+                onChangeLayers={setLayers}
+                probes={probes}
+                onAddProbe={handleAddProbe}
+                onRemoveProbe={handleRemoveProbe}
+                onOpenLexicon={onOpenLexicon}
+              />
+            </div>
+
+            <div className="min-h-[360px] xl:col-span-5 xl:row-span-7">
+              <Surface3DViewport
+                nx={gridState.nx}
+                ny={gridState.ny}
+                dx={gridState.dx}
+                dy={gridState.dy}
+                bathymetry={gridState.bathymetry}
+                staticMask={gridState.staticMask}
+                frame={displayedFrame}
+                activeField={active3DField}
+                onChangeField={setActive3DField}
+                onOpenLexicon={onOpenLexicon}
+              />
+            </div>
+
+            <div className="min-h-[280px] xl:col-span-12 xl:row-span-5">
+              <TimeSeriesDashboard
+                history={historyRef.current}
+                historyVersion={historyVersion}
+                latestFrame={displayedFrame}
+                probes={probes}
+                onAddDefaultProbe={handleAddDefaultProbe}
+                onRemoveProbe={handleRemoveProbe}
+                onOpenLexicon={onOpenLexicon}
+              />
+            </div>
+          </div>
+        )}
+
+        {layout === '2d' && (
+          <div className="flex h-full min-h-[540px] flex-col gap-2.5">
+            <div className="min-h-[420px] flex-1">
+              <Map2DViewport
+                ref={map2DRef}
+                scenario={scenario}
+                nx={gridState.nx}
+                ny={gridState.ny}
+                dx={gridState.dx}
+                dy={gridState.dy}
+                bathymetry={gridState.bathymetry}
+                staticMask={gridState.staticMask}
+                frame={displayedFrame}
+                activeField={active2DField}
+                onChangeField={setActive2DField}
+                layers={layers}
+                onChangeLayers={setLayers}
+                probes={probes}
+                onAddProbe={handleAddProbe}
+                onRemoveProbe={handleRemoveProbe}
+                onOpenLexicon={onOpenLexicon}
+              />
+            </div>
+          </div>
+        )}
+
+        {layout === '3d' && (
+          <div className="flex h-full min-h-[540px] flex-col gap-2.5">
+            <div className="min-h-[420px] flex-1">
+              <Surface3DViewport
+                nx={gridState.nx}
+                ny={gridState.ny}
+                dx={gridState.dx}
+                dy={gridState.dy}
+                bathymetry={gridState.bathymetry}
+                staticMask={gridState.staticMask}
+                frame={displayedFrame}
+                activeField={active3DField}
+                onChangeField={setActive3DField}
+                onOpenLexicon={onOpenLexicon}
+              />
+            </div>
+          </div>
+        )}
+
+        {layout === 'telemetry' && (
+          <div className="h-full min-h-[540px]">
+            <TimeSeriesDashboard
+              history={historyRef.current}
+              historyVersion={historyVersion}
+              latestFrame={displayedFrame}
+              probes={probes}
+              onAddDefaultProbe={handleAddDefaultProbe}
+              onRemoveProbe={handleRemoveProbe}
+              onOpenLexicon={onOpenLexicon}
+              expanded
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default TelemetryLabWorkspace;

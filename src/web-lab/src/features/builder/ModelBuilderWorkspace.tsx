@@ -1,0 +1,292 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Compass,
+  Droplets,
+  Gauge,
+  Mountain,
+  Play,
+  Sparkles,
+  Waves,
+} from 'lucide-react';
+import type { LexiconStencilLink, ScenarioConfig } from '../../contracts';
+import { BathymetryKit } from './BathymetryKit';
+import { CflGuardBanner } from './CflGuardBanner';
+import {
+  computeDryWetStats,
+  evaluateBathymetry,
+  evaluateInitialElevation,
+  evaluateInitialTracer,
+  evaluateInitialVelocity,
+} from './fieldSynthesis';
+import { InitialSurfaceKit } from './InitialSurfaceKit';
+import {
+  InteractiveCanvasSculptor,
+  type PreviewLayer,
+  type SculptTool,
+} from './InteractiveCanvasSculptor';
+import { OpenBoundaryKit } from './OpenBoundaryKit';
+import { computeStabilityMetrics } from './physics';
+import { PhysicsForcingKit } from './PhysicsForcingKit';
+import { PresetGallery } from './PresetGallery';
+import { decodeScenarioFromUrlToken } from './serialization';
+import { WettingDryingKit } from './WettingDryingKit';
+
+export interface ModelBuilderWorkspaceProps {
+  scenario: ScenarioConfig;
+  onChangeScenario: (next: ScenarioConfig) => void;
+  onRunScenario: () => void;
+  onOpenLexicon: (entryId: string) => void;
+  onOpenStencil: (preset: LexiconStencilLink) => void;
+}
+
+type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry';
+
+export function ModelBuilderWorkspace({
+  scenario,
+  onChangeScenario,
+  onRunScenario,
+  onOpenLexicon,
+  onOpenStencil,
+}: ModelBuilderWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<BuilderTab>('presets');
+  const [activeLayer, setActiveLayer] = useState<PreviewLayer>('bathymetry');
+  const [activeTool, setActiveTool] = useState<SculptTool>('inspect');
+  const urlCheckedRef = useRef(false);
+
+  // Auto-load URL-shared scenario (#scenario=... or ?scenario=...) on initial mount
+  useEffect(() => {
+    if (urlCheckedRef.current || typeof window === 'undefined') return;
+    urlCheckedRef.current = true;
+    const raw = window.location.hash.includes('scenario=')
+      ? window.location.hash
+      : window.location.search.includes('scenario=')
+        ? window.location.search
+        : '';
+    if (!raw) return;
+    const res = decodeScenarioFromUrlToken(raw);
+    if (res.ok) {
+      onChangeScenario(res.scenario);
+    }
+  }, [onChangeScenario]);
+
+  const depthField = useMemo(() => evaluateBathymetry(scenario), [scenario]);
+  const etaField = useMemo(() => evaluateInitialElevation(scenario, depthField), [scenario, depthField]);
+  const velocityField = useMemo(
+    () => evaluateInitialVelocity(scenario, etaField, depthField),
+    [scenario, etaField, depthField]
+  );
+  const tracerField = useMemo(() => evaluateInitialTracer(scenario, depthField), [scenario, depthField]);
+
+  const dryWetStats = useMemo(
+    () => computeDryWetStats(scenario, depthField, etaField),
+    [scenario, depthField, etaField]
+  );
+
+  const stabilityMetrics = useMemo(
+    () => computeStabilityMetrics(scenario, depthField, etaField),
+    [scenario, depthField, etaField]
+  );
+
+  const handleResetSculpt = (kind: 'bathymetry' | 'elevation') => {
+    if (kind === 'bathymetry') {
+      onChangeScenario({
+        ...scenario,
+        bathymetry: {
+          preset: 'flat',
+          params: { depth0: scenario.bathymetry.params.depth0 ?? 50 },
+          customDepth: undefined,
+        },
+      });
+    } else {
+      onChangeScenario({
+        ...scenario,
+        initialElevation: {
+          preset: 'flat',
+          params: { eta0: 0 },
+          customEta: undefined,
+        },
+      });
+    }
+    setActiveTool('inspect');
+  };
+
+  const tabs: Array<{ id: BuilderTab; label: string; icon: React.ReactNode; badge?: string }> = [
+    { id: 'presets', label: 'Presets & I/O', icon: <Sparkles className="h-3.5 w-3.5" />, badge: '8' },
+    { id: 'bathymetry', label: 'Bathymetry', icon: <Mountain className="h-3.5 w-3.5" /> },
+    { id: 'surface', label: 'η₀ / u₀ / Tracer', icon: <Waves className="h-3.5 w-3.5" /> },
+    { id: 'physics', label: 'Physics & Wind', icon: <Gauge className="h-3.5 w-3.5" /> },
+    { id: 'obc', label: 'Boundaries', icon: <Compass className="h-3.5 w-3.5" /> },
+    {
+      id: 'wetdry',
+      label: 'Wet-Dry',
+      icon: <Droplets className="h-3.5 w-3.5" />,
+      badge: scenario.wettingDrying.enabled ? 'ON' : undefined,
+    },
+  ];
+
+  const handleSelectTab = (tab: BuilderTab) => {
+    setActiveTab(tab);
+    if (tab === 'bathymetry') setActiveLayer('bathymetry');
+    else if (tab === 'surface') setActiveLayer('elevation');
+    else if (tab === 'wetdry') setActiveLayer('wetdry');
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-3 p-3 sm:p-4" data-testid="model-builder-workspace">
+      {/* Top Bar: Quick Presets + Active Scenario Title + Primary Run CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={scenario.name}
+              onChange={(e) => onChangeScenario({ ...scenario, name: e.target.value })}
+              aria-label="Scenario Name"
+              className="w-56 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-100 hover:border-slate-700 focus:border-cyan-500 focus:bg-slate-950 focus:outline-none sm:w-64"
+            />
+          </div>
+          <div className="hidden h-5 w-px bg-slate-800 md:block" />
+          <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="bar" />
+        </div>
+
+        <button
+          type="button"
+          onClick={onRunScenario}
+          data-testid="run-in-laboratory-btn"
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow transition ${
+            stabilityMetrics.status === 'danger'
+              ? 'bg-rose-600 hover:bg-rose-500'
+              : 'bg-cyan-600 hover:bg-cyan-500'
+          }`}
+          title={
+            stabilityMetrics.status === 'danger'
+              ? 'Warning: CFL or diffusion number is outside the stable region'
+              : 'Launch this ScenarioConfig in the Live Laboratory'
+          }
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          Run in Laboratory
+        </button>
+      </div>
+
+      {/* Live Stability Health Strip */}
+      <CflGuardBanner
+        metrics={stabilityMetrics}
+        dt={scenario.time.dt}
+        onApplySafeDt={(safeDt) =>
+          onChangeScenario({ ...scenario, time: { ...scenario.time, dt: safeDt } })
+        }
+        onOpenLexicon={onOpenLexicon}
+        compact
+      />
+
+      {/* Main 2-Pane Construction Studio */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
+        {/* Left Pane: Tabbed Construction Kit */}
+        <div className="flex min-h-0 flex-col rounded-xl border border-slate-800 bg-slate-900/70 lg:col-span-6 xl:col-span-5">
+          <div className="flex flex-wrap gap-1 border-b border-slate-800 bg-slate-950/60 p-2">
+            {tabs.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => handleSelectTab(t.id)}
+                  data-testid={`builder-tab-${t.id}`}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    active
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                  {t.badge && (
+                    <span
+                      className={`rounded px-1 py-0.2 font-mono text-[9px] font-bold ${
+                        active ? 'bg-cyan-900/60 text-cyan-100' : 'bg-slate-800 text-cyan-300'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+            {activeTab === 'presets' && (
+              <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="grid" />
+            )}
+            {activeTab === 'bathymetry' && (
+              <BathymetryKit
+                scenario={scenario}
+                stats={dryWetStats}
+                activeTool={activeTool}
+                onChangeTool={setActiveTool}
+                onChangeScenario={onChangeScenario}
+                onOpenLexicon={onOpenLexicon}
+              />
+            )}
+            {activeTab === 'surface' && (
+              <InitialSurfaceKit
+                scenario={scenario}
+                activeTool={activeTool}
+                onChangeTool={setActiveTool}
+                onChangeLayer={setActiveLayer}
+                onChangeScenario={onChangeScenario}
+                onOpenLexicon={onOpenLexicon}
+              />
+            )}
+            {activeTab === 'physics' && (
+              <PhysicsForcingKit
+                scenario={scenario}
+                metrics={stabilityMetrics}
+                onChangeScenario={onChangeScenario}
+                onOpenLexicon={onOpenLexicon}
+              />
+            )}
+            {activeTab === 'obc' && (
+              <OpenBoundaryKit
+                scenario={scenario}
+                onChangeScenario={onChangeScenario}
+                onOpenLexicon={onOpenLexicon}
+                onOpenStencil={onOpenStencil}
+              />
+            )}
+            {activeTab === 'wetdry' && (
+              <WettingDryingKit
+                scenario={scenario}
+                stats={dryWetStats}
+                onChangeScenario={onChangeScenario}
+                onChangeLayer={setActiveLayer}
+                onOpenLexicon={onOpenLexicon}
+                onOpenStencil={onOpenStencil}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Right Pane: Live Interactive 2D Canvas Preview & Sculptor */}
+        <div className="min-h-[420px] lg:col-span-6 xl:col-span-7">
+          <InteractiveCanvasSculptor
+            scenario={scenario}
+            depthField={depthField}
+            etaField={etaField}
+            velocityField={velocityField}
+            tracerField={tracerField}
+            activeLayer={activeLayer}
+            onChangeLayer={setActiveLayer}
+            activeTool={activeTool}
+            onChangeTool={setActiveTool}
+            onChangeScenario={onChangeScenario}
+            onResetSculpt={handleResetSculpt}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default ModelBuilderWorkspace;

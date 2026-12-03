@@ -20,9 +20,9 @@ Since numerical viscosity is present in every numerical modeling experiment, the
 
 Although the half-life figure (Fig. 16) proposes an experimental technique to determine the viscosity equivalent to numerical viscosity, in practice, depending on the modelled system, it can be lengthy to make all the required runs. Thus it would be interesting to find an analytical method that would estimate the range of viscosities corresponding to the transition region in the figure. Analyzing schematically the numerical scheme for advection and diffusion in the momentum scheme equation (face-centred), the main terms in the $x$-direction yield:
 
-$$\left(\frac{U\,\Delta t}{2\,\Delta x} + \frac{\nu\,\Delta t}{\Delta x^2} \right)\,u_{i+1}
-+ 2 \, \frac{\nu\,\Delta t}{\Delta x^2}\,u_i
-+ \left( -\frac{U\,\Delta t}{2\,\Delta x} + \frac{\nu\,\Delta t}{\Delta x^2} \right)\,u_{i-1}$$
+$$\left(-\frac{U\,\Delta t}{2\,\Delta x} + \frac{\nu\,\Delta t}{\Delta x^2} \right)\,u_{i+1}
+- 2 \, \frac{\nu\,\Delta t}{\Delta x^2}\,u_i
++ \left( \frac{U\,\Delta t}{2\,\Delta x} + \frac{\nu\,\Delta t}{\Delta x^2} \right)\,u_{i-1}$$
 
 where $U$ is the characteristic velocity. Viscous diffusion is due to the $\frac{\nu\,\Delta t}{\Delta x^2}$ term while advection and numerical diffusion is due to the $\frac{U\,\Delta t}{2\,\Delta x}$ term. Thus, to ensure that viscous diffusion dominates the numerical one is equivalent to ensure that:
 
@@ -61,7 +61,7 @@ The former set of experiences was achieved with closed walls at the boundaries. 
 | $H$ | 10 m |
 | $h_0$ | 1 cm |
 | $\sigma_x$ | $6 \times 10^4$ m |
-| $\nu$ | $5 \times 3$ m$^2$ s$^{-1}$ |
+| $\nu$ | $5 \times 10^3$ m$^2$ s$^{-1}$ |
 | $M \times N$ | $37 \times 37$ |
 | Duration | $1.8 \times 10^5$ s |
 | $dx$ | $2 \times 10^4$ m |
@@ -88,38 +88,38 @@ $$
 \end{cases}
 $$
 
-By applying the first derivatives along $y$ and $x$ to the first and second differential equation respectively, and assuming that the Coriolis frequency is constant throughout the domain, the result yields:
+By applying the first derivatives along $x$ and $y$ to the first and second differential equation respectively, and assuming that the Coriolis frequency is constant throughout the domain, the result yields:
 
 $$\begin{align}
 \begin{cases}
 \frac{\partial v_g}{\partial x} = \frac{g}{f}\frac{\partial^2 \eta_g }{\partial x^2} \\
-\frac{\partial u_g}{\partial y} = - \frac{g}{f}\frac{\partial \eta_g }{\partial y^2}
+\frac{\partial u_g}{\partial y} = - \frac{g}{f}\frac{\partial^2 \eta_g }{\partial y^2}
 \end{cases}
 \Rightarrow
 \frac{\partial^2 \eta_g }{\partial x^2} + \frac{\partial^2 \eta_g }{\partial y^2} = \frac{f}{g}\left( \frac{\partial v_g}{\partial x} - \frac{\partial u_g}{\partial y} \right) = \frac{f}{g} \zeta_g
 \end{align}$$
 
-$\zeta_g$ is the vertical component of relative vorticity in geostrophical equilibrium. Remembering the conservation of potential vorticity, we get:
+$\zeta_g$ is the vertical component of relative vorticity in geostrophic equilibrium. Remembering the conservation of potential vorticity, we get:
 
 $$\begin{align}
 Q &= \frac{\zeta + f}{H} = const \\
 \Rightarrow \frac{\zeta_g+f}{H_g} &= \frac{\zeta_0+f}{H_0} \\
-\Rightarrow \zeta_g &= \frac{H_g}{H_0} \left( \zeta_0 + f \right) - f = \left(\frac{H_g}{H_0} - 1 \right) f + \zeta_0 \\
-\Leftrightarrow \zeta_g &= \frac{\eta_g - \eta_0}{H_0}f + \zeta_0
+\Rightarrow \zeta_g &= \frac{H_g}{H_0} \left( \zeta_0 + f \right) - f = \left(\frac{H_g}{H_0} - 1 \right) f + \frac{H_g}{H_0}\zeta_0 \\
+\Leftrightarrow \zeta_g &\approx \frac{\eta_g - \eta_0}{H_0}f + \zeta_0
 \end{align}$$
 
-The $g,\;0$ subscript notation means, respectively, geostrophical equilibrium and initial instant; furthermore, $H \equiv d + \eta$, where $d$ is the depth relative to a reference geopotential and $\eta$ is the surface elevation from a reference geopotential. Inserting the property found in the equation above into the partial derivatives equation yields:
+The $g,\;0$ subscript notation means, respectively, geostrophic equilibrium and initial instant; furthermore, $H \equiv d + \eta$, where $d$ is the depth relative to a reference geopotential and $\eta$ is the surface elevation from a reference geopotential. Inserting the linearized property found in the equation above into the partial derivatives equation yields:
 
 $$\begin{align}
 \frac{\partial^2 \eta_g}{\partial x^2} + \frac{\partial^2 \eta_g}{\partial y^2} &= \frac{f^2}{g\,H_0} (\eta_g - \eta_0) + \frac{f}{g}\zeta_0 \\
 &= \frac{f^2}{c^2} (\eta_g - \eta_0) + \frac{f}{g}\zeta_0
 \end{align}$$
 
-where $c_0^2 \equiv g\,H_0$ and where it is considered that $\eta \ll d$, so that $c_0 \approx c$. When the solution has radial symmetry and the initial vorticity is null, the equation writes:
+where $c_0^2 \equiv g\,H_0$ and where it is considered that $\eta \ll d$, so that $c_0 \approx c$. When the solution has radial symmetry in 2D polar coordinates ($r^2 \equiv x^2 + y^2$) and the initial vorticity is null ($\zeta_0 = 0$), the equation writes:
 
-$$\frac{\partial^2 \eta}{\partial r^2} = \frac{f^2}{c^2} (\eta_g - \eta_0)$$
+$$\frac{\partial^2 \eta_g}{\partial r^2} + \frac{1}{r}\frac{\partial \eta_g}{\partial r} = \frac{f^2}{c^2} (\eta_g - \eta_0)$$
 
-which is a non-homogeneous second-order linear differential equation, where $r^2 \equiv x^2 + y^2$. Depending on the value of $\eta_0$, an analytical solution of this equation can be easily found, in perfect analogy with the example shown in Gill (1982).
+which is a non-homogeneous modified Helmholtz (Bessel) second-order linear differential equation (in 1D channel symmetry, the $\frac{1}{r}\frac{\partial \eta_g}{\partial r}$ metric term vanishes, reducing to $\frac{\partial^2 \eta_g}{\partial x^2} = \frac{f^2}{c^2}(\eta_g - \eta_0)$ as in Gill, 1982).
 
 The table below indicates the configuration of the experiment consisting in the release of a gaussian bump elevation in a rotating fluid (with the Earth Coriolis rotation frequency equal to $43^o$ N).
 
@@ -128,7 +128,7 @@ The table below indicates the configuration of the experiment consisting in the 
 | $H$ | 10 m |
 | $h_0$ | 1 cm |
 | $\sigma_x$ | $6 \times 10^4$ m |
-| $\nu$ | $5 \times 3$ m$^2$ s$^{-1}$ |
+| $\nu$ | $5 \times 10^3$ m$^2$ s$^{-1}$ |
 | $M \times N$ | $37 \times 37$ |
 | Duration | $1.8 \times 10^5$ s |
 | $dx$ | $2 \times 10^4$ m |
@@ -140,9 +140,9 @@ The table below indicates the configuration of the experiment consisting in the 
 | Boundary | GWE+FLA |
 | Volume | $1.13 \times 10^8$ m$^3$ |
 
-Fig. 21 shows the total volume evolution with time of the experiment described in the table. This time, the final volume gains a small increase relative to its original value. This is theoretically deducible with the principle of conservation of the initial potential vorticity, $Q$, given by, according to Gill (1982, p. 192):
+Fig. 21 shows the total volume evolution with time of the experiment described in the table. This time, the final volume gains a small increase relative to its original value. This is theoretically deducible from the principle of conservation of the linearized potential vorticity anomaly, $q$, given by Gill (1982, p. 192) (obtained by linearizing $Q = (\zeta + f)/H$ for $|\eta| \ll H_0$):
 
-$$Q(t) = \frac{\zeta - f \, \frac{\eta}{H}}{H}$$
+$$q(t) = \zeta - f \, \frac{\eta}{H_0}$$
 
 **Fig. 21:** ![Domain volume evolution in time. The transient perturbation in the volume occurs when the gravity wave reaches the OB while making its exit. The final volume oscillates and is slightly above the original volume, as the gaussian bump exits the domain. The volume difference is roughly of the order of $\sim 10^7$ m$^3$.](figs/radiate-coriolis-volume.svg)
 
@@ -174,7 +174,7 @@ Left panels display the gravity wave elevation and right panels display the flow
 
 ### Applying the Okubo-Weiss Scalar to Assess the Open-Boundary Condition
 
-Besides being an effective tool at identifying eddies, the Okubo-Weiss scalar is fundamentally an objective tool capable of identifying hyperbolic regions of the flow, (dominated by the strain rate tensor, yielding positive values), from elliptic regions of the flow (dominated by vorticity, yielding negative values). The theory goes that solid boundaries (regions of null-flux) influence locally towards an elliptic flow (Weiss, 1981). The idea is check whether the gravity wave radiative boundary condition influence what otherwise should have been a perfectly hyperbolic flow (i.e. OW $< 0$). 
+Besides being an effective tool at identifying eddies, the Okubo-Weiss scalar is fundamentally an objective tool capable of identifying hyperbolic regions of the flow, (dominated by the strain rate tensor, yielding positive values), from elliptic regions of the flow (dominated by vorticity, yielding negative values). The theory goes that solid boundaries (regions of null-flux) influence locally towards an elliptic flow (Weiss, 1981). The idea is to check whether the gravity wave radiative boundary condition influences what otherwise should have been a perfectly hyperbolic flow (i.e. OW $> 0$). 
 
 A numerical experiment was setup with two models releasing exactly the same gaussian elevation at their centre. One of the models has the boundaries farther away, thus doubling its grid-cells per dimension. The duration of $80000$ s was chosen so that the gravity wave front passed through the smaller domain boundaries but barely reached the larger domain boundaries. The idea is to compare the Okubo-Weiss parameter in the common region of both domains at the same instant of $80000$ s. Differences in the nature of the flow should be attributed to the existence of a boundary. Different implementations of boundary conditions should yield differences as well. The goal is to find the best open boundary radiative scheme, thus the goal is to find the boundary condition which yields the most similar OW map with the one from the large domain near the boundaries.
 

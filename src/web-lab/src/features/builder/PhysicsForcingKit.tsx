@@ -1,0 +1,675 @@
+import { useRef, useState } from 'react';
+import { Clock, Globe2, Grid3X3, HelpCircle, Sliders, Wind } from 'lucide-react';
+import type {
+  AdvectionScheme,
+  BottomFrictionScheme,
+  CoriolisMode,
+  IntegratorKind,
+  ScenarioConfig,
+  ViscosityScheme,
+  WindScheme,
+} from '../../contracts';
+import { CflGuardBanner } from './CflGuardBanner';
+import {
+  computeWindStress,
+  coriolisFromLatitude,
+  latitudeFromF0,
+  windFromSpeedAngle,
+  windToSpeedAngle,
+  type StabilityMetrics,
+} from './physics';
+
+export interface PhysicsForcingKitProps {
+  scenario: ScenarioConfig;
+  metrics: StabilityMetrics;
+  onChangeScenario: (next: ScenarioConfig) => void;
+  onOpenLexicon: (entryId: string) => void;
+}
+
+export function PhysicsForcingKit({
+  scenario,
+  metrics,
+  onChangeScenario,
+  onOpenLexicon,
+}: PhysicsForcingKitProps) {
+  const { grid, time, physics } = scenario;
+  const { coriolis, viscosity, advection, bottomFriction, wind } = physics;
+
+  const updateGrid = (patch: Partial<ScenarioConfig['grid']>) => {
+    const nextGrid = { ...grid, ...patch };
+    const sizeChanged = nextGrid.nx !== grid.nx || nextGrid.ny !== grid.ny;
+    onChangeScenario({
+      ...scenario,
+      grid: nextGrid,
+      ...(sizeChanged
+        ? {
+            bathymetry: {
+              ...scenario.bathymetry,
+              preset: scenario.bathymetry.preset === 'custom' ? 'flat' : scenario.bathymetry.preset,
+              customDepth: undefined,
+            },
+            initialElevation: {
+              ...scenario.initialElevation,
+              preset: scenario.initialElevation.preset === 'custom' ? 'flat' : scenario.initialElevation.preset,
+              customEta: undefined,
+            },
+            tracer: {
+              ...scenario.tracer,
+              initPreset: scenario.tracer.initPreset === 'custom' ? 'cylinder' : scenario.tracer.initPreset,
+              customTracer: undefined,
+            },
+          }
+        : {}),
+    });
+  };
+
+  const updateTime = (patch: Partial<ScenarioConfig['time']>) => {
+    onChangeScenario({ ...scenario, time: { ...time, ...patch } });
+  };
+
+  const updatePhysics = (patch: Partial<ScenarioConfig['physics']>) => {
+    onChangeScenario({ ...scenario, physics: { ...physics, ...patch } });
+  };
+
+  const latDeg = coriolis.latitudeDeg ?? latitudeFromF0(coriolis.f0);
+
+  const handleLatitudeChange = (newLat: number) => {
+    const { f0, beta } = coriolisFromLatitude(newLat);
+    updatePhysics({
+      coriolis: {
+        ...coriolis,
+        latitudeDeg: Number(newLat.toFixed(1)),
+        f0,
+        beta: coriolis.mode === 'beta_plane' ? beta : 0,
+      },
+    });
+  };
+
+  const handleCoriolisMode = (mode: CoriolisMode) => {
+    const { beta } = coriolisFromLatitude(latDeg);
+    updatePhysics({
+      coriolis: {
+        ...coriolis,
+        mode,
+        beta: mode === 'beta_plane' ? beta : 0,
+      },
+    });
+  };
+
+  const windStress = computeWindStress(wind.uWind, wind.vWind, wind.rhoAir, wind.scheme);
+  const windPolar = windToSpeedAngle(wind.uWind, wind.vWind);
+
+  return (
+    <div className="space-y-4">
+      <CflGuardBanner
+        metrics={metrics}
+        dt={time.dt}
+        onApplySafeDt={(safeDt) => updateTime({ dt: safeDt })}
+        onOpenLexicon={onOpenLexicon}
+      />
+
+      {/* 1. Grid & Time Stepping */}
+      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Grid3X3 className="h-4 w-4 text-cyan-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Grid Resolution & Time Integration
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenLexicon('algo-asselin')}
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+            title="Open Leapfrog + Robert-Asselin time stepping in Lexicon"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <NumericField
+            label="nx (West-East)"
+            value={grid.nx}
+            min={8}
+            max={256}
+            step={1}
+            onChange={(v) => updateGrid({ nx: Math.max(8, Math.min(256, Math.round(v))) })}
+          />
+          <NumericField
+            label="ny (South-North)"
+            value={grid.ny}
+            min={8}
+            max={256}
+            step={1}
+            onChange={(v) => updateGrid({ ny: Math.max(8, Math.min(256, Math.round(v))) })}
+          />
+          <NumericField
+            label="Δx (m)"
+            value={grid.dx}
+            min={1}
+            max={100000}
+            step={10}
+            onChange={(v) => updateGrid({ dx: Math.max(1, v) })}
+          />
+          <NumericField
+            label="Δy (m)"
+            value={grid.dy}
+            min={1}
+            max={100000}
+            step={10}
+            onChange={(v) => updateGrid({ dy: Math.max(1, v) })}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <NumericField
+            label="Δt (s)"
+            value={time.dt}
+            min={0.01}
+            max={3600}
+            step={0.5}
+            onChange={(v) => updateTime({ dt: Math.max(0.01, v) })}
+          />
+          <NumericField
+            label="Total Steps"
+            value={time.numSteps}
+            min={10}
+            max={50000}
+            step={50}
+            onChange={(v) => updateTime({ numSteps: Math.max(10, Math.round(v)) })}
+          />
+          <NumericField
+            label="Asselin ν_A"
+            value={time.asselinNu}
+            min={0}
+            max={0.4}
+            step={0.01}
+            onChange={(v) => updateTime({ asselinNu: Math.max(0, Math.min(0.4, v)) })}
+          />
+          <label className="block space-y-1">
+            <span className="flex items-center gap-1 text-[10px] text-slate-400">
+              <Clock className="h-3 w-3" />
+              Integrator
+            </span>
+            <select
+              value={time.integrator}
+              onChange={(e) => updateTime({ integrator: e.target.value as IntegratorKind })}
+              className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100"
+            >
+              <option value="leapfrog_asselin">Leapfrog + Asselin</option>
+              <option value="rk2_heun">RK2 / Heun</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 font-mono text-[11px] text-slate-400">
+          <span>
+            Domain: <strong className="text-slate-200">{((grid.nx * grid.dx) / 1000).toFixed(2)}</strong> ×{' '}
+            <strong className="text-slate-200">{((grid.ny * grid.dy) / 1000).toFixed(2)}</strong> km
+          </span>
+          <span>
+            Sim Duration:{' '}
+            <strong className="text-cyan-300">{((time.dt * time.numSteps) / 3600).toFixed(2)} h</strong> (
+            {(time.dt * time.numSteps).toFixed(0)} s)
+          </span>
+        </div>
+      </section>
+
+      {/* 2. Gravity, Density & Coriolis Builder */}
+      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Globe2 className="h-4 w-4 text-indigo-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Gravity, Density & Coriolis Builder
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenLexicon('var-f')}
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+            title="Open Coriolis parameter f0 & beta-plane in Lexicon"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <NumericField
+            label="Gravity g (m/s²)"
+            value={physics.gravity}
+            min={0.1}
+            max={25}
+            step={0.01}
+            onChange={(v) => updatePhysics({ gravity: Math.max(0.1, v) })}
+          />
+          <NumericField
+            label="Water Density ρ₀ (kg/m³)"
+            value={physics.rho0}
+            min={950}
+            max={1100}
+            step={1}
+            onChange={(v) => updatePhysics({ rho0: Math.max(900, v) })}
+          />
+        </div>
+
+        <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+              <input
+                type="checkbox"
+                checked={coriolis.enabled}
+                onChange={(e) => updatePhysics({ coriolis: { ...coriolis, enabled: e.target.checked } })}
+                className="h-4 w-4 rounded accent-indigo-400"
+              />
+              Enable Earth Rotation (Coriolis)
+            </label>
+
+            {coriolis.enabled && (
+              <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                {(['f_plane', 'beta_plane'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleCoriolisMode(m)}
+                    className={`rounded px-2 py-0.5 font-medium transition ${
+                      coriolis.mode === m ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {m === 'f_plane' ? 'f-plane' : 'β-plane'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {coriolis.enabled && (
+            <>
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">Latitude φ (South −90° to North +90°)</span>
+                  <span className="font-mono text-indigo-300">
+                    {latDeg >= 0 ? `${latDeg.toFixed(1)}° N` : `${Math.abs(latDeg).toFixed(1)}° S`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-90}
+                  max={90}
+                  step={0.5}
+                  value={latDeg}
+                  onChange={(e) => handleLatitudeChange(Number(e.target.value))}
+                  className="w-full accent-indigo-400"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <NumericField
+                  label="f₀ (1/s)"
+                  value={Number(coriolis.f0.toExponential(4))}
+                  step={1e-5}
+                  onChange={(v) =>
+                    updatePhysics({
+                      coriolis: { ...coriolis, f0: v, latitudeDeg: Number(latitudeFromF0(v).toFixed(1)) },
+                    })
+                  }
+                />
+                <NumericField
+                  label="β (1/(m·s))"
+                  value={Number(coriolis.beta.toExponential(4))}
+                  step={1e-12}
+                  disabled={coriolis.mode === 'f_plane'}
+                  onChange={(v) => updatePhysics({ coriolis: { ...coriolis, beta: v } })}
+                />
+              </div>
+
+              {metrics.inertialPeriodHours !== null && (
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+                  <span>Inertial period T_f = 2π/|f₀|</span>
+                  <span className="text-indigo-300">{metrics.inertialPeriodHours.toFixed(2)} h</span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Viscosity, Advection & Bottom Friction */}
+      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Sliders className="h-4 w-4 text-emerald-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Momentum Operators & Bottom Drag
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenLexicon('eq-momentum')}
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+            title="Open momentum equations & operators in Lexicon"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* Viscosity */}
+          <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+              <input
+                type="checkbox"
+                checked={viscosity.enabled}
+                onChange={(e) => updatePhysics({ viscosity: { ...viscosity, enabled: e.target.checked } })}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              Horizontal Viscosity ν
+            </label>
+            {viscosity.enabled && (
+              <>
+                <NumericField
+                  label="Viscosity ν (m²/s)"
+                  value={viscosity.nu}
+                  min={0}
+                  max={50000}
+                  step={5}
+                  onChange={(v) => updatePhysics({ viscosity: { ...viscosity, nu: Math.max(0, v) } })}
+                />
+                <select
+                  value={viscosity.scheme}
+                  onChange={(e) =>
+                    updatePhysics({ viscosity: { ...viscosity, scheme: e.target.value as ViscosityScheme } })
+                  }
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+                >
+                  <option value="laplacian_matlab">Laplacian (SHEL MATLAB)</option>
+                  <option value="biharmonic">Biharmonic (−∇⁴)</option>
+                </select>
+              </>
+            )}
+          </div>
+
+          {/* Advection */}
+          <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+              <input
+                type="checkbox"
+                checked={advection.enabled}
+                onChange={(e) => updatePhysics({ advection: { ...advection, enabled: e.target.checked } })}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              Nonlinear Advection
+            </label>
+            {advection.enabled && (
+              <select
+                value={advection.scheme}
+                onChange={(e) =>
+                  updatePhysics({ advection: { ...advection, scheme: e.target.value as AdvectionScheme } })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+              >
+                <option value="centered_flux_matlab">Centered Flux (SHEL MATLAB)</option>
+                <option value="upwind_first">1st-Order Upwind</option>
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Friction */}
+        <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-200">Bottom Friction Scheme</span>
+            <select
+              value={bottomFriction.scheme}
+              onChange={(e) =>
+                updatePhysics({
+                  bottomFriction: { ...bottomFriction, scheme: e.target.value as BottomFrictionScheme },
+                })
+              }
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+            >
+              <option value="none">None (Inviscid Bed)</option>
+              <option value="linear">Linear Rayleigh Drag (r)</option>
+              <option value="loglaw_matlab">Log-Law Quadratic (SHEL MATLAB)</option>
+            </select>
+          </div>
+          {bottomFriction.scheme === 'linear' && (
+            <NumericField
+              label="Linear Drag r (1/s)"
+              value={bottomFriction.linearDragR}
+              min={0}
+              max={0.1}
+              step={1e-4}
+              onChange={(v) =>
+                updatePhysics({ bottomFriction: { ...bottomFriction, linearDragR: Math.max(0, v) } })
+              }
+            />
+          )}
+          {bottomFriction.scheme === 'loglaw_matlab' && (
+            <div className="grid grid-cols-2 gap-2">
+              <NumericField
+                label="Roughness l_b (m)"
+                value={bottomFriction.roughnessLb}
+                min={0.0001}
+                max={0.5}
+                step={0.005}
+                onChange={(v) =>
+                  updatePhysics({ bottomFriction: { ...bottomFriction, roughnessLb: Math.max(1e-4, v) } })
+                }
+              />
+              <NumericField
+                label="von Kármán κ"
+                value={bottomFriction.karman}
+                min={0.1}
+                max={1}
+                step={0.01}
+                onChange={(v) =>
+                  updatePhysics({ bottomFriction: { ...bottomFriction, karman: Math.max(0.1, v) } })
+                }
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 4. Interactive Wind-Rose Vector Dial */}
+      <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <div className="flex items-center justify-between">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={wind.enabled}
+              onChange={(e) => updatePhysics({ wind: { ...wind, enabled: e.target.checked } })}
+              className="h-4 w-4 rounded accent-cyan-400"
+            />
+            <Wind className="h-4 w-4 text-cyan-400" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Surface Wind Forcing <span className="font-mono text-cyan-300">(u_w, v_w)</span>
+            </span>
+          </label>
+          <select
+            value={wind.scheme}
+            disabled={!wind.enabled}
+            onChange={(e) => updatePhysics({ wind: { ...wind, scheme: e.target.value as WindScheme } })}
+            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-200 disabled:opacity-50"
+          >
+            <option value="matlab_piecewise">SHEL Piecewise C_d(|U|)</option>
+            <option value="constant_cd">Constant C_d (1.3×10⁻³)</option>
+          </select>
+        </div>
+
+        {wind.enabled && (
+          <div className="flex flex-col items-center gap-3 sm:flex-row">
+            <WindRoseDial
+              uWind={wind.uWind}
+              vWind={wind.vWind}
+              onChange={(uWind, vWind) => updatePhysics({ wind: { ...wind, uWind, vWind } })}
+            />
+            <div className="flex-1 space-y-2 w-full">
+              <div className="grid grid-cols-2 gap-2">
+                <NumericField
+                  label="u_wind (East, m/s)"
+                  value={wind.uWind}
+                  min={-35}
+                  max={35}
+                  step={0.5}
+                  onChange={(v) => updatePhysics({ wind: { ...wind, uWind: v } })}
+                />
+                <NumericField
+                  label="v_wind (North, m/s)"
+                  value={wind.vWind}
+                  min={-35}
+                  max={35}
+                  step={0.5}
+                  onChange={(v) => updatePhysics({ wind: { ...wind, vWind: v } })}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <NumericField
+                  label="Speed |U₁₀| (m/s)"
+                  value={Number(windPolar.speed.toFixed(2))}
+                  min={0}
+                  max={35}
+                  step={0.5}
+                  onChange={(spd) => {
+                    const next = windFromSpeedAngle(Math.max(0, spd), windPolar.compassDeg);
+                    updatePhysics({ wind: { ...wind, ...next } });
+                  }}
+                />
+                <NumericField
+                  label="Heading (° toward)"
+                  value={Math.round(windPolar.compassDeg)}
+                  min={0}
+                  max={359}
+                  step={5}
+                  onChange={(deg) => {
+                    const next = windFromSpeedAngle(windPolar.speed, deg);
+                    updatePhysics({ wind: { ...wind, ...next } });
+                  }}
+                />
+              </div>
+
+              <div className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 font-mono text-[10px] text-slate-300 flex flex-wrap justify-between gap-2">
+                <span>
+                  C_d = <strong className="text-cyan-300">{(windStress.cd * 1e3).toFixed(2)}×10⁻³</strong>
+                </span>
+                <span>
+                  |τ_w| = <strong className="text-emerald-300">{windStress.tauMag.toFixed(4)}</strong> Pa
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+interface WindRoseDialProps {
+  uWind: number;
+  vWind: number;
+  onChange: (uWind: number, vWind: number) => void;
+}
+
+function WindRoseDial({ uWind, vWind, onChange }: WindRoseDialProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const maxSpeed = 25;
+  const cx = 64;
+  const cy = 64;
+  const radius = 50;
+
+  const updateFromClient = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const dx = ((clientX - rect.left) / rect.width) * 128 - cx;
+    const dy = ((clientY - rect.top) / rect.height) * 128 - cy;
+    const dist = Math.min(radius, Math.hypot(dx, dy));
+    const speed = (dist / radius) * maxSpeed;
+    const u = Number(((dx / radius) * maxSpeed).toFixed(1));
+    const v = Number(((-dy / radius) * maxSpeed).toFixed(1));
+    if (speed < 0.2) onChange(0, 0);
+    else onChange(Math.max(-35, Math.min(35, u)), Math.max(-35, Math.min(35, v)));
+  };
+
+  const tipX = cx + Math.max(-radius, Math.min(radius, (uWind / maxSpeed) * radius));
+  const tipY = cy - Math.max(-radius, Math.min(radius, (vWind / maxSpeed) * radius));
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox="0 0 128 128"
+      className="h-32 w-32 shrink-0 cursor-crosshair select-none rounded-full border border-slate-700 bg-slate-900"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragging(true);
+        updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (dragging) updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerUp={() => setDragging(false)}
+      aria-label="Interactive wind rose vector dial"
+    >
+      {/* Concentric speed rings (10, 20, 25 m/s) */}
+      <circle cx={cx} cy={cy} r={radius * 0.4} fill="none" stroke="#1e293b" strokeWidth="1" />
+      <circle cx={cx} cy={cy} r={radius * 0.8} fill="none" stroke="#1e293b" strokeWidth="1" />
+      <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#334155" strokeWidth="1" strokeDasharray="3 3" />
+      <line x1={cx - radius} y1={cy} x2={cx + radius} y2={cy} stroke="#1e293b" strokeWidth="1" />
+      <line x1={cx} y1={cy - radius} x2={cx} y2={cy + radius} stroke="#1e293b" strokeWidth="1" />
+
+      {/* Compass letters */}
+      <text x={cx} y={11} textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="bold">
+        N
+      </text>
+      <text x={cx} y={123} textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="bold">
+        S
+      </text>
+      <text x={120} y={cy + 3} textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="bold">
+        E
+      </text>
+      <text x={8} y={cy + 3} textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="bold">
+        W
+      </text>
+
+      {/* Wind vector */}
+      <line x1={cx} y1={cy} x2={tipX} y2={tipY} stroke="#22d3ee" strokeWidth="2.5" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r={3} fill="#64748b" />
+      <circle cx={tipX} cy={tipY} r={5} fill="#22d3ee" stroke="#0f172a" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+interface NumericFieldProps {
+  label: string;
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}
+
+function NumericField({ label, value, min, max, step = 1, disabled = false, onChange }: NumericFieldProps) {
+  return (
+    <label className="block space-y-1">
+      <span className="block truncate text-[10px] text-slate-400">{label}</span>
+      <input
+        type="number"
+        value={Number.isFinite(value) ? value : 0}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed)) onChange(parsed);
+        }}
+        className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-40"
+      />
+    </label>
+  );
+}
