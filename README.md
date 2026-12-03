@@ -1,186 +1,168 @@
-# SHEL - SHallow-waters numerical modEL
+# SHEL — SHallow-Water Equations Numerical Laboratory
+
+> **Three generations of a verified geophysical fluid dynamics solver:** an interactive **Rust/WebAssembly + WebGL2/Three.js browser laboratory**, a **machine-precision calibrated Python solver**, and the **original 2010 MATLAB reference implementation**.
 
 <div align="center">
-  <img src="docs/markdown/figs/bump-4.svg" alt="Water level simulation" width="600"/>
-  <p><em>Simulation of water elevation propagation in a shallow water domain</em></p>
+  <img src="docs/markdown/figs/bump-4.svg" alt="Water level simulation from original MATLAB SHEL" width="600"/>
+  <p><em>Classic SHEL benchmark: gravity-wave radiation and geostrophic adjustment of a Gaussian surface elevation on an Arakawa C-grid (original MATLAB reference footage).</em></p>
 </div>
 
-## What is SHEL?
+---
 
-The SHEL (SHallow-waters numerical modEL) is a finite volume, free-surface, variable bottom, shallow-waters equations numerical solver.
+## Live Interactive Numerical Laboratory (Zero Install)
 
-SHEL has an original MATLAB implementation (with a GUI) and a modern Python port engineered for modularity, high-performance visualization, and open execution (no MATLAB license required).
+Run SHEL directly in any modern browser — compiled from **Rust to WebAssembly (`~122 KB` gzipped)** inside a dedicated Web Worker, running **450+ steps/s** on a `128 × 128` grid with real-time **WebGL2 2D colormaps**, **Three.js 3D displaced surface/seabed**, **uPlot 60 FPS diagnostics**, an interactive **Arakawa C-Grid Stencil Inspector**, and an embedded **KaTeX Mathematical Lexicon**:
+
+- **Production (Cloudflare Workers):** https://shel-wasm-lab.guillaume-riflet.workers.dev
+- **GitHub Pages Mirror (corporate-VPN friendly):** https://guillaume7.github.io/shel/
+- **Preview (`develop` branch):** https://shel-wasm-lab-preview.guillaume-riflet.workers.dev
+- **Start Learning:** Read the **[SHEL User Guide](docs/USER_GUIDE.md)** or the **[Scientific Documentation](docs/markdown/README.md)**.
+
+---
+
+## What Makes SHEL Special?
+
+**SHEL** (*SHallow-water equations modEL*) is an open-source educational and research laboratory for exploring **2D barotropic shallow-water dynamics** — gravity waves, Rossby geostrophic adjustment, Coriolis vorticity, open-boundary radiation (Sommerfeld/GWE & Flather), wetting-and-drying coastal run-up, passive tracer advection, and numerical dispersion/diffusion.
+
+Unlike black-box ocean models, SHEL exposes every term and stencil transparently:
+
+1. **Model Builder Kit** — 8 one-click calibrated physical scenarios (Rotating Geostrophic Adjustment `IC-B`, Closed Basin `IC-G`, Flat-Top Gaussian `T-FT`, Active Flather Tidal Inlet, Wetting & Drying Tsunami Beach Run-Up, Wind-Driven Coastal Set-Up `C-SU`, Sub-Basin Bathymetry Seamount, and Multi-Open-Boundary Radiation `D-OB`), an interactive **Bathymetry & Mask Sculptor** (paint land/water, drag seamounts/trenches/shelves), live **CFL Stability Guard**, and a **4-Edge Open-Boundary Compass** (Closed / Free-Slip / GWE / Flather / Active Tidal / Cosine Sponge).
+2. **Live Lab (Dual-Colormap 2D WebGL2 + 3D Three.js + 60 FPS Telemetry)** — Inspect **two independent colormaps simultaneously** (e.g., 2D Relative Vorticity $\zeta$ with velocity quivers/streamlines alongside 3D displaced Water Surface $\eta$ over exposed seabed bathymetry), slice 1D cross-sections, drop interactive **Mooring Probes**, and monitor real-time `TE / KE / PE`, Volume, Enstrophy, Potential Vorticity, and Okubo–Weiss ($Q$) time series.
+3. **2D Arakawa C-Grid Stencil Lab** — Visually inspect all **484 discrete finite-difference stencil combinations** across `Continuity`, `Zonal Momentum (U)`, `Meridional Momentum (V)`, and `Tracer` equations for interior cells, all 15 closed-wall bitmasks (no-slip & free-slip), all 15 open-boundary topologies across 5 OBC schemes, and wet/dry coastal interfaces — with exact live KaTeX equations and color-coded active/masked grid nodes.
+4. **Embedded Scientific Lexicon** — Click any `?` badge anywhere in the UI to open a contextual **48-entry KaTeX reference drawer** covering every physical parameter, dimensionless number ($\text{Fr}$, $\text{Ro}$, $\text{Re}_{\text{num}}$, $R_d$), and numerical scheme.
+5. **Reproducible URL Sharing** — Every experiment configuration serializes directly into the `#scenario=` URL hash for instant sharing with students or collaborators.
 
 <div align="center">
-  <img src="docs/markdown/figs/arakawaCgrid.svg" alt="Arakawa C-grid" width="400"/>
-  <p><em>SHEL uses the Arakawa C-grid staggered mesh system for numerical stability</em></p>
+  <img src="docs/markdown/figs/arakawaCgrid.svg" alt="Arakawa C-grid staggered mesh" width="420"/>
+  <p><em>Arakawa C-grid staggered mesh: elevation/depth $(\eta, H)$ at T-cell centres, zonal velocity $u$ on West/East faces, meridional velocity $v$ on South/North faces.</em></p>
 </div>
 
-The code is compact, efficient and extensible. In the Python port, numerical kernels are decomposed into pure functions with strategy/registry patterns for boundary conditions and interchangeable algorithms.
+---
 
-SHEL uses an Arakawa C grid type over a land-mask. Time integration includes explicit Euler (for ministeps) and leapfrog + Robert–Asselin filter. Boundary conditions include Closed, Free-slip, Radiative (Sommerfeld), Flather, and Dirichlet (eta). Tracer BCs include Closed and Radiative.
+## Verified Three-Engine Calibration (`MATLAB / Octave ↔ Python ↔ Rust WASM`)
 
-## Repository Structure
+Every core solver in SHEL is cross-verified against GNU Octave / MATLAB reference trajectories to near IEEE-754 double-precision machine epsilon (`<= 8.7e-15`):
 
-The repository is organized as follows:
+| Benchmark | Physical Phenomenon | Octave ↔ Python Parity | Octave ↔ Rust WASM Parity |
+|-----------|---------------------|------------------------|---------------------------|
+| **IC-B** | Gaussian bump with Coriolis & open boundaries | `OK` (`~1e-15`) | `OK` (`<= 8.7e-15`) |
+| **IC-G** | Closed-basin symmetric wave reflection | `OK` (`~1e-15`) | `OK` (`<= 5.0e-15`) |
+| **D-OB** | 4-edge GWE + Flather radiation | `OK` (`~1e-15`) | `OK` (`<= 8.7e-15`) |
+| **C-SU** | Wind-driven coastal set-up & bottom drag | `OK` (`~1e-14`) | `OK` (`<= 8.7e-15`) |
+| **T-FT** | Flat-top Gaussian tracer advection | `OK` (`~1e-15`) | `OK` (`<= 5.0e-15`) |
+| **DIAG / PV / ORCH** | Energy (`TE/KE/PE`), Enstrophy, Okubo–Weiss, PV | `OK` (`~1e-15`) | `OK` (`8/8` Rust tests pass) |
+| **Wetting & Drying** | Positive-depth flux-limited coastal run-up | — | Mass drift `2.55e-15` |
 
-- `src/matlab/`: MATLAB source code (original, feature-complete)
-  - `run.m`: The main entry point for running the model
-  - `data/`: Input data and simulation results
-  - `gui/`: Graphical user interface components
-  - `model/`: Core implementation of the numerical model
-- `src/python/`: Python port (active development)
-  - `shel/model/solvers/time/`: Time drivers (`asselin_filter`, `leapfrog_stepper`, `leapfrog_step_with_config`)
-  - `shel/model/solvers/common/`: Tendencies, ministep, and config-aware step helpers
-  - `shel/model/boundary_conditions/`: Strategy-based BCs (momentum, waterlevel, tracer) + registry
-  - `shel/model/initial_conditions/`, `grid/`, `diagnostics/`, `state/`, `outputs/` (modular domains)
-- `examples/python/`: Minimal runnable Python examples
-- `tests/python/`: Unit/integration tests for the Python port
-- `docs/`: Documentation
-  - `latex/`: Original LaTeX documentation and figures
-  - `markdown/`: Converted markdown documentation
-- `COPYING`: License information
+---
 
-## Python Quickstart
+## Repository Layout
+
+| Directory | Contents |
+|-----------|----------|
+| [`src/wasm-engine/`](src/wasm-engine/) | Pure-Rust `f64` SWE + Tracer + Wetting/Drying + OBC + Diagnostics core compiled to WebAssembly (`wasm-pack`) |
+| [`src/web-lab/`](src/web-lab/) | React 19 + TypeScript + Vite 6 + Tailwind v4 interactive browser lab (WebGL2, Three.js, uPlot, KaTeX, ES-module Web Worker) |
+| [`src/python/`](src/python/) | Modular calibrated Python port (`shel.model.solvers`, `boundary_conditions`, `diagnostics`, NetCDF/Parquet/JSON outputs, FastAPI web backend) |
+| [`src/matlab/`](src/matlab/) | Original 2010 MATLAB SHEL implementation (`run.m`, GUI, finite-volume C-grid model) |
+| [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Hands-on handbook for the interactive WASM Lab, presets, OBCs, and diagnostics |
+| [`docs/markdown/`](docs/markdown/) | Full scientific report (corrected 2026 edition: Part 1 Fundamentals, Part 2 Validation, Part 3 Advanced Analysis, References) |
+| [`docs/wasm-lab/`](docs/wasm-lab/) | Architecture, frozen ABI contracts, Cloudflare/PostHog setup, and Wave 3/4 multi-session development roadmap |
+| [`tests/`](tests/) | Python calibration & regression suite (`153` tests) and golden Octave/WASM reference fixtures |
+
+---
+
+## Quickstart: Running Locally
+
+### 1. Interactive WASM Numerical Lab (Rust + React)
+
+Requirements: Node.js 20+, Rust stable (`rustup target add wasm32-unknown-unknown`), and `wasm-pack`.
+
+```bash
+# Build the Rust WebAssembly engine into src/web-lab/src/wasm-pkg/
+cd src/wasm-engine
+cargo test --release
+wasm-pack build --target web --release --out-dir ../web-lab/src/wasm-pkg
+
+# Start the interactive web laboratory
+cd ../web-lab
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. Run `npm run typecheck && npm run test` to execute the full TypeScript and compiled-WASM Vitest suite.
+
+### 2. Python Solver & Calibration Suite
 
 Requirements: Python 3.10+.
 
-Install (editable):
-
 ```bash
 pip install -e .
+PYTHONPATH=src/python pytest -q
+
+# Run a Flather + sponge example
+PYTHONPATH=src/python python3 examples/python/leapfrog_flather_dirichlet_sponge_example.py
 ```
 
-Run tests:
-
-```bash
-pytest -q
-```
-
-### Pre-commit hooks (auto format + lint)
-
-Enable repository hooks to run isort, black, and pylint on commits:
-
-```bash
-pip install pre-commit  # if not already installed
-pre-commit install
-```
-
-Run on all files manually:
-
-```bash
-pre-commit run --all-files
-```
-
-### Time API (Python)
-
-- Explicit ministep (Euler): `shel.model.solvers.common.ministep.explicit_step(eta, H, U, V, ...)`.
-- Config-aware explicit step: `shel.model.solvers.common.stepper.explicit_step_with_config(eta, H, U, V, config=...)`.
-- Leapfrog + Asselin:
-  - `from shel.model.solvers.time import leapfrog_stepper, leapfrog_step_with_config`
-  - `leapfrog_stepper` advances one step given (n-1, n) states; `leapfrog_step_with_config` also applies per-side BCs and sponge according to a config mapping.
-
-Array staggering (C-grid): `eta: (ny,nx)`, `U: (ny,nx+1)`, `V: (ny+1,nx)`, `H: (ny,nx)`.
-
-### Boundary Conditions (config)
-
-Set per-side types and options under a config dict. Example (Flather east + cosine sponge):
-
-```python
-cfg = {
-  "boundary_conditions": {"west": "closed", "east": "flather", "south": "closed", "north": "closed"},
-  "boundary_eta_ext": {"east": eta_ext},     # external eta along open side
-  "boundary_eta_relax": 0.5,                  # 0..1 blend on eta
-  "boundary_momentum_relax": 0.3,             # 0..1 blend on Flather correction
-  "eta_bc_stage": "post",                     # apply eta BCs post-step (default)
-  "sponge": {"enabled": True, "width": 4, "alpha": 0.2, "taper": "cosine", "apply_to": "both"},
-}
-```
-
-Supported names: `closed`, `freeslip` (momentum); `radiative`, `flather`, `dirichlet` (eta); `closed`, `radiative` (tracer).
-
-### Examples (Python)
-
-- Flather + sponge conservative config: `examples/python/flather_sponge_config_example.py`
-- Leapfrog with Flather (east), Dirichlet (north), sponge: `examples/python/leapfrog_flather_dirichlet_sponge_example.py`
-
-Run an example:
-
-```bash
-python examples/python/leapfrog_flather_dirichlet_sponge_example.py
-```
-
-## Modern Web Interface (Python Port)
-
-The Python port of SHEL includes a state-of-the-art Web UI for real-time monitoring and control, replacing the legacy desktop GUIs with a responsive, high-performance dashboard.
-
-- **Interactive Control**: Adjust grid resolution, time steps, and physical parameters (viscosity, gravity) on the fly.
-- **Real-time Field Visualization**: Dynamic heatmaps for water elevation ($\eta$) and velocity magnitude ($|U|$).
-- **Vector Flow Fields**: Real-time Quiver plots showing direction and magnitude of currents.
-- **Physical Diagnostics**: Continuous tracking of Energy (TE/KE/PE), Volume conservation, and Enstrophy.
+The Python port also includes a FastAPI + React legacy dashboard (`src/python/shel/web/` + `src/web/`):
 
 <div align="center">
-  <img src="docs/markdown/figs/web_dashboard.png" alt="SHEL Web Dashboard in Action" width="800"/>
-  <p><em>The SHEL Web Dashboard in action: real-time 200x200 field visualizations and numerical diagnostics</em></p>
+  <img src="docs/markdown/figs/web_dashboard.png" alt="SHEL Python Web Dashboard" width="760"/>
+  <p><em>SHEL Python Web Dashboard: real-time 200×200 field visualizations and numerical diagnostics.</em></p>
 </div>
 
-### Running the Web App
+### 3. Original MATLAB SHEL (2010)
 
-1. **Start the Backend Server**:
-   ```bash
-   cd src/python
-   PYTHONPATH=. python3 -m shel.web.run_server
-   ```
+```matlab
+cd src/matlab
+run
+```
 
-2. **Start the Frontend (Development Mode)**:
-   ```bash
-   cd src/web
-   npm install
-   npm run dev
-   ```
+---
 
-3. **Access the Dashboard**:
-   Open your browser at `http://localhost:3000`.
+## Reference Footage from Original MATLAB SHEL (2010)
 
-## Documentation
-
-Comprehensive documentation is available in the [docs/markdown](docs/markdown) directory, including:
-- [Abstract and Keywords](docs/markdown/swe-abstract.md)
-- [Part 1: Model Fundamentals](docs/markdown/swe-part1.md)
-- [Part 2: Model Implementation](docs/markdown/swe-part2.md)
-- [Part 3: Validation and Results](docs/markdown/swe-part3.md)
-- [Conclusions and References](docs/markdown/swe-references.md)
+SHEL was originally developed during doctoral research at Instituto Superior Técnico (Lisbon) to study geostrophic adjustment, numerical vs. physical viscosity half-lives, and Okubo–Weiss diagnostics of open-boundary reflections:
 
 <div align="center">
-  <img src="docs/markdown/figs/radiate-coriolis-energy.svg" alt="Energy conservation" width="600"/>
-  <p><em>SHEL tracks energy conservation during simulations, showing kinetic, potential, and total energy</em></p>
+  <img src="docs/markdown/figs/radiate-coriolis-energy.svg" alt="Energy evolution during rotating geostrophic adjustment" width="580"/>
+  <p><em>Rotating Gaussian bump with GWE + Flather open boundaries: ~2/3 of initial total energy radiates outward in the gravity wave while ~1/3 remains locked in geostrophic balance (split 50/50 between KE and PE).</em></p>
 </div>
 
-## How to Use (MATLAB)
+<div align="center">
+  <img src="docs/markdown/figs/radiate-coriolis-velocity-modulus-sam2p.svg" alt="Velocity modulus field with Coriolis effect" width="580"/>
+  <p><em>Velocity modulus field during geostrophic adjustment of a Gaussian surface elevation on a rotating f-plane.</em></p>
+</div>
 
-1. Open MATLAB
-2. Set the workfolder to the `src/matlab` directory of the SHEL repository
-3. Type `run` and press enter
+---
+
+## Documentation & Scientific Report
+
+- **[User Guide](docs/USER_GUIDE.md)** — Practical tutorial for exploring presets, sculpting bathymetry, choosing OBCs, inspecting C-grid stencils, and reading telemetry plots.
+- **[Scientific Documentation (2026 Corrected Edition)](docs/markdown/README.md)**
+  - [Abstract and Keywords](docs/markdown/swe-abstract.md)
+  - [Part 1: Governing Equations, Arakawa C-Grid, Boundary Conditions & CTCS Scheme](docs/markdown/swe-part1.md)
+  - [Part 2: Gaussian Bump Geometry, Energy & Conservation Validation](docs/markdown/swe-part2.md)
+  - [Part 3: Energy Decay Half-Life, Radiation BCs, Geostrophic Equilibrium & Okubo–Weiss Analysis](docs/markdown/swe-part3.md)
+  - [Conclusions & Bibliography](docs/markdown/swe-references.md)
+- **[Next-Generation Roadmap (Waves 3 & 4)](docs/wasm-lab/WAVE3_ROADMAP.md)** — Planned multi-stream expansion into Twin-Engine A/B Algorithm Diff (`A1`), von Neumann Dispersion Analyzer (`A2`), HLL/Rusanov Finite-Volume Solver (`A3`), Live RHS Force-Balance Inspector (`A4`), $\beta$-Plane Gyres & Kelvin Waves (`B1`), Real Bathymetry Importer (`B2`), Live Perturbation & Drifter Lab (`B3`), and 2-Layer Baroclinic Mode (`B4`).
+
+---
 
 ## How to Cite
 
-If you use SHEL in your work, please cite the scientific documentation as follows:
+If you use SHEL in academic courses, theses, or research, please cite:
 
+```bibtex
+@techreport{riflet2010shel,
+  author      = {Riflet, Guillaume},
+  title       = {{SHEL}, a Shallow-Water Numerical Model: Scientific Documentation},
+  institution = {Instituto Superior T{\'e}cnico, Universidade T{\'e}cnica de Lisboa},
+  year        = {2010},
+  url         = {https://github.com/guillaume7/shel}
+}
 ```
-Riflet, G., 2010. SHEL, a Shallow-Water Numerical 
-Model: Scientific Documentation. Instituto Superior Técnico, 
-Universidade Técnica de Lisboa.
-```
 
-## Notes & Contact
+## Contact & License
 
-- The legacy class-based Python solver `shel.model.solvers.leapfrog.LeapfrogSolver` is deprecated; use the time API in `shel.model.solvers.time` instead.
-- Issues and contributions welcome via GitHub.
-
-- Email: guillaume.riflet at gmail.com
-- Last Updated: 2025-09-06
-
-<div align="center">
-  <img src="docs/markdown/figs/radiate-coriolis-velocity-modulus-sam2p.svg" alt="Velocity field with Coriolis effect" width="600"/>
-  <p><em>Visualization of velocity field modulus depicting the evolution of motion from a gaussian elevation as the initial waterlevel</em></p>
-</div>
+- **Author:** Guillaume Riflet (`guillaume.riflet [at] gmail.com`)
+- **License:** See [`COPYING`](COPYING)
+- Issues, classroom case studies, and pull requests are warmly welcome!

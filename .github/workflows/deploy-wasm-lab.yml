@@ -32,6 +32,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: deploy-shel-wasm-lab-${{ github.ref }}
@@ -155,3 +157,32 @@ jobs:
             echo "### SHEL WASM Numerical Laboratory ($DEPLOY_ENV)" >> "$GITHUB_STEP_SUMMARY"
             echo "Live URL: $url" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  deploy-github-pages:
+    name: Deploy Static Mirror to GitHub Pages
+    needs: build-and-verify
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
+      || (github.event_name == 'workflow_dispatch' && inputs.environment == 'production')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download built static bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: shel-wasm-lab-dist
+          path: src/web-lab/dist
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/web-lab/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
