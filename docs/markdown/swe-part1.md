@@ -37,7 +37,7 @@ and $v$ are the zonal and meridional components of velocity, $x$,
 $y$ and $z$ are the zonal, meridional and depth positions
 respectively. $f=1.01\times 10^{-4}$ rad/s is the Coriolis
 frequency at 42° of latitude, $\nu$ is the horizontal turbulent
-viscosity, $g=9.8$ m$^2$/s is the gravity acceleration,
+viscosity, $g=9.8$ m/s$^2$ is the gravitational acceleration,
 $\rho_0=1033$ kg/m$^3$ is the water mean density and $\eta$ is the
 water level relative to rest. $\tau _u^b$ is the bottom stress
 zonal component, $\tau _u^w$ is the wind stress zonal component.
@@ -87,19 +87,19 @@ terms than the B-grid, however it loses precision when evaluating
 the Coriolis term in equations (Arakawa, 1966). For simplicity, the mesh will have constant
 step-sizes $\Delta x$ and $\Delta y$. The indices $i$ and $j$ as
 shown in Fig. 2 and in
-Fig. 3 correspond to the $i$-th zonal cell
-and the $j$-th meridional cell counted in the South-North
-direction and in the West-East direction respectively.
+Fig. 3 correspond to the $i$-th zonal cell (counted in the West-East
+direction, $i = 1,\dots,M$) and the $j$-th meridional cell (counted in
+the South-North direction, $j = 1,\dots,N$), respectively.
 
 ### Boundary Conditions
 
-Currently, only Dirichelet conditions are implemented at the
-boundaries. Indeed, if the T-cells domain has $M\times N$ nodes
-then the U-cells have $M\times (N+1)$ nodes and the V-cells have
-$(M+1)\times N$ nodes. $\eta$ is calculated within
-$\{2,\,...,\,(M-1)\} \times \{2,\,...,\,(N-1)\}$ and $u$ and $v$
-are calculated within $\{2,\,...,\,(M-1)\}\times \{2,\,...,\,N\}$
-and $\{2,\,...,\,M\}\times \{2,\,...,\,(N-1)\}$.
+Currently, Dirichlet and radiative open-boundary conditions are implemented at the
+boundaries. With $i \in \{1,\dots,M\}$ running West-East and $j \in \{1,\dots,N\}$ running South-North, if the T-cells domain has $M\times N$ nodes
+then the U-cells have $(M+1)\times N$ nodes and the V-cells have
+$M\times (N+1)$ nodes. Interior $\eta$ is integrated within
+$\{2,\,...,\,(M-1)\} \times \{2,\,...,\,(N-1)\}$, while $u$ and $v$
+are integrated within $\{2,\,...,\,M\}\times \{2,\,...,\,(N-1)\}$
+and $\{2,\,...,\,(M-1)\}\times \{2,\,...,\,N\}$, respectively.
 
 #### Null-flux
 
@@ -165,9 +165,9 @@ Finally, the NVIE was seen to return poorer results in some basic experiments (H
 
 For simplicity in the notation, the indices $i$ and $j$ will be
 omitted by default. The spatial finite difference numerical scheme
-is centered in time and centered in time (CTCS) described in Kantha and Clayson (2000):
+is centered in time and centered in space (CTCS) described in Kantha and Clayson (2000):
 
-For the zonal momentum (U-Cell), the first-order spatial discretization writes:
+For the zonal momentum (U-Cell), the second-order centered spatial discretization writes:
 
 $$
 \begin{aligned}
@@ -208,7 +208,7 @@ C_D u\sqrt{u^2 + v^2} &= C_D u\sqrt{u^2 + \left(\frac{(m_V\,v)_{i - 1} + m_V\,v 
 \end{aligned}
 $$
 
-Notice how the $(H u u)_{j + 1/2}$, $(H u v)_{j - 1/2}$, $f(H v)$ and $C_D u\sqrt{u^2 + v^2}$ terms lose significant precision compared to the other terms, due to their 4-term averaging.
+Notice how the $(H u v)_{j + 1/2}$, $(H u v)_{j - 1/2}$, $f(H v)$ and $C_D u\sqrt{u^2 + v^2}$ terms lose significant precision compared to the other terms, due to their 4-term averaging.
 
 Hence, rewriting the full momentum CTCS spatial scheme we get:
 
@@ -240,7 +240,7 @@ U-cells are used:
 - switch signal of the Coriolis term: $(+ \leftrightarrow -)$
 - switch $M$ and $N$: $M \leftrightarrow N$
 
-The finite-difference first-order numerical scheme for the waterlevel (T-Cell) writes out:
+The finite-difference second-order centered numerical scheme for the waterlevel (T-Cell) writes out:
 
 $$
 \begin{aligned}
@@ -292,12 +292,12 @@ $$P^l = P^l + \gamma (P^{l - 1} - 2P^l + P^{l + 1})$$
 where $\gamma$ is a parameter set to $0.1$ (Kantha and Clayson, 2000). The Robert-Asselin
 provides a good coupling between the two initial conditions, at the expense of some loss in precision (Asselin, 1972).
 
-The radiative scheme implemented follows a NVOE stencil on a C grid (Herzfeld, 2008). The *western* boundary radiative condition is defined, for the elevation and the component of velocity perpendicular to the boundary, by:
+The radiative scheme implemented follows a NVOE stencil on a C grid (Herzfeld, 2008). The *western* boundary radiative condition (outward normal $\vec{n} = -\hat{\mathbf{x}}$) is defined, for the elevation and the component of velocity perpendicular to the boundary, by:
 
 $$
 \begin{aligned}
-\eta^{l+1}_{1,\,j} &= \eta_{1,\,j} - 2 \frac{\Delta t}{\Delta x} \,\sqrt{g\, H_{1,\,j}} 
-\, (\eta_{1,\,j} - \eta_{2,\,j}) \\
+\eta^{l+1}_{1,\,j} &= \eta^{l-1}_{1,\,j} - 2 \frac{\Delta t}{\Delta x} \,\sqrt{g\, H^{l-1}_{1,\,j}} 
+\, (\eta^{l-1}_{1,\,j} - \eta^{l-1}_{2,\,j}) \\
 u^{l+1}_{1,\,j} &= - \sqrt{\frac{g}{H^{l+1}_{1,\,j}}} \, \eta^{l+1}_{1,\,j}
 \end{aligned}
 $$
@@ -305,25 +305,25 @@ $$
 for $j=1,\,...,\,N$, and is defined by, for the velocity component tangent to the boundary:
 
 $$
-v^{l+1}_{1,\,j}= \frac{v_{1,\,j} \, (H_{1,\,j} + H_{1,\,j-1}) - 2 \, \frac{\Delta t}{\Delta x} \, \sqrt{g\,\frac{H_{1,\,j} + H_{1,\,j-1}}{2}} \, (v_{1,\,j} - v_{2,\,j})}{H^{l+1}_{1,\,j} + H^{l+1}_{1,\,j-1}}
+v^{l+1}_{1,\,j}= \frac{(H^{l-1}_{1,\,j} + H^{l-1}_{1,\,j-1}) \left[ v^{l-1}_{1,\,j} - 2 \, \frac{\Delta t}{\Delta x} \, \sqrt{g\,\frac{H^{l-1}_{1,\,j} + H^{l-1}_{1,\,j-1}}{2}} \, (v^{l-1}_{1,\,j} - v^{l-1}_{2,\,j}) \right]}{H^{l+1}_{1,\,j} + H^{l+1}_{1,\,j-1}}
 $$
 
 for $j=2,\,...,\,N$.
 
-For the *eastern* boundary, the radiation boundary condition writes:
+For the *eastern* boundary (outward normal $\vec{n} = +\hat{\mathbf{x}}$), the radiation boundary condition writes:
 
 $$
 \begin{aligned}
-\eta^{l+1}_{M,\,j} &= \eta_{M,\,j} - 2 \frac{\Delta t}{\Delta x} \,\sqrt{g\, H_{M,\,j}} 
-\, (\eta_{M,\,j} - \eta_{M-1,\,j}) \\
-u^{l+1}_{M+1,\,j} &= - \sqrt{\frac{g}{H^{l+1}_{M,\,j}}} \, \eta^{l+1}_{M,\,j}
+\eta^{l+1}_{M,\,j} &= \eta^{l-1}_{M,\,j} - 2 \frac{\Delta t}{\Delta x} \,\sqrt{g\, H^{l-1}_{M,\,j}} 
+\, (\eta^{l-1}_{M,\,j} - \eta^{l-1}_{M-1,\,j}) \\
+u^{l+1}_{M+1,\,j} &= + \sqrt{\frac{g}{H^{l+1}_{M,\,j}}} \, \eta^{l+1}_{M,\,j}
 \end{aligned}
 $$
 
 for $j=1,\,...,\,N$, and is defined by, for the velocity component tangent to the boundary:
 
 $$
-v^{l+1}_{M,\,j}= \frac{v_{M,\,j} \, (H_{M,\,j} + H_{M,\,j-1}) - 2 \, \frac{\Delta t}{\Delta x} \, \sqrt{g\,\frac{H_{M,\,j} + H_{M,\,j-1}}{2}} \, (v_{M,\,j} - v_{M-1,\,j})}{H^{l+1}_{M,\,j} + H^{l+1}_{M,\,j-1}}
+v^{l+1}_{M,\,j}= \frac{(H^{l-1}_{M,\,j} + H^{l-1}_{M,\,j-1}) \left[ v^{l-1}_{M,\,j} - 2 \, \frac{\Delta t}{\Delta x} \, \sqrt{g\,\frac{H^{l-1}_{M,\,j} + H^{l-1}_{M,\,j-1}}{2}} \, (v^{l-1}_{M,\,j} - v^{l-1}_{M-1,\,j}) \right]}{H^{l+1}_{M,\,j} + H^{l+1}_{M,\,j-1}}
 $$
 
 for $j=2,\,...,\,N$. Note that the Flather (1976) radiation condition applied to the normal component of velocity to the boundary can be replaced with a simple null-gradient and yield similar results:
@@ -335,12 +335,12 @@ $$
 for $i=1$, and
 
 $$
-u^{l+1}_{m+1,\,j} = u^{l+1}_{m,\,j}
+u^{l+1}_{M+1,\,j} = u^{l+1}_{M,\,j}
 $$
 
-for $i=m+1$.
+for $i=M+1$.
 
-Once more, to derive an adequate scheme for the *southern* and *northern* boundary conditions, simply follow the symmetrical rules below and apply them to the preceding equations:
+Once more, to derive an adequate scheme for the *southern* ($\vec{n} = -\hat{\mathbf{y}}$) and *northern* ($\vec{n} = +\hat{\mathbf{y}}$) boundary conditions, simply follow the symmetrical rules below and apply them to the preceding equations:
 
 - switch $i$ and $j$: $i \leftrightarrow j$
 - switch $u$ and $v$: $u \leftrightarrow v$
@@ -348,7 +348,10 @@ Once more, to derive an adequate scheme for the *southern* and *northern* bounda
 - switch $\Delta x$ and $\Delta y$: $\Delta x \leftrightarrow \Delta y$
 - switch (*West*, *East*) with (*South*, *North*)
 
-The stability criterion is the Courant-Friedrich-Levy criterion (Courant et al., 1959) described in
+> **Implementation Notes (Execution Order & Verified Errata):**
+> For NVOE Flather stability, each leapfrog step must follow a strict execution order: (1) compute interior continuity $R\eta$ (holding open-boundary ring $R\eta = 0$) and advance $\eta^{l+1}$ in the interior; (2) apply open-boundary radiation to $\eta^{l+1}$; (3) immediately refresh total depth $H^{l+1} = \eta^{l+1} + d$; (4) advance interior momentum $(u^{l+1}, v^{l+1})$ and apply Flather/Neumann normal and tangential BCs using the fresh $(\eta^{l+1}, H^{l+1})$; and (5) apply the Robert–Asselin filter to $(\eta, u, v)$ at level $l$ (keeping $H$ derived consistently from $\eta + d$). In the original 2010 report, the eastern Flather normal velocity carried an inverted minus sign instead of $+\sqrt{g/H^{l+1}_{M,j}}\,\eta^{l+1}_{M,j}$ (corrected above), and the tangential radiation transport numerator omitted the depth factor $(H^{l-1}_{1,j} + H^{l-1}_{1,j-1})$ on the spatial-difference term in both the report and legacy MATLAB `ComputeOB_U.m` (restored above for dimensional consistency).
+
+The stability criterion is the Courant–Friedrichs–Lewy criterion (Courant et al., 1959) described in
 Kantha and Clayson (2000):
 
 $$

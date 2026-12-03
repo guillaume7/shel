@@ -1,6 +1,10 @@
 # SHEL, a SHallow water equations modEL: Scientific Documentation
 
-**Author: Guillaume Riflet**
+**Author: Guillaume Riflet** *(Original edition 2010; verified & errata-corrected edition 2026)*
+
+> **New to SHEL?** Start with the **[Interactive User Guide](../USER_GUIDE.md)** or launch the live browser-based **[SHEL WASM Numerical Laboratory](https://shel-wasm-lab.guillaume-riflet.workers.dev)** (mirror: https://guillaume7.github.io/shel/).
+>
+> **2026 Errata Revision:** This scientific documentation (along with `docs/latex/swe-report.tex`) has been audited against the cross-calibrated MATLAB/Octave, Python, and Rust/WASM engines. Corrected items include the Eastern Flather normal-velocity sign ($+\sqrt{g/H}\,\eta$), dimensional depth scaling in tangential velocity radiation, C-grid index/array-dimension consistency, continuity land-mask parentheses, advection–diffusion central Laplacian sign, 2D radial Helmholtz polar metric term, linearized potential vorticity units, and hyperbolic Okubo–Weiss sign.
 
 ## Table of Contents
 
