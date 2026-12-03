@@ -19,7 +19,7 @@ import {
   createNextProbe,
   sampleTransect1D,
 } from '../telemetryStore';
-import { createMap2DRenderer } from '../webgl2MapRenderer';
+import { createMap2DRenderer, packStaticMaskForR8 } from '../webgl2MapRenderer';
 
 function makeSyntheticFrame(
   step: number,
@@ -429,5 +429,15 @@ describe('Stream 3 — Graceful WebGL2 Fallback Behavior', () => {
 
     backend.dispose();
     createSpy.mockRestore();
+  });
+
+  it('scales binary 0/1 staticMask to 0/255 for WebGL2 gl.R8 normalized sampling', () => {
+    const raw = new Uint8Array([0, 1, 1, 0, 1]);
+    const packed = packStaticMaskForR8(raw);
+    expect(Array.from(packed)).toEqual([0, 255, 255, 0, 255]);
+    // Reuses scratch buffer in place when length matches
+    const reused = packStaticMaskForR8(new Uint8Array([1, 0, 0, 1, 0]), packed);
+    expect(reused).toBe(packed);
+    expect(Array.from(reused)).toEqual([255, 0, 0, 255, 0]);
   });
 });

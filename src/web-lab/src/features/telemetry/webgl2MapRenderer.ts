@@ -162,6 +162,18 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
   return shader;
 }
 
+/**
+ * Convert binary 0/1 static land/water mask into 0/255 Uint8Array for WebGL2 gl.R8
+ * normalized texture upload (where UNSIGNED_BYTE 1 would otherwise sample as 1/255 < 0.5).
+ */
+export function packStaticMaskForR8(staticMask: Uint8Array, out?: Uint8Array): Uint8Array {
+  const target = out && out.length === staticMask.length ? out : new Uint8Array(staticMask.length);
+  for (let i = 0; i < staticMask.length; i++) {
+    target[i] = staticMask[i] ? 255 : 0;
+  }
+  return target;
+}
+
 class WebGL2MapRenderer implements Map2DRenderBackend {
   readonly mode = 'webgl2' as const;
 
@@ -174,8 +186,10 @@ class WebGL2MapRenderer implements Map2DRenderBackend {
   private staticTex: WebGLTexture | null;
   private lutTex: WebGLTexture | null;
 
-  private lastNx = 0;
-  private lastNy = 0;
+  private fieldDims: [number, number] = [0, 0];
+  private wetDims: [number, number] = [0, 0];
+  private staticDims: [number, number] = [0, 0];
+  private staticScratch: Uint8Array = new Uint8Array(0);
   private lastColormap: ColormapName | null = null;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
 
@@ -303,38 +317,60 @@ class WebGL2MapRenderer implements Map2DRenderBackend {
     gl.useProgram(this.program);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
-    const dimsChanged = nx !== this.lastNx || ny !== this.lastNy;
-
-    // Upload R32F scalar field
+    // Upload R32F scalar field (allocate per-texture if dimensions changed)
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
-    if (dimsChanged) {
+    if (this.fieldDims[0] !== nx || this.fieldDims[1] !== ny) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, nx, ny, 0, gl.RED, gl.FLOAT, field);
+      this.fieldDims = [nx, ny];
     } else {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.FLOAT, field);
     }
 
-    // Upload wet mask
+    // Upload wet mask (allocate independently so late-arriving wetMask never calls texSubImage2D on 0x0)
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.wetTex);
     const hasWet = Boolean(wetMask && wetMask.length >= nx * ny);
     if (hasWet && wetMask) {
-      if (dimsChanged) {
+      if (this.wetDims[0] !== nx || this.wetDims[1] !== ny) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, nx, ny, 0, gl.RED, gl.FLOAT, wetMask);
+        this.wetDims = [nx, ny];
       } else {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.FLOAT, wetMask);
       }
     }
 
-    // Upload static mask
+    // Upload static mask normalized to 0/255 so gl.R8 samples as 0.0 (land) / 1.0 (water)
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.staticTex);
     const hasStatic = Boolean(staticMask && staticMask.length >= nx * ny);
     if (hasStatic && staticMask) {
-      if (dimsChanged) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, nx, ny, 0, gl.RED, gl.UNSIGNED_BYTE, staticMask);
+      this.staticScratch = packStaticMaskForR8(staticMask, this.staticScratch);
+      if (this.staticDims[0] !== nx || this.staticDims[1] !== ny) {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.R8,
+          nx,
+          ny,
+          0,
+          gl.RED,
+          gl.UNSIGNED_BYTE,
+          this.staticScratch,
+        );
+        this.staticDims = [nx, ny];
       } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.UNSIGNED_BYTE, staticMask);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          nx,
+          ny,
+          gl.RED,
+          gl.UNSIGNED_BYTE,
+          this.staticScratch,
+        );
       }
     }
 
@@ -346,9 +382,6 @@ class WebGL2MapRenderer implements Map2DRenderBackend {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut.rgba8);
       this.lastColormap = colormap;
     }
-
-    this.lastNx = nx;
-    this.lastNy = ny;
 
     gl.uniform1i(this.uniforms.u_fieldTex, 0);
     gl.uniform1i(this.uniforms.u_wetTex, 1);

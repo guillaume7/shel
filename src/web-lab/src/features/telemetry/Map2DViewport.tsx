@@ -320,6 +320,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       maskDryCells,
       nx,
       ny,
+      rendererMode,
       staticMask,
       wetMask,
     ]);
