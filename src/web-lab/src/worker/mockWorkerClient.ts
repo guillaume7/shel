@@ -262,7 +262,7 @@ export class MockSimWorkerClient implements SimWorkerClient {
       tracerMass: trMass,
     };
 
-    const allFields: Record<FieldKey, Float32Array> = {
+    const allFields: Partial<Record<FieldKey, Float32Array>> = {
       eta,
       H,
       d: new Float32Array(this.bathymetry),
@@ -281,7 +281,9 @@ export class MockSimWorkerClient implements SimWorkerClient {
 
     const fields: Partial<Record<FieldKey, Float32Array>> = {};
     for (const k of this.activeFields) {
-      fields[k] = allFields[k];
+      if (allFields[k]) {
+        fields[k] = allFields[k];
+      }
     }
 
     const probeSamples: Record<string, ProbeSample> = {};

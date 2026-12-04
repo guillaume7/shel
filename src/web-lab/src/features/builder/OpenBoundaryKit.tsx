@@ -65,6 +65,20 @@ const BOUNDARY_META: Record<
     lexiconId: 'obc-neumann',
     isOpen: true,
   },
+  periodic: {
+    label: 'Periodic Wrap (Channel)',
+    short: 'PERIODIC',
+    colorClass: 'border-pink-500/50 bg-pink-500/15 text-pink-200',
+    lexiconId: 'obc-radiative',
+    isOpen: true,
+  },
+  inflow_geostrophic: {
+    label: 'Open: Geostrophic Background Inflow',
+    short: 'INFLOW',
+    colorClass: 'border-teal-500/50 bg-teal-500/15 text-teal-200',
+    lexiconId: 'obc-flather',
+    isOpen: true,
+  },
 };
 
 const TIDAL_CONSTITUENTS = [

@@ -119,6 +119,8 @@ function obcBadgeInfo(side: SideBoundaryConfig): {
     neumann: { short: 'NEU', color: '#a78bfa', lexiconId: 'obc-neumann' },
     closed_noslip: { short: 'WALL-NS', color: '#94a3b8', lexiconId: 'obc-closed' },
     closed_freeslip: { short: 'WALL-FS', color: '#cbd5e1', lexiconId: 'obc-closed' },
+    periodic: { short: 'PER', color: '#f472b6', lexiconId: 'obc-radiative' },
+    inflow_geostrophic: { short: 'INF', color: '#34d399', lexiconId: 'obc-flather' },
   };
   return map[side.kind];
 }

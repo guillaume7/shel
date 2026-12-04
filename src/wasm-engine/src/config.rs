@@ -21,6 +21,213 @@ pub struct ScenarioConfig {
     pub initial_elevation: InitialElevationConfig,
     pub initial_velocity: InitialVelocityConfig,
     pub tracer: TracerConfig,
+    // ---- Additive CONTRACTS_V2 optional sections (100% backwards-compatible with v1) ----
+    #[serde(default)]
+    pub finite_volume: Option<FiniteVolumeConfig>,
+    #[serde(default)]
+    pub rhs_diagnostics: Option<RhsDiagnosticsConfig>,
+    #[serde(default)]
+    pub wind_pattern: Option<WindPatternConfig>,
+    #[serde(default)]
+    pub background_inflow: Option<BackgroundInflowConfig>,
+    #[serde(default)]
+    pub bathymetry_meta: Option<ImportedBathymetryMeta>,
+    #[serde(default)]
+    pub drifters: Option<DriftersConfig>,
+    #[serde(default)]
+    pub dye_emitters: Vec<DyeEmitterConfig>,
+    #[serde(default)]
+    pub two_layer: Option<TwoLayerConfig>,
+}
+
+/// A3: Finite-volume Godunov reconstruction & well-balancing configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiniteVolumeConfig {
+    #[serde(default = "default_fv_reconstruction")]
+    pub reconstruction: String, // "piecewise_constant" | "muscl_minmod"
+    #[serde(default = "default_true")]
+    pub well_balanced: bool,
+    #[serde(default = "default_fv_dry_tol")]
+    pub dry_tolerance: f64,
+}
+
+impl Default for FiniteVolumeConfig {
+    fn default() -> Self {
+        Self {
+            reconstruction: default_fv_reconstruction(),
+            well_balanced: true,
+            dry_tolerance: default_fv_dry_tol(),
+        }
+    }
+}
+
+fn default_fv_reconstruction() -> String {
+    "muscl_minmod".to_string()
+}
+
+fn default_fv_dry_tol() -> f64 {
+    1.0e-4
+}
+
+/// A4: Interior wake-box bounds for excluding boundary sponge corners from stats.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RhsWakeBox {
+    pub ix_min: usize,
+    pub ix_max: usize,
+    pub iy_min: usize,
+    pub iy_max: usize,
+}
+
+/// A4: Live RHS momentum force-balance & wake/channel validation diagnostics config.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RhsDiagnosticsConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub wake_box: Option<RhsWakeBox>,
+    #[serde(default)]
+    pub section_flux_indices: Vec<usize>,
+}
+
+/// B1: Spatially varying wind forcing pattern.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindPatternConfig {
+    #[serde(default = "default_wind_pattern_kind")]
+    pub kind: String, // "uniform" | "double_gyre_sinusoidal" | "single_gyre_cosine" | "zonal_channel_jet"
+    #[serde(default)]
+    pub tau0: f64,
+    #[serde(default)]
+    pub gyre_lobes: Option<u32>,
+}
+
+fn default_wind_pattern_kind() -> String {
+    "uniform".to_string()
+}
+
+/// B1: Steady background channel inflow (U0, V0, optional geostrophic eta_geo(y)).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundInflowConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub u0: f64,
+    #[serde(default)]
+    pub v0: Option<f64>,
+    #[serde(default)]
+    pub geostrophic_eta: bool,
+}
+
+/// B2: Imported real-world bathymetry metadata.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedBathymetryMeta {
+    #[serde(default)]
+    pub source_name: String,
+    #[serde(default)]
+    pub format: String,
+    #[serde(default)]
+    pub lon_min_deg: Option<f64>,
+    #[serde(default)]
+    pub lon_max_deg: Option<f64>,
+    #[serde(default)]
+    pub lat_min_deg: Option<f64>,
+    #[serde(default)]
+    pub lat_max_deg: Option<f64>,
+    #[serde(default)]
+    pub vertical_offset_m: f64,
+    #[serde(default)]
+    pub land_threshold_m: f64,
+}
+
+/// B3: Initial Lagrangian drifter deployment.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriftersConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_drifter_max")]
+    pub max_count: usize,
+    #[serde(default = "default_drifter_trail")]
+    pub trail_length: usize,
+    #[serde(default = "default_drifter_pattern")]
+    pub init_pattern: String,
+}
+
+fn default_drifter_max() -> usize {
+    256
+}
+fn default_drifter_trail() -> usize {
+    40
+}
+fn default_drifter_pattern() -> String {
+    "none".to_string()
+}
+
+/// B3: Continuous passive tracer dye emitter.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DyeEmitterConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_emitter_kind")]
+    pub kind: String, // "point" | "vertical_line"
+    #[serde(default)]
+    pub x_meters: f64,
+    #[serde(default)]
+    pub y_meters: f64,
+    #[serde(default)]
+    pub half_length_m: Option<f64>,
+    #[serde(default)]
+    pub radius_m: f64,
+    #[serde(default = "default_emitter_conc")]
+    pub concentration: f64,
+}
+
+fn default_emitter_kind() -> String {
+    "point".to_string()
+}
+fn default_emitter_conc() -> f64 {
+    1.0
+}
+
+/// B4: Opt-in 2-layer reduced-gravity baroclinic solver configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoLayerConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_rho1")]
+    pub rho1: f64,
+    #[serde(default = "default_rho2")]
+    pub rho2: f64,
+    #[serde(default = "default_upper_rest_depth")]
+    pub upper_layer_rest_depth: f64,
+    #[serde(default)]
+    pub interfacial_drag: f64,
+    #[serde(default = "default_interface_preset")]
+    pub initial_interface_preset: String,
+    #[serde(default)]
+    pub interface_amp: f64,
+    #[serde(default)]
+    pub interface_sigma: f64,
+}
+
+fn default_rho1() -> f64 {
+    1025.0
+}
+fn default_rho2() -> f64 {
+    1028.0
+}
+fn default_upper_rest_depth() -> f64 {
+    40.0
+}
+fn default_interface_preset() -> String {
+    "flat".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

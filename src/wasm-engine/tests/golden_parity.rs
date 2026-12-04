@@ -284,6 +284,14 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
             custom_tracer: None,
             adaptive_dttr: true,
         },
+        finite_volume: None,
+        rhs_diagnostics: None,
+        wind_pattern: None,
+        background_inflow: None,
+        bathymetry_meta: None,
+        drifters: None,
+        dye_emitters: Vec::new(),
+        two_layer: None,
     }
 }
 

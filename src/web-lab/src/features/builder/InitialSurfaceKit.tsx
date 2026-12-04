@@ -59,6 +59,8 @@ export function InitialSurfaceKit({
       dam_break: { amp: 1.2, xFrac: 0.45, etaRight: 0 },
       plane_wave: { amp: 0.6, wavelength: Math.round(lx * 0.35), angleDeg: 0, localized: 1, sigma: Math.round(lx * 0.14) },
       geostrophic_from_u: {},
+      coastal_kelvin_pulse: { amp: 0.4, sigma: Math.round(domainMin * 0.1) },
+      equatorial_kelvin: { amp: 0.4, sigma: Math.round(domainMin * 0.12) },
       custom: elev.params,
     };
     onChangeScenario({

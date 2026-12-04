@@ -10,10 +10,12 @@
 pub mod config;
 pub mod continuity;
 pub mod diagnostics;
+pub mod fv_riemann;
 pub mod grid;
 pub mod ic;
 pub mod momentum;
 pub mod obc;
+pub mod rhs_diagnostics;
 pub mod stepper;
 pub mod tracer;
 pub mod wetdry;
