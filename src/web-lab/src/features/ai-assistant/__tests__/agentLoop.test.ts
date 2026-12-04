@@ -446,6 +446,94 @@ describe('Agentic Tool-Calling Loop', () => {
     expect(res.aborted).toBe(true);
     expect(res.error).toBeUndefined();
   });
+
+  it('requests a closing debrief with toolChoice=none when model stops silently after executing tools', async () => {
+    const { bridge } = createMockBridge(2.0);
+    const seenToolChoices: Array<'auto' | 'none' | undefined> = [];
+    const seenToolCounts: number[] = [];
+    let turn = 0;
+
+    const silentFlashAdapter: AiProviderAdapter = {
+      id: 'gemini',
+      displayName: 'Gemini Flash Mock',
+      defaultBaseUrl: 'https://example.test',
+      keyPlaceholder: 'AIza',
+      docsUrl: 'https://example.test',
+      supportsDirectBrowserCors: 'native',
+      listModels: async () => [],
+      complete: async ({ tools, toolChoice }) => {
+        turn += 1;
+        seenToolChoices.push(toolChoice);
+        seenToolCounts.push(tools.length);
+        if (turn === 1) {
+          return {
+            text: '',
+            toolCalls: [{ id: 'tc1', name: 'sim.step', arguments: { steps: 10 } }],
+          };
+        }
+        if (turn === 2) {
+          // Simulates Gemini thinking-only stop with empty visible text
+          return { text: '', toolCalls: [] };
+        }
+        return {
+          text: 'Debrief: stepped 10 steps safely. Next steps: inspect vorticity or run 50 more steps.',
+          toolCalls: [],
+        };
+      },
+    };
+
+    const res = await runAgentLoop({
+      adapter: silentFlashAdapter,
+      config: TEST_CONFIG,
+      bridge,
+      history: [],
+      userMessage: 'Run 10 steps',
+    });
+
+    expect(turn).toBe(3);
+    expect(seenToolChoices[2]).toBe('none');
+    expect(seenToolCounts[2]).toBeGreaterThan(0);
+    expect(res.finalText).toContain('Debrief: stepped 10 steps safely');
+    expect(res.messages[res.messages.length - 1].role).toBe('assistant');
+    expect(res.messages[res.messages.length - 1].content).toContain('Next steps');
+  });
+
+  it('synthesizes a deterministic fallback debrief if the closing debrief call also returns blank text', async () => {
+    const { bridge } = createMockBridge(2.0);
+    let turn = 0;
+
+    const blankDebriefAdapter: AiProviderAdapter = {
+      id: 'gemini',
+      displayName: 'Blank Debrief Mock',
+      defaultBaseUrl: 'https://example.test',
+      keyPlaceholder: 'AIza',
+      docsUrl: 'https://example.test',
+      supportsDirectBrowserCors: 'native',
+      listModels: async () => [],
+      complete: async () => {
+        turn += 1;
+        if (turn === 1) {
+          return {
+            text: '',
+            toolCalls: [{ id: 'tc1', name: 'scenario.patch', arguments: { dt: 1.5 } }],
+          };
+        }
+        return { text: '   ', toolCalls: [] };
+      },
+    };
+
+    const res = await runAgentLoop({
+      adapter: blankDebriefAdapter,
+      config: TEST_CONFIG,
+      bridge,
+      history: [],
+      userMessage: 'Set dt to 1.5s',
+    });
+
+    expect(res.finalText).toContain('### Experiment Debrief');
+    expect(res.finalText).toContain('`scenario.patch`');
+    expect(res.finalText).toContain('### Suggested Next Steps');
+  });
 });
 
 describe('OfflineGuidedTourController', () => {

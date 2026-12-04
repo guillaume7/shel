@@ -157,28 +157,55 @@ function mapMessagesToGemini(messages: ChatTurnMessage[]): {
   const systemTexts: string[] = [];
   const contents: Array<{ role: 'user' | 'model'; parts: GeminiPart[] }> = [];
 
-  for (const msg of messages) {
-    if (msg.role === 'system') {
-      if (msg.content.trim()) systemTexts.push(msg.content);
-      continue;
+  // Pre-scan non-system messages so we can check whether a model functionCall turn
+  // is actually followed by tool responses (protecting against aborted/trimmed histories).
+  const nonSystem = messages.filter((m) => {
+    if (m.role === 'system') {
+      if (m.content.trim()) systemTexts.push(m.content);
+      return false;
     }
+    return true;
+  });
+
+  for (let i = 0; i < nonSystem.length; i += 1) {
+    const msg = nonSystem[i];
 
     if (msg.role === 'user') {
       const last = contents[contents.length - 1];
-      if (last && last.role === 'user') {
+      const lastHasFnResp = Boolean(last?.parts.some((p) => Boolean(p.functionResponse)));
+      if (last && last.role === 'user' && !lastHasFnResp) {
         last.parts.push({ text: msg.content });
       } else {
+        if (last && last.role === 'user' && lastHasFnResp) {
+          // Gemini requires a model turn between a functionResponse turn and a new user text turn.
+          contents.push({ role: 'model', parts: [{ text: 'Tool execution completed.' }] });
+        }
         contents.push({ role: 'user', parts: [{ text: msg.content }] });
       }
       continue;
     }
 
     if (msg.role === 'assistant') {
+      // Gemini requires conversations (and especially functionCall turns) to begin with a user turn.
+      if (contents.length === 0) {
+        continue;
+      }
+      const last = contents[contents.length - 1];
+      const lastHasFnCall = Boolean(last?.parts.some((p) => Boolean(p.functionCall)));
+      const prevIsUser =
+        last?.role === 'user' ||
+        (last?.role === 'model' &&
+          !lastHasFnCall &&
+          contents.length >= 2 &&
+          contents[contents.length - 2].role === 'user');
+
       const parts: GeminiPart[] = [];
       if (msg.content.trim()) {
         parts.push({ text: msg.content });
       }
-      if (msg.toolCalls && msg.toolCalls.length > 0) {
+      const nextMsg = nonSystem[i + 1];
+      const hasFollowingToolResult = nextMsg?.role === 'tool';
+      if (msg.toolCalls && msg.toolCalls.length > 0 && hasFollowingToolResult && prevIsUser) {
         const hasAnySignature = msg.toolCalls.some((tc) => Boolean(tc.thoughtSignature));
         for (let idx = 0; idx < msg.toolCalls.length; idx += 1) {
           const tc = msg.toolCalls[idx];
@@ -198,13 +225,34 @@ function mapMessagesToGemini(messages: ChatTurnMessage[]): {
         }
       }
       if (parts.length === 0) {
-        parts.push({ text: '' });
+        continue;
       }
-      contents.push({ role: 'model', parts });
+      if (last && last.role === 'model' && !lastHasFnCall) {
+        last.parts.push(...parts);
+      } else if (last && last.role === 'model' && lastHasFnCall) {
+        // Cannot place a model turn directly after a model(functionCall) turn
+        continue;
+      } else {
+        contents.push({ role: 'model', parts });
+      }
       continue;
     }
 
     if (msg.role === 'tool') {
+      const last = contents[contents.length - 1];
+      const followsModelFnCall = Boolean(
+        last && last.role === 'model' && last.parts.some((p) => Boolean(p.functionCall)),
+      );
+      const continuesFnRespBatch = Boolean(
+        last && last.role === 'user' && last.parts.every((p) => Boolean(p.functionResponse)),
+      );
+
+      // Skip orphaned tool responses (e.g. after chat history truncation or interrupted turns)
+      // because Gemini rejects any functionResponse not immediately after a functionCall turn.
+      if (!followsModelFnCall && !continuesFnRespBatch) {
+        continue;
+      }
+
       const parsed = safeJsonParseObject(msg.content);
       const responsePart: GeminiPart = {
         functionResponse: {
@@ -212,8 +260,7 @@ function mapMessagesToGemini(messages: ChatTurnMessage[]): {
           response: parsed,
         },
       };
-      const last = contents[contents.length - 1];
-      if (last && last.role === 'user' && last.parts.every((p) => Boolean(p.functionResponse))) {
+      if (continuesFnRespBatch && last) {
         last.parts.push(responsePart);
       } else {
         contents.push({ role: 'user', parts: [responsePart] });
@@ -301,6 +348,7 @@ export const geminiProvider: AiProviderAdapter = {
     baseUrl,
     messages,
     tools,
+    toolChoice,
     signal,
     onTokenDelta,
   }): Promise<ProviderCompletionResponse> {
@@ -333,6 +381,13 @@ export const geminiProvider: AiProviderAdapter = {
           })),
         },
       ];
+      if (toolChoice === 'none') {
+        body.toolConfig = {
+          functionCallingConfig: {
+            mode: 'NONE',
+          },
+        };
+      }
     }
 
     let response: Response;

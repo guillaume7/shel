@@ -97,6 +97,7 @@ export const openaiCompatibleProvider: AiProviderAdapter = {
     baseUrl,
     messages,
     tools,
+    toolChoice,
     signal,
     onTokenDelta,
   }): Promise<ProviderCompletionResponse> {
@@ -118,7 +119,7 @@ export const openaiCompatibleProvider: AiProviderAdapter = {
 
     if (tools.length > 0) {
       payload.tools = mapToolsToOpenAi(tools);
-      payload.tool_choice = 'auto';
+      payload.tool_choice = toolChoice === 'none' ? 'none' : 'auto';
     }
 
     if (onTokenDelta) {

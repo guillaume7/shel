@@ -484,3 +484,110 @@ describe('Custom OpenAI-Compatible Provider Adapter', () => {
     expect(models.map((m) => m.id)).toEqual(['llama3.2', 'qwen2.5-coder:7b']);
   });
 });
+
+describe('Gemini toolChoice=none closing debrief support', () => {
+  it('sets toolConfig.functionCallingConfig.mode=NONE while preserving functionDeclarations', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: 'Closing debrief ready.' }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    const res = await geminiProvider.complete({
+      apiKey: 'AIzaTestKey',
+      model: 'gemini-flash-latest',
+      messages: [
+        { id: 'u1', role: 'user', content: 'Summarize run', timestamp: '2026-12-04T00:00:00Z' },
+      ],
+      tools: SAMPLE_TOOLS,
+      toolChoice: 'none',
+    });
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as {
+      tools?: Array<{ functionDeclarations?: unknown[] }>;
+      toolConfig?: { functionCallingConfig?: { mode?: string } };
+    };
+    expect(sentBody.tools?.[0]?.functionDeclarations?.length).toBe(SAMPLE_TOOLS.length);
+    expect(sentBody.toolConfig?.functionCallingConfig?.mode).toBe('NONE');
+    expect(res.text).toBe('Closing debrief ready.');
+  });
+
+  it('sanitizes orphaned tool responses and bridges user turns after functionResponse for Gemini', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse({
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: 'Handled cleanly.' }] },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await geminiProvider.complete({
+      apiKey: 'AIzaTestKey',
+      model: 'gemini-flash-latest',
+      messages: [
+        // Orphaned assistant functionCall + tool result at start of trimmed history (no preceding user turn)
+        {
+          id: 'a0',
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'orphan', name: 'telemetry.sampleTransect', arguments: {} }],
+          timestamp: '2026-12-03T23:59:59Z',
+        },
+        {
+          id: 't0',
+          role: 'tool',
+          toolName: 'telemetry.sampleTransect',
+          toolCallId: 'orphan',
+          content: '{"ok":true}',
+          timestamp: '2026-12-04T00:00:00Z',
+        },
+        { id: 'u1', role: 'user', content: 'Run experiment', timestamp: '2026-12-04T00:00:01Z' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'c1', name: 'scenario.patch', arguments: { dt: 0.5 } }],
+          timestamp: '2026-12-04T00:00:02Z',
+        },
+        {
+          id: 't1',
+          role: 'tool',
+          toolName: 'scenario.patch',
+          toolCallId: 'c1',
+          content: '{"ok":true}',
+          timestamp: '2026-12-04T00:00:03Z',
+        },
+        // Next user message directly after tool result (previous turn had no assistant text)
+        {
+          id: 'u2',
+          role: 'user',
+          content: 'Tell me how it performs',
+          timestamp: '2026-12-04T00:00:04Z',
+        },
+      ],
+      tools: SAMPLE_TOOLS,
+    });
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as {
+      contents: Array<{ role: string; parts: Array<Record<string, unknown>> }>;
+    };
+
+    // Orphaned telemetry.sampleTransect must NOT appear
+    expect(JSON.stringify(sentBody.contents)).not.toContain('telemetry.sampleTransect');
+    // Turn sequence must be: user -> model(functionCall) -> user(functionResponse) -> model(bridge) -> user(text)
+    expect(sentBody.contents.map((c) => c.role)).toEqual(['user', 'model', 'user', 'model', 'user']);
+    expect(sentBody.contents[2].parts.every((p) => 'functionResponse' in p)).toBe(true);
+    expect(sentBody.contents[4].parts[0]).toEqual({ text: 'Tell me how it performs' });
+  });
+});

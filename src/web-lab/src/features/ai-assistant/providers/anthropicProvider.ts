@@ -197,6 +197,7 @@ export const anthropicProvider: AiProviderAdapter = {
     baseUrl,
     messages,
     tools,
+    toolChoice,
     signal,
     onTokenDelta,
   }): Promise<ProviderCompletionResponse> {
@@ -226,6 +227,9 @@ export const anthropicProvider: AiProviderAdapter = {
         description: tool.description,
         input_schema: tool.parameters,
       }));
+      if (toolChoice === 'none') {
+        payload.tool_choice = { type: 'none' };
+      }
     }
 
     let response: Response;
