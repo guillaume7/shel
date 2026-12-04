@@ -7,7 +7,7 @@ use crate::continuity::compute_continuity_rhs;
 use crate::grid::Grid;
 use crate::momentum::{compute_momentum_rhs, step_velocities_conservative};
 use crate::obc::{apply_eta_bc_per_side, apply_momentum_bc_per_side, apply_sponge_layers};
-use crate::tracer::{compute_tracer_ft, update_running_velocity_average};
+use crate::tracer::{compute_tracer_ft, compute_tracer_step_dt, update_running_velocity_average};
 use crate::wetdry::{
     compute_continuity_rhs_wetdry, compute_wet_masks, enforce_dry_face_velocities,
 };
@@ -142,15 +142,10 @@ pub fn step_once(
     *sim_time += dt;
     *step_count += 1;
 
-    // Adaptive tracer sub-stepping (exact `model_runner.py:135-136` ordering)
-    if cfg.tracer.enabled && *sim_time >= ws.tracer_next_time {
-        let use_avg = cfg.boundary_conditions.is_matlab_mode();
-        let (u_tr, v_tr) = if use_avg {
-            (&ws.u_avg[..], &ws.v_avg[..])
-        } else {
-            (&u[..], &v[..])
-        };
-
+    // Tracer transport & mixing:
+    // - Legacy MATLAB `adaptive_dttr: true`: exact `model_runner.py:135-136` adaptive cadence + `(u_avg, v_avg)`
+    // - Interactive default `adaptive_dttr: false`: smooth per-`dt` conservative advection-diffusion with instantaneous `(u, v)`
+    if cfg.tracer.enabled {
         let (mt, mu, mv) = if cfg.wetting_drying.enabled {
             compute_wet_masks(
                 &mut ws.wet_t,
@@ -167,23 +162,50 @@ pub fn step_once(
             (&grid.mask_t[..], &grid.mask_u[..], &grid.mask_v[..])
         };
 
-        let dttr = compute_tracer_ft(
-            tracer,
-            &mut ws.tr_rhs,
-            &mut ws.flux_u,
-            &mut ws.flux_v,
-            h,
-            u_tr,
-            v_tr,
-            mt,
-            mu,
-            mv,
-            cfg.tracer.diffusivity_k,
-            dt,
-            grid,
-        );
-        *tracer_steps += 1;
-        ws.tracer_next_time = *sim_time + if dttr > 0.0 { dttr } else { dt };
+        if cfg.tracer.adaptive_dttr {
+            if *sim_time >= ws.tracer_next_time {
+                let use_avg = cfg.boundary_conditions.is_matlab_mode();
+                let (u_tr, v_tr) = if use_avg {
+                    (&ws.u_avg[..], &ws.v_avg[..])
+                } else {
+                    (&u[..], &v[..])
+                };
+                let dttr = compute_tracer_ft(
+                    tracer,
+                    &mut ws.tr_rhs,
+                    &mut ws.flux_u,
+                    &mut ws.flux_v,
+                    h,
+                    u_tr,
+                    v_tr,
+                    mt,
+                    mu,
+                    mv,
+                    cfg.tracer.diffusivity_k,
+                    dt,
+                    grid,
+                );
+                *tracer_steps += 1;
+                ws.tracer_next_time = *sim_time + if dttr > 0.0 { dttr } else { dt };
+            }
+        } else {
+            compute_tracer_step_dt(
+                tracer,
+                &mut ws.tr_rhs,
+                &mut ws.flux_u,
+                &mut ws.flux_v,
+                h,
+                u,
+                v,
+                mt,
+                mu,
+                mv,
+                cfg.tracer.diffusivity_k,
+                dt,
+                grid,
+            );
+            *tracer_steps += 1;
+        }
     }
 
     // Running time-averaged velocity (updated AFTER tracer step, matching model_runner.py)

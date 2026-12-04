@@ -536,4 +536,80 @@ describe('shel-lab CLI & Portable AI Skill', () => {
     assert.ok(fs.readFileSync(handlesPath, 'utf8').includes('window.__SHEL_LAB__'));
     assert.ok(fs.readFileSync(recipesPath, 'utf8').includes('Geostrophic Adjustment'));
   });
+
+  it('relay /fetch is disabled by default and extracts readable text with strict SSRF & Origin guards when --allow-fetch is enabled', async () => {
+    // 1. Disabled by default -> 403
+    const disabledRelay = await startRelayServer({ port: 0, allowFetch: false });
+    try {
+      const r = await fetch(`http://127.0.0.1:${disabledRelay.port}/fetch?url=https://example.org/`);
+      assert.equal(r.status, 403);
+      const body = await r.json();
+      assert.equal(body.ok, false);
+      assert.match(body.error, /--allow-fetch/);
+    } finally {
+      await new Promise((resolve) => disabledRelay.server.close(resolve));
+    }
+
+    // 2. Enabled with mock lookup & upstream request
+    const fakeLookup = async (host) => {
+      if (host === 'private.test') return [{ address: '10.0.0.5', family: 4 }];
+      if (host === 'loopback.test') return [{ address: '127.0.0.1', family: 4 }];
+      return [{ address: '93.184.216.34', family: 4 }];
+    };
+    const fakeHttpsRequest = (_opts, cb) => {
+      const reqStream = new PassThrough();
+      reqStream.setTimeout = () => reqStream;
+      queueMicrotask(() => {
+        const resStream = new PassThrough();
+        resStream.statusCode = 200;
+        resStream.headers = { 'content-type': 'text/html; charset=utf-8' };
+        cb(resStream);
+        resStream.end(
+          '<html><head><title>Ocean Notes</title><script>evil()</script></head><body><h1>Geostrophy</h1><p>Rossby radius &amp; Kelvin waves.</p></body></html>',
+        );
+      });
+      return reqStream;
+    };
+
+    const enabledRelay = await startRelayServer({
+      port: 0,
+      allowFetch: true,
+      lookupImpl: fakeLookup,
+      requestImpl: fakeHttpsRequest,
+    });
+    try {
+      const base = `http://127.0.0.1:${enabledRelay.port}`;
+
+      // Rejects disallowed browser Origin
+      const badOrigin = await fetch(`${base}/fetch?url=https://public.example/page`, {
+        headers: { Origin: 'https://evil.attacker.test' },
+      });
+      assert.equal(badOrigin.status, 403);
+
+      // Rejects non-HTTPS
+      const badProto = await fetch(`${base}/fetch?url=http://public.example/page`);
+      assert.equal(badProto.status, 403);
+
+      // Rejects private IP / SSRF
+      const ssrfPriv = await fetch(`${base}/fetch?url=https://private.test/secret`);
+      assert.equal(ssrfPriv.status, 403);
+      const ssrfLoop = await fetch(`${base}/fetch?url=https://loopback.test/secret`);
+      assert.equal(ssrfLoop.status, 403);
+
+      // Succeeds for allowed SHEL origin + strips scripts and decodes entities
+      const ok = await fetch(`${base}/fetch?url=https://public.example/page`, {
+        headers: { Origin: 'http://127.0.0.1:4173' },
+      });
+      assert.equal(ok.status, 200);
+      assert.equal(ok.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4173');
+      const data = await ok.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.title, 'Ocean Notes');
+      assert.match(data.text, /Geostrophy/);
+      assert.match(data.text, /Rossby radius & Kelvin waves/);
+      assert.doesNotMatch(data.text, /evil/);
+    } finally {
+      await new Promise((resolve) => enabledRelay.server.close(resolve));
+    }
+  });
 });

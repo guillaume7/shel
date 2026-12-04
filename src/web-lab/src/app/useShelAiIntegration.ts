@@ -19,6 +19,7 @@ import {
   type StatusEvent,
 } from '../contracts';
 import {
+  createScientificWebHandles,
   createShelLabBridge,
   mountWindowBridge,
   type LabControlAdapter,
@@ -287,12 +288,15 @@ export function useShelAiIntegration(): ShelAiIntegrationResult {
       },
     });
 
-    const unregisterFns = brainHandles.map((def) => bridge.registerHandle(def));
+    const webHandles = createScientificWebHandles();
+    const unregisterFns = [...brainHandles, ...webHandles].map((def) => bridge.registerHandle(def));
     const unmountWindow = mountWindowBridge(bridge);
     const unsubEvents = bridge.subscribe((ev) => {
       if (ev.type === 'HANDLE_INVOKED') {
         if (ev.name.startsWith('data.export')) {
           trackLabFeatureUsed('data_exported', { handle: ev.name, ok: ev.ok });
+        } else if (ev.name.startsWith('web.')) {
+          trackLabFeatureUsed('ai_handle_invoked', { handle: ev.name, ok: ev.ok, kind: 'web' });
         } else if (ev.name === 'brain.upsertNote' || ev.name === 'brain.logExperiment') {
           trackLabFeatureUsed('second_brain_note_saved', { handle: ev.name, ok: ev.ok });
         } else {

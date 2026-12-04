@@ -440,4 +440,21 @@ describe('Stream 3 — Graceful WebGL2 Fallback Behavior', () => {
     expect(reused).toBe(packed);
     expect(Array.from(reused)).toEqual([255, 0, 0, 255, 0]);
   });
+
+  it('preserves vivid colormap scaling for ultra-small Okubo-Weiss values (~1e-12 to 1e-18 s^-2)', () => {
+    const owField = new Float32Array([-2.8e-10, -1.5e-11, 0, 3.2e-11, 1.4e-10]);
+    const range = computeFieldRange(owField, { symmetric: true });
+    expect(range.min).toBeCloseTo(-2.8e-10, 15);
+    expect(range.max).toBeCloseTo(2.8e-10, 15);
+
+    const negColor = sampleColormap('OkuboWeiss', -2.8e-10, range.min, range.max);
+    const zeroColor = sampleColormap('OkuboWeiss', 0, range.min, range.max);
+    const posColor = sampleColormap('OkuboWeiss', 2.8e-10, range.min, range.max);
+
+    // Negative W (vorticity eddy core) -> blue/cyan; Positive W (strain) -> red/amber; distinct from neutral slate!
+    expect(negColor[2]).toBeGreaterThan(negColor[0]);
+    expect(posColor[0]).toBeGreaterThan(posColor[2]);
+    expect(negColor).not.toEqual(zeroColor);
+    expect(posColor).not.toEqual(zeroColor);
+  });
 });

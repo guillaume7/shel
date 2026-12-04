@@ -176,6 +176,76 @@ describe('Gemini Provider Adapter', () => {
     expect(res.usage).toEqual({ inputTokens: 120, outputTokens: 45 });
   });
 
+  it('captures thoughtSignature from Gemini thinking responses and echoes it back on multi-turn tool calls', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  { thought: true, text: 'Internal reasoning should stay hidden' },
+                  {
+                    functionCall: { name: 'scenario.get', args: {} },
+                    thoughtSignature: 'opaque_sig_abc123',
+                  },
+                ],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          candidates: [
+            {
+              content: { role: 'model', parts: [{ text: 'Von Karman street ready.' }] },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+      );
+
+    // Turn 1: capture thoughtSignature and hide internal thought text
+    const r1 = await geminiProvider.complete({
+      apiKey: 'AIzaTestKey',
+      model: 'gemini-3-flash-preview',
+      messages: [{ id: 'u1', role: 'user', content: 'Setup von Karman street', timestamp: '2026-12-04T00:00:00Z' }],
+      tools: SAMPLE_TOOLS,
+    });
+    expect(r1.text).toBe('');
+    expect(r1.toolCalls[0].thoughtSignature).toBe('opaque_sig_abc123');
+
+    // Turn 2: echo captured thoughtSignature back in model functionCall part
+    await geminiProvider.complete({
+      apiKey: 'AIzaTestKey',
+      model: 'gemini-3-flash-preview',
+      messages: [
+        { id: 'u1', role: 'user', content: 'Setup von Karman street', timestamp: '2026-12-04T00:00:00Z' },
+        { id: 'a1', role: 'assistant', content: '', toolCalls: r1.toolCalls, timestamp: '2026-12-04T00:00:01Z' },
+        {
+          id: 't1',
+          role: 'tool',
+          content: '{"ok":true}',
+          toolCallId: r1.toolCalls[0].id,
+          toolName: 'scenario.get',
+          toolOk: true,
+          timestamp: '2026-12-04T00:00:02Z',
+        },
+      ],
+      tools: SAMPLE_TOOLS,
+    });
+
+    const [, secondInit] = fetchSpy.mock.calls[1];
+    const secondBody = JSON.parse(String(secondInit?.body));
+    const modelTurn = secondBody.contents.find((c: { role: string }) => c.role === 'model');
+    expect(modelTurn.parts[0].functionCall.name).toBe('scenario.get');
+    expect(modelTurn.parts[0].thoughtSignature).toBe('opaque_sig_abc123');
+  });
+
   it('scrubs API key from error messages on failure', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('Invalid key AIzaSuperSecret99999 in request', { status: 400 }),

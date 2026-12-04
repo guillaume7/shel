@@ -150,6 +150,8 @@ export interface ScenarioConfig {
     initPreset: TracerPreset;
     params: Record<string, number>;
     customTracer?: number[];
+    /** Opt-in legacy MATLAB adaptive `dttr` sub-stepping (default false = smooth every-step advection/mixing). */
+    adaptiveDttr?: boolean;
   };
 }
 
@@ -196,7 +198,7 @@ export function createDefaultScenario(): ScenarioConfig {
     initialVelocity: { preset: 'zero', params: {} },
     tracer: {
       enabled: true,
-      diffusivityK: 100.0,
+      diffusivityK: 600.0,
       initPreset: 'cylinder',
       params: { c0: 1.0, radius: 14000, x_offset: 12000, y_offset: -8000 },
     },

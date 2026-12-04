@@ -77,7 +77,7 @@ float mapNormalized(float val) {
     }
   }
   float span = u_max - u_min;
-  if (abs(span) < 1e-15) return 0.5;
+  if (abs(span) < 1e-30) return 0.5;
   return clamp((val - u_min) / span, 0.0, 1.0);
 }
 

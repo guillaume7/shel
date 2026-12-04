@@ -134,6 +134,7 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
             init_preset: "cylinder".into(),
             params: HashMap::new(),
             custom_tracer: None,
+            adaptive_dttr: false,
         },
     }
 }
@@ -340,6 +341,7 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
             init_preset: "gaussian".into(),
             params: HashMap::new(),
             custom_tracer: None,
+            adaptive_dttr: false,
         },
     };
 

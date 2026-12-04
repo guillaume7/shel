@@ -282,6 +282,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
             init_preset: tr_preset,
             params: tr_params,
             custom_tracer: None,
+            adaptive_dttr: true,
         },
     }
 }

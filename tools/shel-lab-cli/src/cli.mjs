@@ -16,7 +16,7 @@ import { applyAssignments } from './patch.mjs';
 import { runScenarioHeadless } from './wasmRunner.mjs';
 import { runParameterSweep } from './sweep.mjs';
 import { liveDescribe, liveInvoke } from './liveCdp.mjs';
-import { ALLOWLISTED_HOSTS, startRelayServer } from './relay.mjs';
+import { ALLOWLISTED_HOSTS, DEFAULT_FETCH_ALLOWED_ORIGINS, startRelayServer } from './relay.mjs';
 
 const CLI_VERSION = '0.1.0';
 
@@ -33,7 +33,7 @@ Usage:
   shel-lab sweep --in <file> --param <dot.path> --values <v1,v2,...> [--steps <N>] [--sample-every <K>] [--fields eta] --out <dir> [--json]
   shel-lab live describe [--cdp <http://127.0.0.1:9222>] [--target <substr>]
   shel-lab live invoke <handle> [--args '<json>'] [--cdp <http://127.0.0.1:9222>] [--target <substr>]
-  shel-lab relay [--port 8787]
+  shel-lab relay [--port 8787] [--allow-fetch] [--allow-origin https://my.origin,...]
 
 Valid --fields keys:
   ${VALID_FIELDS.join(', ')}
@@ -441,9 +441,21 @@ async function cmdRelay(flags) {
     throw new Error(`Invalid --port "${flags.port}".`);
   }
 
-  const { host, port: boundPort, server } = await startRelayServer({ port });
+  const allowFetch = Boolean(flags['allow-fetch']);
+  const extraOrigins =
+    typeof flags['allow-origin'] === 'string' && flags['allow-origin'].trim()
+      ? flags['allow-origin'].split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+  const allowedOrigins = [...DEFAULT_FETCH_ALLOWED_ORIGINS, ...extraOrigins];
+
+  const { host, port: boundPort, server } = await startRelayServer({ port, allowFetch, allowedOrigins });
   console.log(`shel-lab zero-logging CORS relay listening on http://${host}:${boundPort}`);
   console.log(`Allowlisted upstream hosts: ${Array.from(ALLOWLISTED_HOSTS).join(', ')}`);
+  if (allowFetch) {
+    console.log(`Opt-in /fetch reader ENABLED (public HTTPS only, private IPs blocked) for origins: ${allowedOrigins.join(', ')}`);
+  } else {
+    console.log('Opt-in /fetch reader disabled (enable with --allow-fetch).');
+  }
   console.log('Request headers, API keys, and payloads are never logged. Press Ctrl+C to stop.');
 
   await new Promise((resolve) => {

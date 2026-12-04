@@ -159,6 +159,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const [transect, setTransect] = useState<TransectEndpoints | null>(null);
     const [draggingTransect, setDraggingTransect] = useState(false);
     const [exaggerateTransectEta, setExaggerateTransectEta] = useState(true);
+    const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
     const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 480, h: 480 });
 
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -168,17 +169,29 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const particlesRef = useRef<StreamParticle[]>([]);
     const latestFrameRef = useRef<FrameEvent | null>(frame);
     latestFrameRef.current = frame;
+    const pvBaselineRef = useRef<Float32Array | null>(null);
+    const pvAnomalyBufRef = useRef<Float32Array>(new Float32Array(0));
 
-    // Sync default colormap & range mode when user switches active field
+    // Reset PV baseline when grid or scenario changes
+    useEffect(() => {
+      pvBaselineRef.current = null;
+    }, [scenario.id, nx, ny, bathymetry]);
+
+    // Sync default colormap & range mode when user switches active field or PV anomaly mode
     const prevFieldRef = useRef<FieldKey>(activeField);
     useEffect(() => {
       if (prevFieldRef.current !== activeField) {
         prevFieldRef.current = activeField;
         const nextDesc = FIELD_DESCRIPTORS[activeField];
-        setColormap(nextDesc.defaultColormap);
-        setRangeMode(nextDesc.diverging ? 'symmetric' : 'auto');
+        if (activeField === 'pv_t') {
+          setColormap(pvAnomalyMode ? 'RdBu' : 'Viridis');
+          setRangeMode(pvAnomalyMode ? 'symmetric' : 'auto');
+        } else {
+          setColormap(nextDesc.defaultColormap);
+          setRangeMode(nextDesc.diverging ? 'symmetric' : 'auto');
+        }
       }
-    }, [activeField]);
+    }, [activeField, pvAnomalyMode]);
 
     // Expose PNG export composite of base WebGL2/Canvas2D + HUD overlay
     useImperativeHandle(
@@ -237,11 +250,50 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return () => ro.disconnect();
     }, [nx, ny, dx, dy]);
 
-    // Resolve active scalar data buffer
+    // Resolve active scalar data buffer (for pv_t in Δq Anomaly mode, subtract static background f/d or t=0 PV)
     const activeData = useMemo<Float32Array | null>(() => {
       if (activeField === 'd') return bathymetry.length === nx * ny ? bathymetry : null;
-      return frame?.fields[activeField] ?? null;
-    }, [activeField, bathymetry, frame, nx, ny]);
+      const raw = frame?.fields[activeField] ?? null;
+      if (!raw) return null;
+      if (activeField !== 'pv_t') return raw;
+
+      const count = nx * ny;
+      if (frame && frame.step === 0 && raw.length === count) {
+        pvBaselineRef.current = raw.slice();
+      }
+      if (!pvAnomalyMode) return raw;
+
+      if (!pvBaselineRef.current || pvBaselineRef.current.length !== count) {
+        // Compute exact analytical resting background PV q_bg = f(y) / d(x,y) so switching mid-run works instantly
+        const bg = new Float32Array(count);
+        const cor = scenario.physics.coriolis;
+        const yMid = 0.5 * ny * dy;
+        for (let j = 0; j < ny; j++) {
+          const y = (j + 0.5) * dy;
+          const f = !cor.enabled
+            ? 0
+            : cor.mode === 'beta_plane'
+              ? cor.f0 + cor.beta * (y - yMid)
+              : cor.f0;
+          for (let i = 0; i < nx; i++) {
+            const idx = j * nx + i;
+            const dVal = bathymetry.length === count ? bathymetry[idx] : 1;
+            bg[idx] = dVal > 1e-6 ? f / dVal : 0;
+          }
+        }
+        pvBaselineRef.current = bg;
+      }
+
+      if (pvAnomalyBufRef.current.length !== count) {
+        pvAnomalyBufRef.current = new Float32Array(count);
+      }
+      const out = pvAnomalyBufRef.current;
+      const base = pvBaselineRef.current;
+      for (let i = 0; i < count; i++) {
+        out[i] = raw[i] - base[i];
+      }
+      return out;
+    }, [activeField, bathymetry, dy, frame, nx, ny, pvAnomalyMode, scenario.physics.coriolis]);
 
     const wetMask = frame?.fields.wet_mask ?? null;
     const isBathy = activeField === 'd';
@@ -839,6 +891,26 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             >
               <HelpCircle className="h-3.5 w-3.5" />
             </button>
+
+            {activeField === 'pv_t' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !pvAnomalyMode;
+                  setPvAnomalyMode(next);
+                  setColormap(next ? 'RdBu' : 'Viridis');
+                  setRangeMode(next ? 'symmetric' : 'auto');
+                }}
+                title="Toggle between Dynamical PV Anomaly Δq = q(t) − f/d (reveals evolving eddies & waves) and Total Ertel PV q = (ζ+f)/H"
+                className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold transition ${
+                  pvAnomalyMode
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                    : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                {pvAnomalyMode ? 'Δq Anomaly' : 'Total q'}
+              </button>
+            )}
 
             <select
               aria-label="Colormap"

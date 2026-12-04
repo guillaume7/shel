@@ -66,8 +66,8 @@ const WATER_FRAGMENT_SHADER = `
     if (vWet < 0.45) {
       discard;
     }
-    float span = max(1e-12, uMax - uMin);
-    float t = clamp((vScalar - uMin) / span, 0.0, 1.0);
+    float span = uMax - uMin;
+    float t = abs(span) < 1e-30 ? 0.5 : clamp((vScalar - uMin) / span, 0.0, 1.0);
     vec3 baseColor = texture2D(uLut, vec2(t, 0.5)).rgb;
 
     vec3 N = normalize(vNormalWorld);
@@ -171,6 +171,7 @@ export function Surface3DViewport({
   const [exaggeration, setExaggeration] = useState<number>(40);
   const [waterOpacity, setWaterOpacity] = useState<number>(0.84);
   const [wireframe, setWireframe] = useState<boolean>(false);
+  const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -178,6 +179,8 @@ export function Surface3DViewport({
   const seabedYRef = useRef<Float32Array>(new Float32Array(0));
   const bedScaleRef = useRef<number>(0.015);
   const prevFieldRef = useRef<FieldKey>(activeField);
+  const pvBaselineRef = useRef<Float32Array | null>(null);
+  const pvAnomalyBufRef = useRef<Float32Array>(new Float32Array(0));
 
   // Sync default colormap when activeField changes
   useEffect(() => {
@@ -468,18 +471,48 @@ export function Surface3DViewport({
     h.waterMaterial.needsUpdate = true;
   }, [waterOpacity, wireframe]);
 
+  // Resolve active 3D scalar field (for pv_t in Δq Anomaly mode, subtract background PV so waves & eddies pop)
+  const resolvedScalar = useMemo<Float32Array | null>(() => {
+    const raw = frame?.fields[activeField] ?? null;
+    if (!raw) return null;
+    if (activeField !== 'pv_t') return raw;
+    const count = nx * ny;
+    if (frame && frame.step === 0 && raw.length === count) {
+      pvBaselineRef.current = raw.slice();
+    }
+    if (!pvAnomalyMode) return raw;
+    if (!pvBaselineRef.current || pvBaselineRef.current.length !== count) {
+      // Fallback baseline: estimate median f/d using initial observed PV when switching mid-run
+      pvBaselineRef.current = raw.slice();
+    }
+    if (pvAnomalyBufRef.current.length !== count) {
+      pvAnomalyBufRef.current = new Float32Array(count);
+    }
+    const out = pvAnomalyBufRef.current;
+    const base = pvBaselineRef.current;
+    for (let i = 0; i < count; i++) {
+      out[i] = raw[i] - base[i];
+    }
+    return out;
+  }, [activeField, frame, nx, ny, pvAnomalyMode]);
+
+  // Reset PV baseline when grid changes
+  useEffect(() => {
+    pvBaselineRef.current = null;
+  }, [nx, ny, bathymetry]);
+
   // Compute scalar range for display colorbar + shader uniform
   const scalarRange = useMemo(() => {
-    const data = frame?.fields[activeField] ?? null;
+    const data = resolvedScalar;
     if (!data) return { min: -1, max: 1 };
     const r = computeFieldRange(data, {
       wetMask: frame?.fields.wet_mask ?? null,
       staticMask,
       ignoreDry: true,
-      symmetric: descriptor.diverging,
+      symmetric: activeField === 'pv_t' ? pvAnomalyMode : descriptor.diverging,
     });
     return { min: r.min, max: r.max };
-  }, [activeField, descriptor.diverging, frame, staticMask]);
+  }, [activeField, descriptor.diverging, frame, pvAnomalyMode, resolvedScalar, staticMask]);
 
   // Update water surface vertex heights, dry-cell clipping, and scalar attributes on every frame
   useEffect(() => {
@@ -488,7 +521,7 @@ export function Surface3DViewport({
 
     const eta = frame.fields.eta;
     const wetMask = frame.fields.wet_mask;
-    const scalar = frame.fields[activeField] ?? eta;
+    const scalar = resolvedScalar ?? eta;
     if (!eta || eta.length !== nx * ny) return;
 
     const geom = h.waterMesh.geometry;
@@ -525,7 +558,7 @@ export function Surface3DViewport({
 
     h.waterMaterial.uniforms.uMin.value = scalarRange.min;
     h.waterMaterial.uniforms.uMax.value = scalarRange.max;
-  }, [activeField, exaggeration, frame, nx, ny, scalarRange.max, scalarRange.min, staticMask]);
+  }, [activeField, exaggeration, frame, nx, ny, resolvedScalar, scalarRange.max, scalarRange.min, staticMask]);
 
   const lut = getColormapLUT(colormap);
 
@@ -558,6 +591,25 @@ export function Surface3DViewport({
           >
             <HelpCircle className="h-3.5 w-3.5" />
           </button>
+
+          {activeField === 'pv_t' && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !pvAnomalyMode;
+                setPvAnomalyMode(next);
+                setColormap(next ? 'RdBu' : 'Viridis');
+              }}
+              title="Toggle Dynamical PV Anomaly Δq = q(t) − q(0) vs Total Ertel PV"
+              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold transition ${
+                pvAnomalyMode
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                  : 'border-slate-700 bg-slate-950 text-slate-300'
+              }`}
+            >
+              {pvAnomalyMode ? 'Δq Anomaly' : 'Total q'}
+            </button>
+          )}
 
           <select
             aria-label="3D Colormap"

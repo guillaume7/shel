@@ -36,6 +36,8 @@ export interface ToolCallRequest {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Opaque provider thought signature (required by Gemini 2.5/3 thinking models on multi-turn tool calls). */
+  thoughtSignature?: string;
 }
 
 export interface ChatTurnMessage {
