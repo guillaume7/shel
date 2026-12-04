@@ -285,6 +285,11 @@ pub struct TracerConfig {
     pub params: HashMap<String, f64>,
     #[serde(default)]
     pub custom_tracer: Option<Vec<f64>>,
+    /// When `true`, uses legacy MATLAB adaptive `dttr` (1..=1000 * dt) + cumulative `(u_avg, v_avg)`
+    /// for bit-exact `T-FT` Octave parity. Defaults to `false` (smooth conservative per-`dt` stepping
+    /// with instantaneous velocities) so live interactive runs continuously transport and mix dye.
+    #[serde(default)]
+    pub adaptive_dttr: bool,
 }
 
 fn default_tracer_preset() -> String {

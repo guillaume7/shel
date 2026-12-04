@@ -63,3 +63,11 @@ export {
 } from './windowBridge';
 
 export { SpotlightOverlay, type SpotlightOverlayProps } from './SpotlightOverlay';
+
+export {
+  createScientificWebHandles,
+  reconstructOpenAlexAbstract,
+  sanitizeShelRepoPath,
+  windSpeedDirToUv,
+  type ScientificWebToolsOptions,
+} from './scientificWebTools';

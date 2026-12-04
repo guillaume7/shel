@@ -204,7 +204,7 @@ export function normalizeScalarForColormap(
   }
 
   const span = max - min;
-  if (!Number.isFinite(span) || Math.abs(span) < 1e-15) {
+  if (!Number.isFinite(span) || Math.abs(span) < 1e-30) {
     return 0.5;
   }
   return Math.max(0, Math.min(1, (value - min) / span));
@@ -283,12 +283,12 @@ export function computeFieldRange(
 
   if (symmetric) {
     const absMax = Math.max(Math.abs(min), Math.abs(max));
-    const safeMax = absMax < 1e-9 ? 1e-3 : absMax;
+    const safeMax = absMax < 1e-30 ? 1e-12 : absMax;
     return { min: -safeMax, max: safeMax, validCount };
   }
 
-  if (Math.abs(max - min) < 1e-9) {
-    const pad = Math.max(1e-3, Math.abs(min) * 0.1);
+  if (Math.abs(max - min) < 1e-30) {
+    const pad = Math.max(1e-12, Math.abs(min) * 0.1);
     return { min: min - pad, max: max + pad, validCount };
   }
 

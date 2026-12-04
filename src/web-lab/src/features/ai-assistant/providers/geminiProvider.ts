@@ -31,6 +31,9 @@ interface GeminiModelItem {
 
 interface GeminiPart {
   text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  thought_signature?: string;
   functionCall?: {
     name?: string;
     args?: Record<string, unknown>;
@@ -40,6 +43,9 @@ interface GeminiPart {
     response: Record<string, unknown>;
   };
 }
+
+/** Official Gemini API sentinel for legacy/cross-provider tool calls that lack a captured thoughtSignature. */
+const GEMINI_SKIP_THOUGHT_SIGNATURE = 'skip_thought_signature_validator';
 
 interface GeminiGenerateContentResponse {
   candidates?: Array<{
@@ -129,6 +135,9 @@ export function sanitizeGeminiSchema(schema: JsonSchema): Record<string, unknown
 
 function modelPriorityScore(modelId: string): number {
   const id = modelId.toLowerCase();
+  if (id.includes('gemini-3') && id.includes('pro')) return 110;
+  if (id.includes('gemini-3') && id.includes('flash')) return 105;
+  if (id.includes('gemini-3')) return 102;
   if (id.includes('gemini-2.5-pro')) return 100;
   if (id.includes('gemini-2.5-flash') && !id.includes('lite')) return 95;
   if (id.includes('gemini-2.5-flash-lite')) return 88;
@@ -170,13 +179,22 @@ function mapMessagesToGemini(messages: ChatTurnMessage[]): {
         parts.push({ text: msg.content });
       }
       if (msg.toolCalls && msg.toolCalls.length > 0) {
-        for (const tc of msg.toolCalls) {
-          parts.push({
+        const hasAnySignature = msg.toolCalls.some((tc) => Boolean(tc.thoughtSignature));
+        for (let idx = 0; idx < msg.toolCalls.length; idx += 1) {
+          const tc = msg.toolCalls[idx];
+          const sig =
+            tc.thoughtSignature ??
+            (!hasAnySignature && idx === 0 ? GEMINI_SKIP_THOUGHT_SIGNATURE : undefined);
+          const callPart: GeminiPart = {
             functionCall: {
               name: tc.name,
               args: tc.arguments ?? {},
             },
-          });
+          };
+          if (sig) {
+            callPart.thoughtSignature = sig;
+          }
+          parts.push(callPart);
         }
       }
       if (parts.length === 0) {
@@ -346,17 +364,27 @@ export const geminiProvider: AiProviderAdapter = {
 
     let text = '';
     const toolCalls: ToolCallRequest[] = [];
+    let pendingThoughtSignature: string | undefined;
 
     for (let i = 0; i < parts.length; i += 1) {
       const part = parts[i];
+      const partSig = part.thoughtSignature ?? part.thought_signature;
+      if (part.thought) {
+        if (partSig) pendingThoughtSignature = partSig;
+        continue;
+      }
       if (typeof part.text === 'string' && part.text.length > 0) {
         text += part.text;
+        if (partSig) pendingThoughtSignature = partSig;
       }
       if (part.functionCall && part.functionCall.name) {
+        const sig = partSig ?? pendingThoughtSignature;
+        if (sig) pendingThoughtSignature = undefined;
         toolCalls.push({
           id: `gemini_call_${i}_${Date.now()}`,
           name: part.functionCall.name,
           arguments: safeJsonParseObject(part.functionCall.args),
+          ...(sig ? { thoughtSignature: sig } : {}),
         });
       }
     }
