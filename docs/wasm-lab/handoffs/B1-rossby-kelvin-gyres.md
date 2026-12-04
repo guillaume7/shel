@@ -23,6 +23,9 @@ Unlock classic **basin-scale and coastal geophysical fluid dynamics (GFD)** phen
    - Flip $f \to -f$ (Southern Hemisphere) and watch the Kelvin wave propagate with the coast on its **left**!
 3. **Equatorial Kelvin Wave (Equatorial $\beta$-Plane, $f_0 = 0, \beta > 0$):**
    - Trapped symmetrically around the equator ($y = y_c$) with Gaussian meridional decay $e^{-\beta y^2 / (2 c)}$, propagating strictly **Eastward** at speed $c = \sqrt{g H}$ with purely zonal velocity $u = \sqrt{g/H}\,\eta, v = 0$!
+4. **Sustained Channel Inflow & Periodic E–W OBC (Von Kármán Vortex Street Upgrade — from AI Tutor Audit):**
+   - Adds **`periodic`** East–West channel wrapping AND **`inflow_geostrophic`** active boundary/sponge relaxation toward $(u_{\text{ext}} = U_0,\; \eta_{\text{ext}} = \eta_{\text{geo}}(y))$ instead of zero — solving the background inflow collapse and corner vorticity artifacts on sustained barotropic/reduced-gravity island wakes!
+   - Includes a calibrated **`B1-VonKarman-Sustained`** preset (`Re ≈ 100`, `D/Δx ≥ 24`, sustained `U₀ = 0.5 m/s`, `St ≈ 0.16–0.17` vortex shedding!).
 
 ---
 

@@ -16,6 +16,16 @@ export type IntegratorKind =
   | 'fv_rusanov'
   | 'fv_hll';
 
+// B1: Extended boundary kinds for sustained channel flows & von Kármán wakes
+export type BoundaryKindV2 =
+  | 'closed_noslip'
+  | 'closed_freeslip'
+  | 'radiative'
+  | 'flather'
+  | 'neumann'
+  | 'periodic'          // Wraps West<->East (or South<->North) for sustained channels
+  | 'inflow_geostrophic'; // Prescribes steady background (U0, eta_geo(y)) while radiating anomalies
+
 // B1: Spatially varying wind forcing patterns for Stommel/Munk gyres & monsoons
 export type WindPattern =
   | 'uniform'
@@ -58,9 +68,13 @@ export interface ScenarioConfigV2Extensions {
     dryTolerance: number;
   };
 
-  /** A4: Capture per-term momentum RHS buffers every frame */
+  /** A4: Capture per-term momentum RHS buffers + optional wake/channel validation diagnostics */
   rhsDiagnostics?: {
     enabled: boolean;
+    /** Optional interior wake-box bounds (excludes boundary sponge corners from enstrophy/OW/vorticity stats) */
+    wakeBox?: { ixMin: number; ixMax: number; iyMin: number; iyMax: number };
+    /** Track zonal section volume flux Q(x,t) = ∫ H u dy at specified x-indices & island lift/drag C_L, C_D */
+    sectionFluxIndices?: number[];
   };
 
   /** B1: Spatial wind curl pattern (defaults to 'uniform' for v1 configs) */
@@ -70,16 +84,33 @@ export interface ScenarioConfigV2Extensions {
     gyreLobes?: number;    // 1 = single gyre, 2 = double gyre
   };
 
+  /** B1: Steady background channel inflow (U0, V0, optional geostrophic cross-channel eta_geo(y)) for sustained wakes */
+  backgroundInflow?: {
+    enabled: boolean;
+    u0: number;            // Target inflow zonal velocity [m/s]
+    v0?: number;           // Target inflow meridional velocity [m/s]
+    geostrophicEta: boolean; // Relax toward eta_geo(y) instead of 0 on open/sponge edges
+  };
+
   /** B2: Metadata attached when bathymetry.preset === 'custom' via importer */
   bathymetryMeta?: ImportedBathymetryMeta;
 
-  /** B3: Initial Lagrangian drifter deployment */
+  /** B3: Initial Lagrangian drifter deployment + continuous tracer dye emitter(s) */
   drifters?: {
     enabled: boolean;
     maxCount: number;
     trailLength: number;
     initPattern: 'none' | 'grid_5x5' | 'cross_transect' | 'eddy_ring';
   };
+  dyeEmitters?: Array<{
+    enabled: boolean;
+    kind: 'point' | 'vertical_line';
+    xMeters: number;
+    yMeters: number;
+    halfLengthM?: number;  // For vertical_line emitter upstream of an island
+    radiusM: number;
+    concentration: number; // Clamped target dye concentration injected each step
+  }>;
 
   /** B4: Opt-in 2-layer reduced-gravity baroclinic solver */
   twoLayer?: {
