@@ -45,7 +45,13 @@ import {
 } from '../telemetry/analytics';
 import { createSimWorkerClient, type EngineBackend } from '../worker/wasmWorkerClient';
 
-export type LabTab = 'builder' | 'telemetry' | 'stencil' | 'lexicon';
+export type LabTab =
+  | 'builder'
+  | 'telemetry'
+  | 'stencil'
+  | 'lexicon'
+  | 'twin-diff'
+  | 'dispersion-lab';
 
 export interface ShareResult {
   url: string;

@@ -4,6 +4,7 @@ import {
   Camera,
   Download,
   FastForward,
+  Gauge,
   HelpCircle,
   LayoutGrid,
   Pause,
@@ -11,7 +12,9 @@ import {
   RotateCcw,
   Sliders,
   StepForward,
+  X,
 } from 'lucide-react';
+import { ForceBalanceDrawer } from '../rhs-inspector';
 import type {
   ExportedSnapshot,
   FieldKey,
@@ -72,6 +75,7 @@ export function TelemetryLabWorkspace({
   externalControllerRef,
 }: TelemetryLabWorkspaceProps) {
   const [layout, setLayout] = useState<WorkspaceLayout>('split');
+  const [rhsDrawerOpen, setRhsDrawerOpen] = useState<boolean>(false);
   const [simState, setSimState] = useState<StatusEvent['state']>('idle');
   const [statusMessage, setStatusMessage] = useState<string | undefined>(undefined);
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
@@ -610,6 +614,22 @@ export function TelemetryLabWorkspace({
 
           <button
             type="button"
+            data-testid="toggle-rhs-drawer-btn"
+            data-shel-handle="telemetry.rhsDrawer"
+            onClick={() => setRhsDrawerOpen((prev) => !prev)}
+            title="Toggle Live Momentum RHS Force-Balance & Wake Diagnostics Drawer"
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              rhsDrawerOpen
+                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <Gauge className="h-3 w-3" />
+            Force Balance
+          </button>
+
+          <button
+            type="button"
             data-shel-handle="telemetry.export"
             onClick={handleExportJson}
             title="Export current frame snapshot as JSON"
@@ -793,6 +813,38 @@ export function TelemetryLabWorkspace({
           </div>
         )}
       </div>
+
+      {/* Collapsible A4 Live RHS Force-Balance & Wake Diagnostics Drawer */}
+      {rhsDrawerOpen && (
+        <aside
+          aria-label="Live Momentum RHS Force-Balance Inspector"
+          className="fixed bottom-0 right-0 top-12 z-30 flex w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 shadow-2xl backdrop-blur"
+        >
+          <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Gauge className="h-4 w-4 text-cyan-400" />
+              <span className="text-xs font-semibold text-slate-100">
+                Momentum RHS Force-Balance &amp; Wake Inspector
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRhsDrawerOpen(false)}
+              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label="Close Force Balance Drawer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <ForceBalanceDrawer
+              scenarioOverride={scenario}
+              workerClientOverride={workerClient}
+              onSelectField={(field) => setActive2DField(field)}
+            />
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

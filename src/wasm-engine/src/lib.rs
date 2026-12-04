@@ -27,6 +27,7 @@ use ic::{
     build_bathymetry, build_elevation, build_tracer, build_velocities,
     make_geostrophic_level_from_u,
 };
+use rhs_diagnostics::{compute_rhs_balance, RhsDiagnosticsBuffers};
 use stepper::{step_once, SolverWorkspace};
 use wasm_bindgen::prelude::*;
 
@@ -45,6 +46,7 @@ pub struct ShelEngine {
     tracer: Vec<f64>,
     ws: SolverWorkspace,
     diag: DiagnosticsBuffers,
+    rhs: RhsDiagnosticsBuffers,
     f32_scratch: Vec<f32>,
 }
 
@@ -110,6 +112,15 @@ impl ShelEngine {
         }
 
         let diag = DiagnosticsBuffers::new(&grid);
+        let mut rhs = RhsDiagnosticsBuffers::new_disabled();
+        if cfg
+            .rhs_diagnostics
+            .as_ref()
+            .map(|r| r.enabled)
+            .unwrap_or(false)
+        {
+            rhs.set_enabled(true, &grid);
+        }
         let nt = grid.nt();
         let mut engine = Self {
             cfg,
@@ -125,6 +136,7 @@ impl ShelEngine {
             tracer,
             ws,
             diag,
+            rhs,
             f32_scratch: vec![0.0; nt],
         };
         engine.compute_diagnostics();
@@ -254,6 +266,33 @@ impl ShelEngine {
             self.step_count,
             self.sim_time,
         );
+        if self.rhs.enabled {
+            let (face_mask_u, face_mask_v) = if self.cfg.wetting_drying.enabled {
+                (&self.ws.wet_u[..], &self.ws.wet_v[..])
+            } else {
+                (&self.grid.mask_u[..], &self.grid.mask_v[..])
+            };
+            compute_rhs_balance(
+                &mut self.rhs,
+                &self.eta,
+                &self.h,
+                &self.u,
+                &self.v,
+                &self.ws.h_old,
+                &self.ws.u_old,
+                &self.ws.v_old,
+                face_mask_u,
+                face_mask_v,
+                &self.grid,
+                &self.cfg.physics,
+            );
+        }
+    }
+
+    /// CONTRACTS_V2 (A4): Toggle live per-term momentum RHS force-balance capture.
+    /// Zero allocation and zero runtime overhead when `enabled == false`.
+    pub fn set_rhs_diagnostics_enabled(&mut self, enabled: bool) {
+        self.rhs.set_enabled(enabled, &self.grid);
     }
 
     pub fn telemetry_json(&self) -> String {
@@ -307,6 +346,11 @@ impl ShelEngine {
             13 => {
                 for (dst, &src) in self.f32_scratch.iter_mut().zip(self.diag.wet_mask.iter()) {
                     *dst = src as f32;
+                }
+            }
+            20..=33 => {
+                if !self.rhs.copy_field_f32(field_id, &mut self.f32_scratch) {
+                    self.f32_scratch.fill(0.0);
                 }
             }
             _ => {

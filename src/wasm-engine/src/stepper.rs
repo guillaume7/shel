@@ -4,6 +4,7 @@
 
 use crate::config::ScenarioConfig;
 use crate::continuity::compute_continuity_rhs;
+use crate::fv_riemann::{step_fv_riemann, FvFluxScheme, FvWorkspace};
 use crate::grid::Grid;
 use crate::momentum::{compute_momentum_rhs, step_velocities_conservative};
 use crate::obc::{apply_eta_bc_per_side, apply_momentum_bc_per_side, apply_sponge_layers};
@@ -51,6 +52,9 @@ pub struct SolverWorkspace {
     pub rk_h: Vec<f64>,
     pub rk_u: Vec<f64>,
     pub rk_v: Vec<f64>,
+
+    // A3: Lazy-allocated Finite-Volume Godunov workspace (zero overhead for Leapfrog/RK2)
+    pub fv_ws: Option<FvWorkspace>,
 }
 
 impl SolverWorkspace {
@@ -93,6 +97,7 @@ impl SolverWorkspace {
             rk_h: vec![0.0; nt],
             rk_u: vec![0.0; nu],
             rk_v: vec![0.0; nv],
+            fv_ws: None,
         }
     }
 
@@ -109,6 +114,9 @@ impl SolverWorkspace {
         self.u_avg.copy_from_slice(u);
         self.v_avg.copy_from_slice(v);
         self.tracer_next_time = 2.0 * dt;
+        if let Some(fv) = self.fv_ws.as_mut() {
+            fv.reset();
+        }
     }
 }
 
@@ -133,7 +141,17 @@ pub fn step_once(
     let dt = cfg.time.dt;
     let t_next = *sim_time + dt;
 
-    if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
+    if cfg.time.integrator.eq_ignore_ascii_case("fv_hll") {
+        let fv_ws = ws.fv_ws.get_or_insert_with(|| FvWorkspace::new(grid));
+        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Hll) {
+            return false;
+        }
+    } else if cfg.time.integrator.eq_ignore_ascii_case("fv_rusanov") {
+        let fv_ws = ws.fv_ws.get_or_insert_with(|| FvWorkspace::new(grid));
+        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Rusanov) {
+            return false;
+        }
+    } else if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
         advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next);
     } else {
         advance_leapfrog_asselin(eta, h, u, v, d, ws, grid, cfg, dt, t_next);
