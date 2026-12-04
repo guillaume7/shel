@@ -452,6 +452,14 @@ ctx.onmessage = (ev: MessageEvent<WorkerCommand>) => {
         case 'EXPORT_SNAPSHOT':
           handleExportSnapshot();
           break;
+        case 'SET_RHS_ENABLED':
+          if (engine && typeof engine.set_rhs_diagnostics_enabled === 'function') {
+            engine.set_rhs_diagnostics_enabled(cmd.enabled);
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
+          }
+          break;
       }
     })
     .catch((err) => {

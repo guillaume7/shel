@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Check, Copy, Download, Link2, Sparkles, Upload, X } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
+import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import {
   decodeScenarioFromUrlToken,
   encodeScenarioToUrlToken,
@@ -328,6 +329,58 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
           );
         })}
       </div>
+
+      {/* Extension Preset Packs (e.g., Wave 3 A3 Finite-Volume Shock Presets) */}
+      {labExtensionRegistry.listPresetPacks().map((pack) => (
+        <div key={pack.id} className="space-y-2 pt-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+              {pack.label}
+            </h4>
+            <span className="font-mono text-[10px] text-slate-500">
+              {pack.presets.length} presets
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {pack.presets.map((p) => {
+              const isSelected = scenario.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectScenario(structuredClone(p));
+                    flashStatus(`Loaded preset: ${p.name}`);
+                  }}
+                  className={`group flex flex-col justify-between rounded-lg border p-3 text-left transition ${
+                    isSelected
+                      ? 'border-amber-400 bg-amber-950/30 shadow-md shadow-amber-950/40'
+                      : 'border-slate-800 bg-slate-900/70 hover:border-amber-500/50 hover:bg-slate-800/80'
+                  }`}
+                  data-testid={`preset-card-${p.id}`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-amber-300">
+                        {p.time.integrator.toUpperCase()}
+                      </span>
+                      <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                        Finite Volume
+                      </span>
+                    </div>
+                    <div className="mt-1 text-sm font-semibold text-slate-100 group-hover:text-white">
+                      {p.name}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                      {p.description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

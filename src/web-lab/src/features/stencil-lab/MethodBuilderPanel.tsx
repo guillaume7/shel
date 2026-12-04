@@ -121,7 +121,11 @@ export function MethodBuilderPanel({
         subTerm: 'full',
         topology: 'open',
         boundaryMask: bit,
-        openBcScheme: spongeEnabled ? 'sponge' : kind,
+        openBcScheme: spongeEnabled
+          ? 'sponge'
+          : kind === 'radiative' || kind === 'flather' || kind === 'neumann'
+            ? kind
+            : 'flather',
       });
     }
   };

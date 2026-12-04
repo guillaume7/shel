@@ -136,6 +136,14 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
             custom_tracer: None,
             adaptive_dttr: false,
         },
+        finite_volume: None,
+        rhs_diagnostics: None,
+        wind_pattern: None,
+        background_inflow: None,
+        bathymetry_meta: None,
+        drifters: None,
+        dye_emitters: Vec::new(),
+        two_layer: None,
     }
 }
 
@@ -343,6 +351,14 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
             custom_tracer: None,
             adaptive_dttr: false,
         },
+        finite_volume: None,
+        rhs_diagnostics: None,
+        wind_pattern: None,
+        background_inflow: None,
+        bathymetry_meta: None,
+        drifters: None,
+        dye_emitters: Vec::new(),
+        two_layer: None,
     };
 
     let mut eng = ShelEngine::from_config(cfg);

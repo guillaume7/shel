@@ -110,6 +110,10 @@ function boundaryStyle(kind: BoundaryKind): { color: string; short: string; dash
       return { color: '#22d3ee', short: 'FLATHER', dashed: false, open: true };
     case 'neumann':
       return { color: '#a78bfa', short: 'NEUMANN', dashed: true, open: true };
+    case 'periodic':
+      return { color: '#f472b6', short: 'PERIODIC', dashed: true, open: true };
+    case 'inflow_geostrophic':
+      return { color: '#34d399', short: 'INFLOW', dashed: false, open: true };
   }
 }
 

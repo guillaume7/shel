@@ -1,6 +1,6 @@
 # SHEL Numerical Laboratory — Multi-Session Concurrent Roadmap (Waves 3 & 4: `A1–A4` & `B1–B4`)
 
-**Status:** Planned & Ready for Execution  
+**Status:** Wave 3 (`C2` + `A1–A4`) **DONE** (`16/16` Rust, `134/134` Vitest, `152.5 KB` gzipped WASM); Wave 4 (`B1–B4`) Ready for Execution  
 **Authority Branch:** `develop` (releases merge to `master` → Cloudflare Workers Production + GitHub Pages mirror)  
 **Prerequisites:**
 1. Wave 1–2 (`S0–S5`) complete (`8/8` Rust golden parity tests, `49/49` Vitest tests, dual-colormap 2D WebGL2 + 3D Three.js live).

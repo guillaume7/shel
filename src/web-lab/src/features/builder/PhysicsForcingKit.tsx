@@ -9,6 +9,7 @@ import type {
   ViscosityScheme,
   WindScheme,
 } from '../../contracts';
+import { FvSolverControlsCard } from '../fv-controls';
 import { CflGuardBanner } from './CflGuardBanner';
 import {
   computeWindStress,
@@ -563,6 +564,9 @@ export function PhysicsForcingKit({
           </div>
         )}
       </section>
+
+      {/* 5. Shock-Capturing Finite-Volume Godunov Solver (Wave 3 A3) */}
+      <FvSolverControlsCard scenario={scenario} onChangeScenario={onChangeScenario} />
     </div>
   );
 }

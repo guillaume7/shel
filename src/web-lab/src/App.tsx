@@ -18,8 +18,12 @@ import { ModelBuilderWorkspace } from './features/builder';
 import { TelemetryLabWorkspace } from './features/telemetry';
 import { StencilLabWorkspace } from './features/stencil-lab';
 import { LexiconDrawer, LexiconWorkspace } from './features/lexicon';
+import { labExtensionRegistry } from './app/labExtensionRegistry';
+import { registerWave3Extensions } from './app/registerExtensions';
 import { useShelAiIntegration } from './app/useShelAiIntegration';
 import { LabProvider, useLabStore, type LabTab } from './state/labStore';
+
+registerWave3Extensions();
 import {
   isAnalyticsConfigured,
   isAnalyticsOptedOut,
@@ -61,6 +65,8 @@ const DEFAULT_LEXICON_BY_TAB: Record<LabTab, string> = {
   telemetry: 'var-cfl',
   stencil: 'algo-cgrid',
   lexicon: 'eq-continuity',
+  'twin-diff': 'algo-cgrid',
+  'dispersion-lab': 'var-cfl',
 };
 
 function LabShell() {
@@ -165,6 +171,29 @@ function LabShell() {
               {t.icon}
               <span className="hidden md:inline">{t.label}</span>
               <span className="md:hidden">{t.shortLabel}</span>
+            </button>
+          ))}
+          {labExtensionRegistry.listWorkspaceTabs().map((ext, idx) => (
+            <button
+              key={ext.id}
+              type="button"
+              data-testid={`nav-tab-${ext.id}`}
+              data-shel-handle={ext.domHandle}
+              onClick={() => setTab(ext.id as LabTab)}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                tab === ext.id
+                  ? 'bg-cyan-600 text-white shadow'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <span>
+                {5 + idx}. {ext.label}
+              </span>
+              {ext.badge && (
+                <span className="rounded bg-slate-950/60 px-1 py-0.5 font-mono text-[9px] text-cyan-200">
+                  {ext.badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -361,6 +390,11 @@ function LabShell() {
         {tab === 'lexicon' && (
           <LexiconWorkspace selectedId={lexiconSelectedId} onOpenStencil={openStencilLab} />
         )}
+        {labExtensionRegistry.listWorkspaceTabs().map((ext) => {
+          if (tab !== ext.id) return null;
+          const ExtComponent = ext.component;
+          return <ExtComponent key={ext.id} />;
+        })}
       </main>
 
       {/* Slide-Over Contextual Reference Drawer */}

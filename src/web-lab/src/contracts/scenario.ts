@@ -10,14 +10,23 @@ export type BoundaryKind =
   | 'closed_freeslip'
   | 'radiative'
   | 'flather'
-  | 'neumann';
+  | 'neumann'
+  | 'periodic'
+  | 'inflow_geostrophic';
 
-export type IntegratorKind = 'leapfrog_asselin' | 'rk2_heun';
+export type BoundaryKindV2 = BoundaryKind;
+
+export type IntegratorKind = 'leapfrog_asselin' | 'rk2_heun' | 'fv_rusanov' | 'fv_hll';
 export type CoriolisMode = 'f_plane' | 'beta_plane';
 export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
 export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first';
 export type BottomFrictionScheme = 'none' | 'linear' | 'loglaw_matlab';
 export type WindScheme = 'matlab_piecewise' | 'constant_cd';
+export type WindPattern =
+  | 'uniform'
+  | 'double_gyre_sinusoidal'
+  | 'single_gyre_cosine'
+  | 'zonal_channel_jet';
 export type OpenBoundaryNumerics = 'matlab' | 'legacy';
 
 export type BathymetryPreset =
@@ -37,7 +46,101 @@ export type ElevationPreset =
   | 'dam_break'
   | 'plane_wave'
   | 'geostrophic_from_u'
+  | 'coastal_kelvin_pulse'
+  | 'equatorial_kelvin'
   | 'custom';
+
+export interface ImportedBathymetryMeta {
+  sourceName: string;
+  format: 'esri_asc' | 'geotiff' | 'png_heightmap' | 'csv' | 'bundled_tile';
+  lonMinDeg?: number;
+  lonMaxDeg?: number;
+  latMinDeg?: number;
+  latMaxDeg?: number;
+  verticalOffsetM: number;
+  landThresholdM: number;
+}
+
+export interface FiniteVolumeConfig {
+  reconstruction: 'piecewise_constant' | 'muscl_minmod';
+  wellBalanced: boolean;
+  dryTolerance: number;
+}
+
+export interface RhsWakeBox {
+  ixMin: number;
+  ixMax: number;
+  iyMin: number;
+  iyMax: number;
+}
+
+export interface RhsDiagnosticsConfig {
+  enabled: boolean;
+  /** Optional interior wake-box bounds (excludes boundary sponge corners from enstrophy/OW/vorticity stats) */
+  wakeBox?: RhsWakeBox;
+  /** Track zonal section volume flux Q(x,t) = ∫ H u dy at specified x-indices & island lift/drag C_L, C_D */
+  sectionFluxIndices?: number[];
+}
+
+export interface WindPatternConfig {
+  kind: WindPattern;
+  tau0: number;
+  gyreLobes?: number;
+}
+
+export interface BackgroundInflowConfig {
+  enabled: boolean;
+  u0: number;
+  v0?: number;
+  geostrophicEta: boolean;
+}
+
+export interface DriftersConfig {
+  enabled: boolean;
+  maxCount: number;
+  trailLength: number;
+  initPattern: 'none' | 'grid_5x5' | 'cross_transect' | 'eddy_ring';
+}
+
+export interface DyeEmitterConfig {
+  enabled: boolean;
+  kind: 'point' | 'vertical_line';
+  xMeters: number;
+  yMeters: number;
+  halfLengthM?: number;
+  radiusM: number;
+  concentration: number;
+}
+
+export interface TwoLayerConfig {
+  enabled: boolean;
+  rho1: number;
+  rho2: number;
+  upperLayerRestDepth: number;
+  interfacialDrag: number;
+  initialInterfacePreset: 'flat' | 'gaussian_pycnocline' | 'internal_kelvin' | 'shear_jet';
+  interfaceAmp: number;
+  interfaceSigma: number;
+}
+
+export interface ScenarioConfigV2Extensions {
+  /** A3: Finite-volume reconstruction & hydrostatic well-balancing options */
+  finiteVolume?: FiniteVolumeConfig;
+  /** A4: Capture per-term momentum RHS buffers + optional wake/channel validation diagnostics */
+  rhsDiagnostics?: RhsDiagnosticsConfig;
+  /** B1: Spatial wind curl pattern (defaults to 'uniform' for v1 configs) */
+  windPattern?: WindPatternConfig;
+  /** B1: Steady background channel inflow (U0, V0, optional geostrophic cross-channel eta_geo(y)) */
+  backgroundInflow?: BackgroundInflowConfig;
+  /** B2: Metadata attached when bathymetry.preset === 'custom' via importer */
+  bathymetryMeta?: ImportedBathymetryMeta;
+  /** B3: Initial Lagrangian drifter deployment */
+  drifters?: DriftersConfig;
+  /** B3: Continuous tracer dye emitter(s) */
+  dyeEmitters?: DyeEmitterConfig[];
+  /** B4: Opt-in 2-layer reduced-gravity baroclinic solver */
+  twoLayer?: TwoLayerConfig;
+}
 
 export type VelocityPreset = 'zero' | 'geostrophic_gyre' | 'uniform_jet' | 'solid_body';
 export type TracerPreset = 'cylinder' | 'gaussian' | 'stripe' | 'custom';
@@ -62,7 +165,7 @@ export interface SideBoundaryConfig {
   externalEta: ExternalEtaConfig;
 }
 
-export interface ScenarioConfig {
+export interface ScenarioConfig extends ScenarioConfigV2Extensions {
   schemaVersion: 'shel-scenario/v1';
   id: string;
   name: string;

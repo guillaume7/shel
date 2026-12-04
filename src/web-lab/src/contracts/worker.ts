@@ -4,7 +4,7 @@
 
 import type { ScenarioConfig } from './scenario';
 
-export type FieldKey =
+export type CoreFieldKey =
   | 'eta'
   | 'H'
   | 'd'
@@ -20,7 +20,36 @@ export type FieldKey =
   | 'tracer'
   | 'wet_mask';
 
+export type RhsFieldKey =
+  | 'rhs_pg_x'
+  | 'rhs_pg_y'
+  | 'rhs_cor_x'
+  | 'rhs_cor_y'
+  | 'rhs_adv_x'
+  | 'rhs_adv_y'
+  | 'rhs_visc_x'
+  | 'rhs_visc_y'
+  | 'rhs_wind_x'
+  | 'rhs_wind_y'
+  | 'rhs_bot_x'
+  | 'rhs_bot_y'
+  | 'geostrophic_residual'
+  | 'rossby_local';
+
+export type BaroclinicFieldKey =
+  | 'eta2'
+  | 'h1'
+  | 'h2'
+  | 'u2_t'
+  | 'v2_t'
+  | 'baroclinic_shear'
+  | 'pv_layer1'
+  | 'pv_layer2';
+
+export type FieldKey = CoreFieldKey | RhsFieldKey | BaroclinicFieldKey;
+
 export const FIELD_ID_MAP: Record<FieldKey, number> = {
+  // v1 immutable block (0..13)
   eta: 0,
   H: 1,
   d: 2,
@@ -35,6 +64,30 @@ export const FIELD_ID_MAP: Record<FieldKey, number> = {
   pv_t: 11,
   tracer: 12,
   wet_mask: 13,
+  // A4 RHS Force-Balance block (20..33)
+  rhs_pg_x: 20,
+  rhs_pg_y: 21,
+  rhs_cor_x: 22,
+  rhs_cor_y: 23,
+  rhs_adv_x: 24,
+  rhs_adv_y: 25,
+  rhs_visc_x: 26,
+  rhs_visc_y: 27,
+  rhs_wind_x: 28,
+  rhs_wind_y: 29,
+  rhs_bot_x: 30,
+  rhs_bot_y: 31,
+  geostrophic_residual: 32,
+  rossby_local: 33,
+  // B4 2-Layer Baroclinic block (40..47)
+  eta2: 40,
+  h1: 41,
+  h2: 42,
+  u2_t: 43,
+  v2_t: 44,
+  baroclinic_shear: 45,
+  pv_layer1: 46,
+  pv_layer2: 47,
 };
 
 export interface ScalarTelemetry {
@@ -88,6 +141,23 @@ export interface ReadyEvent {
   staticMask: Uint8Array;
 }
 
+export interface DrifterSnapshot {
+  /** Interleaved [x0, y0, x1, y1, ...] in meters */
+  positions: Float32Array;
+  /** Per-drifter sampled Okubo-Weiss Q for elliptic/hyperbolic coloring */
+  okuboWeiss: Float32Array;
+  /** Alive flag (1 = wet interior, 0 = exited/grounded) */
+  alive: Uint8Array;
+  count: number;
+}
+
+export interface BaroclinicEnergyTelemetry {
+  apeInternal: number;
+  ke1: number;
+  ke2: number;
+  rdInternal: number;
+}
+
 export interface FrameEvent {
   type: 'FRAME';
   step: number;
@@ -98,6 +168,8 @@ export interface FrameEvent {
   fields: Partial<Record<FieldKey, Float32Array>>;
   probeSamples: Record<string, ProbeSample>;
   stepMs: number;
+  drifters?: DrifterSnapshot;
+  baroclinicEnergy?: BaroclinicEnergyTelemetry;
 }
 
 export interface StatusEvent {
@@ -121,6 +193,39 @@ export interface SnapshotEvent {
 
 export type WorkerEvent = ReadyEvent | FrameEvent | StatusEvent | SnapshotEvent;
 
+export type LivePerturbation =
+  | {
+      kind: 'eta_pulse';
+      xMeters: number;
+      yMeters: number;
+      amplitudeM: number;
+      sigmaM: number;
+    }
+  | {
+      kind: 'tracer_plume';
+      xMeters: number;
+      yMeters: number;
+      concentration: number;
+      sigmaM: number;
+    }
+  | {
+      kind: 'moving_cyclone';
+      active: boolean;
+      xMeters: number;
+      yMeters: number;
+      vxMs: number;
+      vyMs: number;
+      maxWindMs: number;
+      radiusMaxWindM: number;
+      pressureDropHpa: number;
+    };
+
+export type WorkerCommandV2 =
+  | { type: 'INJECT_PERTURBATION'; perturbation: LivePerturbation }
+  | { type: 'SPAWN_DRIFTERS'; positions: Array<{ x: number; y: number }> }
+  | { type: 'CLEAR_DRIFTERS' }
+  | { type: 'SET_RHS_ENABLED'; enabled: boolean };
+
 export type WorkerCommand =
   | { type: 'INIT'; scenario: ScenarioConfig }
   | { type: 'PLAY'; stepsPerFrame: number; targetFps: number; activeFields: FieldKey[] }
@@ -128,7 +233,8 @@ export type WorkerCommand =
   | { type: 'STEP'; count: number; activeFields: FieldKey[] }
   | { type: 'SET_ACTIVE_FIELDS'; activeFields: FieldKey[] }
   | { type: 'SET_PROBES'; probes: MooringProbeSpec[] }
-  | { type: 'EXPORT_SNAPSHOT' };
+  | { type: 'EXPORT_SNAPSHOT' }
+  | WorkerCommandV2;
 
 export interface SimWorkerClient {
   readonly backendName: 'mock' | 'wasm';

@@ -95,6 +95,11 @@ export class WasmSimWorkerClient implements SimWorkerClient {
     this.post({ type: 'EXPORT_SNAPSHOT' });
   }
 
+  /** Dispatch CONTRACTS_V2 worker commands (e.g. SET_RHS_ENABLED, INJECT_PERTURBATION). */
+  postCommand(cmd: WorkerCommand): void {
+    this.post(cmd);
+  }
+
   subscribe(listener: (event: WorkerEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
