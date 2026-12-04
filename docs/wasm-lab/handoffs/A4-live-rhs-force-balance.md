@@ -48,7 +48,12 @@ Students can click any cell (or mooring probe) and watch a live **stacked horizo
      - `Ekman / Wind–Friction Balance`
      - `Inertia–Gravity Wave Transient`
      - `Nonlinear Advective Regime` ($\text{Ro}_{\text{loc}} > 0.3$)
-2. **`registerRhsInspector.ts`**: Clean registration helper for `labExtensionRegistry.ts`.
+2. **`WakeAndChannelDiagnosticsPanel.tsx`** *(AI Tutor Von Kármán Validation Upgrade)*:
+   - **Boundary-Masked Interior Wake-Box Stats:** Integrates enstrophy $Z_{\text{wake}}$, elliptic vortex fraction ($W < -0.2\sigma_W$), cyclone/anticyclone asymmetry ($|\zeta^+|/|\zeta^-|$), and inertial instability flag ($\zeta + f < 0$) strictly inside `wakeBox` so sponge corners never corrupt global metrics!
+   - **Mooring Strouhal FFT / PSD:** Computes live FFT of any mooring probe's signed $v(t)$ or $\zeta(t)$ and reports dominant shedding frequency $f_s$ and Strouhal number $\text{St} = f_s D / U_0$.
+   - **Section Flux Balance & Island $C_D(t), C_L(t)$:** Tracks $Q(x,t) = \int H u\,dy$ at inflow/outflow sections and integrates pressure + viscous force around any land island perimeter.
+   - **Centerline Hovmöller $(x,t)$ Diagram:** Compact space–time heatmap along a chosen transect row separating advecting vortices ($U_v$) from boundary-reflected gravity waves ($c = \sqrt{gH}$).
+3. **`registerRhsInspector.ts`**: Clean registration helper for `labExtensionRegistry.ts`.
 
 ---
 
