@@ -102,13 +102,23 @@ interface PendingApprovalState {
   resolve: (approved: boolean) => void;
 }
 
+function trimHistorySafely(messages: ChatTurnMessage[]): ChatTurnMessage[] {
+  const sliced = messages.filter((m) => m.role !== 'system').slice(-MAX_PERSISTED_MESSAGES);
+  // Ensure persisted history always starts on a clean user turn (never an orphaned assistant/tool turn)
+  let startIdx = 0;
+  while (startIdx < sliced.length && sliced[startIdx].role !== 'user') {
+    startIdx += 1;
+  }
+  return sliced.slice(startIdx);
+}
+
 function loadChatHistory(): ChatTurnMessage[] {
   try {
     if (typeof window === 'undefined') return [];
     const raw = window.localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as ChatTurnMessage[];
-    return Array.isArray(parsed) ? parsed.slice(-MAX_PERSISTED_MESSAGES) : [];
+    return Array.isArray(parsed) ? trimHistorySafely(parsed) : [];
   } catch {
     return [];
   }
@@ -117,7 +127,7 @@ function loadChatHistory(): ChatTurnMessage[] {
 function saveChatHistory(messages: ChatTurnMessage[]): void {
   try {
     if (typeof window === 'undefined') return;
-    const trimmed = messages.filter((m) => m.role !== 'system').slice(-MAX_PERSISTED_MESSAGES);
+    const trimmed = trimHistorySafely(messages);
     window.localStorage.setItem(CHAT_HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore storage quota errors
@@ -532,7 +542,7 @@ export function AiAssistantDrawer({
         brainStore,
         history: messages,
         userMessage: text,
-        maxToolRounds: 8,
+        maxToolRounds: 12,
         safeMode,
         signal: abortController.signal,
         requestConfirmation: (toolCall, handle) =>

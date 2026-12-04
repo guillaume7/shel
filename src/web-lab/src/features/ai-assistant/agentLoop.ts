@@ -11,6 +11,7 @@
 
 import type {
   AiHandleDescriptor,
+  LabSnapshotSummary,
   ShelLabAiBridge,
   SpotlightDirective,
 } from '../../contracts/aiHandles';
@@ -96,6 +97,40 @@ function mapHandlesToTools(handles: AiHandleDescriptor[]): ProviderToolDeclarati
   }));
 }
 
+function buildFallbackDebrief(
+  snapshot: LabSnapshotSummary,
+  toolExecutions: ToolExecutionRecord[],
+): string {
+  const s = snapshot.scenario;
+  const st = snapshot.stability;
+  const t = snapshot.telemetry;
+  const okCount = toolExecutions.filter((r) => r.ok).length;
+  const errCount = toolExecutions.filter((r) => !r.ok && !r.skipped).length;
+  const uniqueNames = Array.from(new Set(toolExecutions.map((r) => `\`${r.name}\``))).slice(0, 8);
+
+  const lines: string[] = [
+    '### Experiment Debrief',
+    `- **Actions executed:** ${toolExecutions.length} handle call${toolExecutions.length === 1 ? '' : 's'} (${okCount} succeeded${errCount > 0 ? `, ${errCount} failed` : ''}): ${uniqueNames.join(', ')}.`,
+    `- **Active setup:** **${s.name}** on a \`${s.nx}×${s.ny}\` grid (\`dx=${s.dx} m\`, \`dt=${s.dt} s\`, integrator \`${s.integrator}\`) — **CFL = ${st.cfl.toFixed(3)}** (${st.status.toUpperCase()}), simulation is currently **${snapshot.simState}**.`,
+  ];
+
+  if (t) {
+    lines.push(
+      `- **Latest telemetry:** step \`${t.step}\` (\`t = ${t.timeSec.toFixed(1)} s\`), \`max|eta| = ${t.maxEta.toFixed(4)} m\`, \`max|u| = ${t.maxSpeed.toFixed(4)} m/s\`, total energy \`${t.totalEnergy.toExponential(3)} J\`.`,
+    );
+  }
+
+  lines.push(
+    '',
+    '### Suggested Next Steps',
+    '1. Inspect the 2D/3D viewport fields (e.g., `eta`, `speed`, `curl_t`, `okubo_weiss`, or `tracer`) to verify the evolving flow.',
+    '2. Open the **Force Balance** drawer or sample a transect to diagnose momentum balance and wave/wake structure.',
+    '3. Ask me to tune parameters, compare two setups in **Twin Diff [A/B]**, or log this run to your Second Brain.',
+  );
+
+  return lines.join('\n');
+}
+
 export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoopResult> {
   const {
     adapter,
@@ -104,7 +139,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     brainStore,
     history,
     userMessage,
-    maxToolRounds = 8,
+    maxToolRounds = 12,
     safeMode = false,
     signal,
     requestConfirmation,
@@ -127,6 +162,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   const toolExecutions: ToolExecutionRecord[] = [];
   let roundsUsed = 0;
   let finalText = '';
+  let hasClosingDebrief = false;
 
   if (signal?.aborted) {
     return {
@@ -199,21 +235,44 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         };
       }
 
-      const assistantMsg: ChatTurnMessage = {
-        id: makeId('asst'),
-        role: 'assistant',
-        content: completion.text,
-        timestamp: new Date().toISOString(),
-        toolCalls: completion.toolCalls.length > 0 ? completion.toolCalls : undefined,
-      };
-      workingMessages.push(assistantMsg);
-      onMessagesUpdate?.([...workingMessages]);
-
-      if (completion.text) {
-        finalText = completion.text;
-      }
+      const trimmedText = completion.text.trim();
 
       if (completion.toolCalls.length === 0) {
+        if (trimmedText.length > 0) {
+          const assistantMsg: ChatTurnMessage = {
+            id: makeId('asst'),
+            role: 'assistant',
+            content: completion.text,
+            timestamp: new Date().toISOString(),
+          };
+          workingMessages.push(assistantMsg);
+          onMessagesUpdate?.([...workingMessages]);
+          finalText = completion.text;
+          hasClosingDebrief = true;
+          return {
+            messages: workingMessages,
+            finalText,
+            toolExecutions,
+            roundsUsed,
+            aborted: false,
+            ragHits,
+          };
+        }
+
+        // Model stopped without calling tools AND without visible text (e.g. Gemini thinking-only turn).
+        // If tools were executed earlier in this turn, break into the mandatory closing debrief step.
+        if (toolExecutions.length > 0) {
+          break;
+        }
+
+        const emptyAssistantMsg: ChatTurnMessage = {
+          id: makeId('asst'),
+          role: 'assistant',
+          content: completion.text,
+          timestamp: new Date().toISOString(),
+        };
+        workingMessages.push(emptyAssistantMsg);
+        onMessagesUpdate?.([...workingMessages]);
         return {
           messages: workingMessages,
           finalText,
@@ -222,6 +281,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           aborted: false,
           ragHits,
         };
+      }
+
+      hasClosingDebrief = false;
+      const assistantMsg: ChatTurnMessage = {
+        id: makeId('asst'),
+        role: 'assistant',
+        content: completion.text,
+        timestamp: new Date().toISOString(),
+        toolCalls: completion.toolCalls,
+      };
+      workingMessages.push(assistantMsg);
+      onMessagesUpdate?.([...workingMessages]);
+
+      if (trimmedText.length > 0) {
+        finalText = completion.text;
       }
 
       for (const toolCall of completion.toolCalls) {
@@ -347,15 +421,20 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       }
     }
 
-    // Bounded loop reached maxToolRounds — request a concise wrap-up without tools if not aborted
-    if (!signal?.aborted) {
+    // Mandatory closing debrief when tools ran but the model stopped silently or hit maxToolRounds
+    if (!signal?.aborted && toolExecutions.length > 0 && !hasClosingDebrief) {
       const snapshot = bridge.describe();
+      const tools = mapHandlesToTools(bridge.listHandles());
+      const budgetNote =
+        roundsUsed >= maxToolRounds
+          ? 'Tool round budget reached. '
+          : 'All tool actions are complete. ';
       const wrapSystem: ChatTurnMessage = {
         id: 'system_live_context',
         role: 'system',
         content:
           buildSystemPrompt({ snapshot, ragHits, safeMode }) +
-          '\n\nTool round budget reached. Summarize what you have done and observed clearly without calling additional tools.',
+          `\n\n${budgetNote}Provide a concise closing debrief for the user now without calling any additional tools: (1) summarize what you configured or changed, (2) report the current lab state, stability (CFL), and key telemetry/visuals, and (3) suggest 2–3 concrete next steps.`,
         timestamp: new Date().toISOString(),
       };
       const finalCompletion = await adapter.complete({
@@ -363,16 +442,22 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         model: config.model,
         baseUrl: config.baseUrl,
         messages: [wrapSystem, ...workingMessages],
-        tools: [],
+        tools,
+        toolChoice: 'none',
         signal,
         onTokenDelta: onStreamDelta,
       });
-      if (finalCompletion.text) {
-        finalText = finalCompletion.text;
+
+      if (!signal?.aborted) {
+        const debriefText =
+          finalCompletion.text.trim().length > 0
+            ? finalCompletion.text
+            : buildFallbackDebrief(snapshot, toolExecutions);
+        finalText = debriefText;
         workingMessages.push({
           id: makeId('asst'),
           role: 'assistant',
-          content: finalCompletion.text,
+          content: debriefText,
           timestamp: new Date().toISOString(),
         });
         onMessagesUpdate?.([...workingMessages]);

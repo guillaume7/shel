@@ -80,6 +80,8 @@ export interface AiProviderAdapter {
     baseUrl?: string;
     messages: ChatTurnMessage[];
     tools: ProviderToolDeclaration[];
+    /** `'none'` keeps tool schemas valid for prior tool history while forcing a text-only response. */
+    toolChoice?: 'auto' | 'none';
     signal?: AbortSignal;
     onTokenDelta?: (delta: string) => void;
   }): Promise<ProviderCompletionResponse>;
