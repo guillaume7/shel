@@ -231,6 +231,9 @@ pub fn apply_momentum_bc_per_side(
                     );
                 }
             }
+            "periodic" | "inflow_geostrophic" => {
+                // Handled by `forcing_presets::apply_periodic_ew_*` and `apply_geostrophic_inflow_obc`.
+            }
             _ => {
                 apply_closed_normal(u_np1, v_np1, grid, side_name);
             }
@@ -252,6 +255,11 @@ pub fn apply_sponge_layers(
 
     for side_name in ["south", "north", "west", "east"] {
         let scfg = bc.side(side_name);
+        if scfg.kind.eq_ignore_ascii_case("periodic")
+            || scfg.kind.eq_ignore_ascii_case("inflow_geostrophic")
+        {
+            continue;
+        }
         if !scfg.sponge.enabled || scfg.sponge.width_cells == 0 || scfg.sponge.gamma <= 0.0 {
             continue;
         }

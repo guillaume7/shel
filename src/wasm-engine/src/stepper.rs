@@ -4,9 +4,14 @@
 
 use crate::config::ScenarioConfig;
 use crate::continuity::compute_continuity_rhs;
+use crate::forcing_presets::{
+    apply_geostrophic_inflow_obc, apply_periodic_ew_eta, apply_periodic_ew_uv,
+    has_inflow_geostrophic, is_periodic_ew, wind_stress_u_at, wind_stress_v_at,
+};
 use crate::fv_riemann::{step_fv_riemann, FvFluxScheme, FvWorkspace};
 use crate::grid::Grid;
-use crate::momentum::{compute_momentum_rhs, step_velocities_conservative};
+use crate::live_perturb::{apply_dye_emitters, MovingCyclone};
+use crate::momentum::{compute_momentum_rhs, compute_wind_stress, step_velocities_conservative};
 use crate::obc::{apply_eta_bc_per_side, apply_momentum_bc_per_side, apply_sponge_layers};
 use crate::tracer::{compute_tracer_ft, compute_tracer_step_dt, update_running_velocity_average};
 use crate::wetdry::{
@@ -138,8 +143,44 @@ pub fn step_once(
     sim_time: &mut f64,
     tracer_steps: &mut u64,
 ) -> bool {
+    step_once_with_cyclone(
+        eta,
+        h,
+        u,
+        v,
+        d,
+        tracer,
+        ws,
+        grid,
+        cfg,
+        step_count,
+        sim_time,
+        tracer_steps,
+        None,
+    )
+}
+
+/// Wave 4 extension of `step_once` supporting optional live moving cyclone forcing
+/// and continuous passive-tracer dye emitters.
+#[allow(clippy::too_many_arguments)]
+pub fn step_once_with_cyclone(
+    eta: &mut [f64],
+    h: &mut [f64],
+    u: &mut [f64],
+    v: &mut [f64],
+    d: &[f64],
+    tracer: &mut [f64],
+    ws: &mut SolverWorkspace,
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+    step_count: &mut u64,
+    sim_time: &mut f64,
+    tracer_steps: &mut u64,
+    mut cyclone: Option<&mut MovingCyclone>,
+) -> bool {
     let dt = cfg.time.dt;
     let t_next = *sim_time + dt;
+    let cyc_ref = cyclone.as_deref();
 
     if cfg.time.integrator.eq_ignore_ascii_case("fv_hll") {
         let fv_ws = ws.fv_ws.get_or_insert_with(|| FvWorkspace::new(grid));
@@ -152,9 +193,13 @@ pub fn step_once(
             return false;
         }
     } else if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
-        advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next);
+        advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
     } else {
-        advance_leapfrog_asselin(eta, h, u, v, d, ws, grid, cfg, dt, t_next);
+        advance_leapfrog_asselin(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
+    }
+
+    if let Some(cyc) = cyclone.as_deref_mut() {
+        cyc.advance(dt, grid);
     }
 
     *sim_time += dt;
@@ -179,6 +224,10 @@ pub fn step_once(
         } else {
             (&grid.mask_t[..], &grid.mask_u[..], &grid.mask_v[..])
         };
+
+        if !cfg.dye_emitters.is_empty() {
+            apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
+        }
 
         if cfg.tracer.adaptive_dttr {
             if *sim_time >= ws.tracer_next_time {
@@ -224,6 +273,10 @@ pub fn step_once(
             );
             *tracer_steps += 1;
         }
+
+        if !cfg.dye_emitters.is_empty() {
+            apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
+        }
     }
 
     // Running time-averaged velocity (updated AFTER tracer step, matching model_runner.py)
@@ -233,6 +286,122 @@ pub fn step_once(
     eta.iter().all(|x| x.is_finite())
         && u.iter().all(|x| x.is_finite())
         && v.iter().all(|x| x.is_finite())
+}
+
+/// Apply Wave 4 spatial wind stress (`B1`) and active moving Holland cyclone forcing (`B3`)
+/// onto momentum RHS buffers without altering canonical v1 uniform-wind parity.
+#[allow(clippy::too_many_arguments)]
+fn apply_wave4_momentum_forcing(
+    rhs_u: &mut [f64],
+    rhs_v: &mut [f64],
+    h: &[f64],
+    face_mask_u: &[u8],
+    face_mask_v: &[u8],
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+    cyclone: Option<&MovingCyclone>,
+) {
+    let ny = grid.ny;
+    let nx = grid.nx;
+
+    // 1. Spatial wind pattern (B1: single_gyre_cosine, double_gyre_sinusoidal, zonal_channel_jet)
+    if cfg.physics.wind.enabled {
+        if let Some(ref wp) = cfg.wind_pattern {
+            let kind = wp.kind.to_ascii_lowercase();
+            if !kind.is_empty() && kind != "uniform" {
+                // Remove any uniform wind added by `compute_momentum_rhs` before applying spatial curl
+                let (unif_u, unif_v) = compute_wind_stress(
+                    cfg.physics.wind.u_wind,
+                    cfg.physics.wind.v_wind,
+                    cfg.physics.rho0,
+                    cfg.physics.wind.rho_air,
+                    &cfg.physics.wind.scheme,
+                );
+                for j in 0..ny {
+                    for i in 0..=nx {
+                        let iu = grid.idx_u(j, i);
+                        let m = face_mask_u[iu] as f64;
+                        if m != 0.0 {
+                            rhs_u[iu] += m * (wind_stress_u_at(j, i, grid, cfg) - unif_u);
+                        }
+                    }
+                }
+                for j in 0..=ny {
+                    for i in 0..nx {
+                        let iv = grid.idx_v(j, i);
+                        let m = face_mask_v[iv] as f64;
+                        if m != 0.0 {
+                            rhs_v[iv] += m * (wind_stress_v_at(j, i, grid, cfg) - unif_v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Live moving tropical cyclone (B3: Holland wind stress + inverted-barometer pressure gradient)
+    if let Some(cyc) = cyclone {
+        if cyc.active {
+            let rho0 = cfg.physics.rho0.max(1.0);
+            let inv_rho0 = 1.0 / rho0;
+            let rho_air = cfg.physics.wind.rho_air;
+            for j in 0..ny {
+                let y_u = grid.y_origin + (j as f64 + 0.5) * grid.dy;
+                for i in 1..nx {
+                    let iu = grid.idx_u(j, i);
+                    let m = face_mask_u[iu] as f64;
+                    if m != 0.0 {
+                        let x_u = grid.x_origin + (i as f64) * grid.dx;
+                        let h_u = 0.5 * (h[grid.idx_t(j, i)] + h[grid.idx_t(j, i - 1)]);
+                        let (tx, _) = cyc.wind_stress_uv_at(x_u, y_u, rho_air);
+                        let pg_x = cyc.pressure_grad_x_at(x_u, y_u, rho0);
+                        rhs_u[iu] += m * (tx * inv_rho0 + h_u * pg_x);
+                    }
+                }
+            }
+            for j in 1..ny {
+                let y_v = grid.y_origin + (j as f64) * grid.dy;
+                for i in 0..nx {
+                    let iv = grid.idx_v(j, i);
+                    let m = face_mask_v[iv] as f64;
+                    if m != 0.0 {
+                        let x_v = grid.x_origin + (i as f64 + 0.5) * grid.dx;
+                        let h_v = 0.5 * (h[grid.idx_t(j, i)] + h[grid.idx_t(j - 1, i)]);
+                        let (_, ty) = cyc.wind_stress_uv_at(x_v, y_v, rho_air);
+                        let pg_y = cyc.pressure_grad_y_at(x_v, y_v, rho0);
+                        rhs_v[iv] += m * (ty * inv_rho0 + h_v * pg_y);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Apply Wave 4 `periodic` E-W channel wrap and `inflow_geostrophic` OBCs when configured.
+fn apply_wave4_obcs(
+    eta: &mut [f64],
+    u: &mut [f64],
+    v: &mut [f64],
+    h: &mut [f64],
+    d: &[f64],
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+) {
+    let mut touched = false;
+    if is_periodic_ew(cfg) {
+        apply_periodic_ew_eta(eta, grid);
+        apply_periodic_ew_uv(u, v, grid);
+        touched = true;
+    }
+    if has_inflow_geostrophic(cfg) {
+        apply_geostrophic_inflow_obc(eta, u, v, d, grid, cfg);
+        touched = true;
+    }
+    if touched {
+        for k in 0..grid.nt() {
+            h[k] = eta[k] + d[k];
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -247,6 +416,7 @@ fn advance_leapfrog_asselin(
     cfg: &ScenarioConfig,
     dt: f64,
     t_next: f64,
+    cyclone: Option<&MovingCyclone>,
 ) {
     let dt2 = 2.0 * dt;
     let wd_on = cfg.wetting_drying.enabled;
@@ -323,6 +493,16 @@ fn advance_leapfrog_asselin(
         grid,
         &cfg.physics,
     );
+    apply_wave4_momentum_forcing(
+        &mut ws.rhs_u,
+        &mut ws.rhs_v,
+        h,
+        fmu,
+        fmv,
+        grid,
+        cfg,
+        cyclone,
+    );
 
     step_velocities_conservative(
         &mut ws.u_new,
@@ -385,6 +565,15 @@ fn advance_leapfrog_asselin(
     for k in 0..nt {
         ws.h_new[k] = ws.eta_new[k] + d[k];
     }
+    apply_wave4_obcs(
+        &mut ws.eta_new,
+        &mut ws.u_new,
+        &mut ws.v_new,
+        &mut ws.h_new,
+        d,
+        grid,
+        cfg,
+    );
 
     if wd_on {
         compute_wet_masks(
@@ -443,6 +632,7 @@ fn advance_rk2_heun(
     cfg: &ScenarioConfig,
     dt: f64,
     t_next: f64,
+    cyclone: Option<&MovingCyclone>,
 ) {
     let wd_on = cfg.wetting_drying.enabled;
     let nt = grid.nt();
@@ -507,6 +697,16 @@ fn advance_rk2_heun(
         grid,
         &cfg.physics,
     );
+    apply_wave4_momentum_forcing(
+        &mut ws.rhs_u,
+        &mut ws.rhs_v,
+        h,
+        fmu1,
+        fmv1,
+        grid,
+        cfg,
+        cyclone,
+    );
     step_velocities_conservative(
         &mut ws.rk_u,
         &mut ws.rk_v,
@@ -565,6 +765,15 @@ fn advance_rk2_heun(
     for k in 0..nt {
         ws.rk_h[k] = ws.rk_eta[k] + d[k];
     }
+    apply_wave4_obcs(
+        &mut ws.rk_eta,
+        &mut ws.rk_u,
+        &mut ws.rk_v,
+        &mut ws.rk_h,
+        d,
+        grid,
+        cfg,
+    );
     if wd_on {
         compute_wet_masks(
             &mut ws.wet_t,
@@ -642,6 +851,16 @@ fn advance_rk2_heun(
         grid,
         &cfg.physics,
     );
+    apply_wave4_momentum_forcing(
+        &mut ws.rhs_u,
+        &mut ws.rhs_v,
+        &ws.rk_h,
+        fmu2,
+        fmv2,
+        grid,
+        cfg,
+        cyclone,
+    );
     step_velocities_conservative(
         &mut ws.u_new,
         &mut ws.v_new,
@@ -696,6 +915,15 @@ fn advance_rk2_heun(
         grid,
         &cfg.boundary_conditions,
         t_next,
+    );
+    apply_wave4_obcs(
+        &mut ws.eta_new,
+        &mut ws.u_new,
+        &mut ws.v_new,
+        &mut ws.h_new,
+        d,
+        grid,
+        cfg,
     );
 
     // Combine Heun average: y_{n+1} = 0.5 * (y_n + y_pred_next)

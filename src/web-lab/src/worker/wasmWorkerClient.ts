@@ -5,10 +5,12 @@
 
 import type {
   FieldKey,
+  LivePerturbation,
   MooringProbeSpec,
   ScenarioConfig,
   SimWorkerClient,
   WorkerCommand,
+  WorkerCommandV2,
   WorkerEvent,
 } from '../contracts';
 import { MockSimWorkerClient } from './mockWorkerClient';
@@ -98,6 +100,22 @@ export class WasmSimWorkerClient implements SimWorkerClient {
   /** Dispatch CONTRACTS_V2 worker commands (e.g. SET_RHS_ENABLED, INJECT_PERTURBATION). */
   postCommand(cmd: WorkerCommand): void {
     this.post(cmd);
+  }
+
+  sendCommand(cmd: WorkerCommandV2): void {
+    this.post(cmd);
+  }
+
+  injectPerturbation(perturbation: LivePerturbation): void {
+    this.post({ type: 'INJECT_PERTURBATION', perturbation });
+  }
+
+  spawnDrifters(positions: Array<{ x: number; y: number }>): void {
+    this.post({ type: 'SPAWN_DRIFTERS', positions });
+  }
+
+  clearDrifters(): void {
+    this.post({ type: 'CLEAR_DRIFTERS' });
   }
 
   subscribe(listener: (event: WorkerEvent) => void): () => void {

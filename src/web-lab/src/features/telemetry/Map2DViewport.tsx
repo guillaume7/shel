@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import {
   Crosshair,
@@ -82,6 +83,8 @@ export interface Map2DViewportProps {
   onRemoveProbe: (probeId: string) => void;
   onOpenLexicon: (entryId: string) => void;
   compact?: boolean;
+  /** Optional aligned overlay layer rendered inside the 2D canvas frame (e.g. Wave 4 B3 DrifterCanvasOverlay). */
+  canvasOverlay?: ReactNode;
 }
 
 interface StreamParticle {
@@ -145,6 +148,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       onRemoveProbe,
       onOpenLexicon,
       compact = false,
+      canvasOverlay,
     },
     ref,
   ) {
@@ -1057,6 +1061,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
                 if (draggingTransect) setDraggingTransect(false);
               }}
             />
+
+            {canvasOverlay}
 
             {/* OBC Side Badges */}
             {layers.obc && (

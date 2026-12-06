@@ -2,27 +2,42 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import {
   AlertTriangle,
   Camera,
+  Compass,
   Download,
   FastForward,
   Gauge,
   HelpCircle,
+  Layers,
   LayoutGrid,
   Pause,
   Play,
   RotateCcw,
   Sliders,
+  Sparkles,
   StepForward,
   X,
 } from 'lucide-react';
+import { BaroclinicControlDrawer } from '../baroclinic';
+import {
+  createDefaultPerturbToolSettings,
+  DrifterCanvasOverlay,
+  DriftersPerturbDrawer,
+  type ActiveCycloneVisual,
+  type InteractiveToolMode,
+  type PerturbToolSettings,
+} from '../drifters-perturb';
+import { GfdTheoryBadge } from '../presets-gfd';
 import { ForceBalanceDrawer } from '../rhs-inspector';
 import type {
   ExportedSnapshot,
   FieldKey,
   FrameEvent,
+  LivePerturbation,
   MooringProbeSpec,
   ScenarioConfig,
   SimWorkerClient,
   StatusEvent,
+  WorkerCommandV2,
 } from '../../contracts';
 import { formatSimTime } from './fieldMetadata';
 import {
@@ -47,6 +62,7 @@ import { TimeSeriesDashboard } from './TimeSeriesDashboard';
 import type { LiveTelemetryBridgeHandle } from '../../app/useShelAiIntegration';
 
 export type WorkspaceLayout = 'split' | '2d' | '3d' | 'telemetry';
+type ActiveSideDrawer = 'none' | 'rhs' | 'perturb' | 'baroclinic' | 'gfd';
 
 export interface TelemetryLabWorkspaceProps {
   scenario: ScenarioConfig;
@@ -75,7 +91,19 @@ export function TelemetryLabWorkspace({
   externalControllerRef,
 }: TelemetryLabWorkspaceProps) {
   const [layout, setLayout] = useState<WorkspaceLayout>('split');
-  const [rhsDrawerOpen, setRhsDrawerOpen] = useState<boolean>(false);
+  const [activeDrawer, setActiveDrawer] = useState<ActiveSideDrawer>('none');
+  const [perturbMode, setPerturbMode] = useState<InteractiveToolMode>('inspect');
+  const [perturbSettings] = useState<PerturbToolSettings>(() =>
+    createDefaultPerturbToolSettings({
+      nx: scenario.grid.nx,
+      ny: scenario.grid.ny,
+      dx: scenario.grid.dx,
+      dy: scenario.grid.dy,
+      xOrigin: scenario.grid.xOrigin,
+      yOrigin: scenario.grid.yOrigin,
+    }),
+  );
+  const [activeCyclone, setActiveCyclone] = useState<ActiveCycloneVisual | null>(null);
   const [simState, setSimState] = useState<StatusEvent['state']>('idle');
   const [statusMessage, setStatusMessage] = useState<string | undefined>(undefined);
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
@@ -168,15 +196,62 @@ export function TelemetryLabWorkspace({
     [workerClient.backendName],
   );
 
-  const activeFields = useMemo(
-    () =>
-      computeRequiredActiveFields(
-        active2DField,
-        active3DField,
-        layers.quivers,
-        layers.streamlines,
-      ),
-    [active2DField, active3DField, layers.quivers, layers.streamlines],
+  const activeFields = useMemo(() => {
+    const base = computeRequiredActiveFields(
+      active2DField,
+      active3DField,
+      layers.quivers,
+      layers.streamlines,
+    );
+    if (scenario.twoLayer?.enabled && !base.includes('eta2')) {
+      return [...base, 'eta2'] as FieldKey[];
+    }
+    return base;
+  }, [active2DField, active3DField, layers.quivers, layers.streamlines, scenario.twoLayer?.enabled]);
+
+  const sendWorkerV2 = useCallback(
+    (cmd: WorkerCommandV2) => {
+      const ext = workerClient as SimWorkerClient & {
+        postCommand?: (c: WorkerCommandV2) => void;
+        sendCommand?: (c: WorkerCommandV2) => void;
+      };
+      if (typeof ext.postCommand === 'function') {
+        ext.postCommand(cmd);
+      } else if (typeof ext.sendCommand === 'function') {
+        ext.sendCommand(cmd);
+      }
+    },
+    [workerClient],
+  );
+
+  const handleInjectPerturbation = useCallback(
+    (perturbation: LivePerturbation) => {
+      sendWorkerV2({ type: 'INJECT_PERTURBATION', perturbation });
+      if (perturbation.kind === 'moving_cyclone') {
+        setActiveCyclone(
+          perturbation.active
+            ? {
+                active: true,
+                xMeters: perturbation.xMeters,
+                yMeters: perturbation.yMeters,
+                vxMs: perturbation.vxMs,
+                vyMs: perturbation.vyMs,
+                radiusMaxWindM: perturbation.radiusMaxWindM,
+                maxWindMs: perturbation.maxWindMs,
+                pressureDropHpa: perturbation.pressureDropHpa,
+              }
+            : null,
+        );
+      }
+    },
+    [sendWorkerV2],
+  );
+
+  const handleSpawnDrifters = useCallback(
+    (positions: Array<{ x: number; y: number }>) => {
+      sendWorkerV2({ type: 'SPAWN_DRIFTERS', positions });
+    },
+    [sendWorkerV2],
   );
   const activeFieldsRef = useRef<FieldKey[]>(activeFields);
   activeFieldsRef.current = activeFields;
@@ -616,16 +691,65 @@ export function TelemetryLabWorkspace({
             type="button"
             data-testid="toggle-rhs-drawer-btn"
             data-shel-handle="telemetry.rhsDrawer"
-            onClick={() => setRhsDrawerOpen((prev) => !prev)}
+            onClick={() => setActiveDrawer((prev) => (prev === 'rhs' ? 'none' : 'rhs'))}
             title="Toggle Live Momentum RHS Force-Balance & Wake Diagnostics Drawer"
             className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-              rhsDrawerOpen
+              activeDrawer === 'rhs'
                 ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
                 : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
             }`}
           >
             <Gauge className="h-3 w-3" />
             Force Balance
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-perturb-drawer-btn"
+            data-shel-handle="telemetry.perturbDrawer"
+            onClick={() => setActiveDrawer((prev) => (prev === 'perturb' ? 'none' : 'perturb'))}
+            title="Live Perturbations (Wave, Dye, Cyclone) & Lagrangian RK4 Drifters"
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              activeDrawer === 'perturb' || perturbMode !== 'inspect'
+                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            Perturb/Drifters
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-baroclinic-drawer-btn"
+            data-shel-handle="telemetry.baroclinicDrawer"
+            onClick={() =>
+              setActiveDrawer((prev) => (prev === 'baroclinic' ? 'none' : 'baroclinic'))
+            }
+            title="Two-Layer Reduced-Gravity Baroclinic Mode (η₁, η₂)"
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              activeDrawer === 'baroclinic' || scenario.twoLayer?.enabled
+                ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            2-Layer
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-gfd-drawer-btn"
+            onClick={() => setActiveDrawer((prev) => (prev === 'gfd' ? 'none' : 'gfd'))}
+            title="Analytical GFD Length & Speed Scales (Rd, δS, δM, Leq)"
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              activeDrawer === 'gfd'
+                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <Compass className="h-3 w-3" />
+            GFD
           </button>
 
           <button
@@ -721,6 +845,29 @@ export function TelemetryLabWorkspace({
                 onAddProbe={handleAddProbe}
                 onRemoveProbe={handleRemoveProbe}
                 onOpenLexicon={onOpenLexicon}
+                canvasOverlay={
+                  perturbMode !== 'inspect' ||
+                  (displayedFrame?.drifters?.count ?? 0) > 0 ||
+                  activeCyclone?.active ? (
+                    <DrifterCanvasOverlay
+                      grid={{
+                        nx: gridState.nx,
+                        ny: gridState.ny,
+                        dx: gridState.dx,
+                        dy: gridState.dy,
+                        xOrigin: scenario.grid.xOrigin,
+                        yOrigin: scenario.grid.yOrigin,
+                      }}
+                      drifters={displayedFrame?.drifters ?? null}
+                      mode={perturbMode}
+                      settings={perturbSettings}
+                      activeCyclone={activeCyclone}
+                      onInjectPerturbation={handleInjectPerturbation}
+                      onSpawnDrifters={handleSpawnDrifters}
+                      onRequestTracerField={() => setActive2DField('tracer')}
+                    />
+                  ) : null
+                }
               />
             </div>
 
@@ -774,6 +921,29 @@ export function TelemetryLabWorkspace({
                 onAddProbe={handleAddProbe}
                 onRemoveProbe={handleRemoveProbe}
                 onOpenLexicon={onOpenLexicon}
+                canvasOverlay={
+                  perturbMode !== 'inspect' ||
+                  (displayedFrame?.drifters?.count ?? 0) > 0 ||
+                  activeCyclone?.active ? (
+                    <DrifterCanvasOverlay
+                      grid={{
+                        nx: gridState.nx,
+                        ny: gridState.ny,
+                        dx: gridState.dx,
+                        dy: gridState.dy,
+                        xOrigin: scenario.grid.xOrigin,
+                        yOrigin: scenario.grid.yOrigin,
+                      }}
+                      drifters={displayedFrame?.drifters ?? null}
+                      mode={perturbMode}
+                      settings={perturbSettings}
+                      activeCyclone={activeCyclone}
+                      onInjectPerturbation={handleInjectPerturbation}
+                      onSpawnDrifters={handleSpawnDrifters}
+                      onRequestTracerField={() => setActive2DField('tracer')}
+                    />
+                  ) : null
+                }
               />
             </div>
           </div>
@@ -814,34 +984,58 @@ export function TelemetryLabWorkspace({
         )}
       </div>
 
-      {/* Collapsible A4 Live RHS Force-Balance & Wake Diagnostics Drawer */}
-      {rhsDrawerOpen && (
+      {/* Collapsible Live Lab Extension Drawer (A4 Force Balance / B3 Perturb & Drifters / B4 2-Layer / B1 GFD Scales) */}
+      {activeDrawer !== 'none' && (
         <aside
-          aria-label="Live Momentum RHS Force-Balance Inspector"
+          aria-label="Live Lab Analysis Drawer"
           className="fixed bottom-0 right-0 top-12 z-30 flex w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 shadow-2xl backdrop-blur"
         >
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
             <div className="flex items-center gap-2">
-              <Gauge className="h-4 w-4 text-cyan-400" />
+              {activeDrawer === 'rhs' && <Gauge className="h-4 w-4 text-cyan-400" />}
+              {activeDrawer === 'perturb' && <Sparkles className="h-4 w-4 text-amber-400" />}
+              {activeDrawer === 'baroclinic' && <Layers className="h-4 w-4 text-indigo-400" />}
+              {activeDrawer === 'gfd' && <Compass className="h-4 w-4 text-emerald-400" />}
               <span className="text-xs font-semibold text-slate-100">
-                Momentum RHS Force-Balance &amp; Wake Inspector
+                {activeDrawer === 'rhs' && 'Momentum RHS Force-Balance & Wake Inspector'}
+                {activeDrawer === 'perturb' && 'Live Perturbations & Lagrangian RK4 Drifters'}
+                {activeDrawer === 'baroclinic' && 'Two-Layer Reduced-Gravity Baroclinic Mode'}
+                {activeDrawer === 'gfd' && 'GFD Analytical Scales (Rd, δS, δM, Leq)'}
               </span>
             </div>
             <button
               type="button"
-              onClick={() => setRhsDrawerOpen(false)}
+              onClick={() => setActiveDrawer('none')}
               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              aria-label="Close Force Balance Drawer"
+              aria-label="Close Live Lab Drawer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <ForceBalanceDrawer
-              scenarioOverride={scenario}
-              workerClientOverride={workerClient}
-              onSelectField={(field) => setActive2DField(field)}
-            />
+            {activeDrawer === 'rhs' && (
+              <ForceBalanceDrawer
+                scenarioOverride={scenario}
+                workerClientOverride={workerClient}
+                onSelectField={(field) => setActive2DField(field)}
+              />
+            )}
+            {activeDrawer === 'perturb' && (
+              <DriftersPerturbDrawer
+                scenarioOverride={scenario}
+                workerClientOverride={workerClient}
+                modeOverride={perturbMode}
+                onChangeModeOverride={setPerturbMode}
+              />
+            )}
+            {activeDrawer === 'baroclinic' && (
+              <BaroclinicControlDrawer
+                scenarioOverride={scenario}
+                workerClientOverride={workerClient}
+                onSelectField={(field) => setActive2DField(field)}
+              />
+            )}
+            {activeDrawer === 'gfd' && <GfdTheoryBadge scenario={scenario} />}
           </div>
         </aside>
       )}
