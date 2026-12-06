@@ -12,6 +12,8 @@
 import initWasm, { ShelEngine, type InitOutput } from '../wasm-pkg/shel_wasm_engine.js';
 import {
   FIELD_ID_MAP,
+  type BaroclinicEnergyTelemetry,
+  type DrifterSnapshot,
   type ExportedSnapshot,
   type FieldKey,
   type FrameEvent,
@@ -233,6 +235,61 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
 
   const probeSamples = sampleAllProbes(engine, telemetry.time);
 
+  // Wave 4 B3: Attach Lagrangian RK4 drifter snapshot when active
+  let drifters: DrifterSnapshot | undefined;
+  if (typeof engine.drifter_count === 'function' && engine.drifter_count() > 0) {
+    try {
+      const raw = JSON.parse(engine.drifter_snapshot_json()) as {
+        count?: number;
+        xMeters?: number[];
+        yMeters?: number[];
+        okuboWeiss?: number[];
+        alive?: number[];
+      };
+      const count = typeof raw.count === 'number' ? raw.count : 0;
+      if (count > 0 && Array.isArray(raw.xMeters) && Array.isArray(raw.yMeters)) {
+        const positions = new Float32Array(count * 2);
+        for (let k = 0; k < count; k += 1) {
+          positions[k * 2] = raw.xMeters[k] ?? 0;
+          positions[k * 2 + 1] = raw.yMeters[k] ?? 0;
+        }
+        const okuboWeiss = new Float32Array(raw.okuboWeiss ?? new Array(count).fill(0));
+        const alive = new Uint8Array(raw.alive ?? new Array(count).fill(1));
+        drifters = { count, positions, okuboWeiss, alive };
+        transfer.push(positions.buffer, okuboWeiss.buffer, alive.buffer);
+      }
+    } catch {
+      // Ignore malformed drifter snapshot
+    }
+  }
+
+  // Wave 4 B4: Attach two-layer baroclinic energy & internal Rossby radius telemetry when enabled
+  let baroclinicEnergy: BaroclinicEnergyTelemetry | undefined;
+  if (
+    currentScenario.twoLayer?.enabled &&
+    typeof engine.baroclinic_telemetry_json === 'function'
+  ) {
+    try {
+      const raw = JSON.parse(engine.baroclinic_telemetry_json()) as Record<string, unknown> | null;
+      if (raw && typeof raw === 'object') {
+        const num = (k: string, alt?: string) => {
+          const v = raw[k] ?? (alt ? raw[alt] : undefined);
+          return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+        };
+        baroclinicEnergy = {
+          apeInternal: num('apeInternal'),
+          ke1: num('ke1', 'keLayer1'),
+          ke2: num('ke2', 'keLayer2'),
+          rdInternal: num('rdInternal', 'baroclinicRdM'),
+          // Preserve extended camelCase keys for B4 drawer readouts
+          ...(raw as Partial<BaroclinicEnergyTelemetry>),
+        };
+      }
+    } catch {
+      // Ignore malformed baroclinic telemetry
+    }
+  }
+
   const frame: FrameEvent = {
     type: 'FRAME',
     step: Number(engine.step_count()),
@@ -243,6 +300,8 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     fields,
     probeSamples,
     stepMs,
+    ...(drifters ? { drifters } : {}),
+    ...(baroclinicEnergy ? { baroclinicEnergy } : {}),
   };
 
   postEvent(frame, transfer);
@@ -455,6 +514,31 @@ ctx.onmessage = (ev: MessageEvent<WorkerCommand>) => {
         case 'SET_RHS_ENABLED':
           if (engine && typeof engine.set_rhs_diagnostics_enabled === 'function') {
             engine.set_rhs_diagnostics_enabled(cmd.enabled);
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
+          }
+          break;
+        case 'INJECT_PERTURBATION':
+          if (engine && typeof engine.inject_perturbation_json === 'function') {
+            engine.inject_perturbation_json(JSON.stringify(cmd.perturbation));
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
+          }
+          break;
+        case 'SPAWN_DRIFTERS':
+          if (engine && typeof engine.spawn_drifters_json === 'function') {
+            const points = cmd.positions.map((p) => [p.x, p.y]);
+            engine.spawn_drifters_json(JSON.stringify({ points }));
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
+          }
+          break;
+        case 'CLEAR_DRIFTERS':
+          if (engine && typeof engine.clear_drifters === 'function') {
+            engine.clear_drifters();
             if (!running && !isUnstable) {
               emitCurrentFrame(0, true);
             }

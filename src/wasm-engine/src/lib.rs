@@ -10,25 +10,36 @@
 pub mod config;
 pub mod continuity;
 pub mod diagnostics;
+pub mod drifters;
+pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
 pub mod ic;
+pub mod live_perturb;
 pub mod momentum;
 pub mod obc;
 pub mod rhs_diagnostics;
 pub mod stepper;
 pub mod tracer;
+pub mod two_layer;
 pub mod wetdry;
 
 use config::{ProbeSample, ScalarTelemetry, ScenarioConfig};
 use diagnostics::{compute_all_diagnostics, DiagnosticsBuffers};
+use drifters::DrifterEnsemble;
+use forcing_presets::{build_coastal_kelvin_ic, build_equatorial_kelvin_ic};
 use grid::Grid;
 use ic::{
     build_bathymetry, build_elevation, build_tracer, build_velocities,
     make_geostrophic_level_from_u,
 };
+use live_perturb::{
+    apply_dye_emitters, inject_eta_pulse, inject_tracer_plume, LivePerturbationCmd, MovingCyclone,
+};
 use rhs_diagnostics::{compute_rhs_balance, RhsDiagnosticsBuffers};
-use stepper::{step_once, SolverWorkspace};
+use serde::{Deserialize, Serialize};
+use stepper::{step_once_with_cyclone, SolverWorkspace};
+use two_layer::TwoLayerState;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -47,6 +58,9 @@ pub struct ShelEngine {
     ws: SolverWorkspace,
     diag: DiagnosticsBuffers,
     rhs: RhsDiagnosticsBuffers,
+    cyclone: MovingCyclone,
+    drifters: DrifterEnsemble,
+    two_layer: Option<TwoLayerState>,
     f32_scratch: Vec<f32>,
 }
 
@@ -61,8 +75,23 @@ impl ShelEngine {
             cfg.wetting_drying.enabled,
         );
 
-        let mut eta = build_elevation(&cfg, &grid);
-        let (mut u, mut v) = build_velocities(&cfg, &grid, &eta);
+        let (mut eta, mut u, mut v) = if cfg
+            .initial_elevation
+            .preset
+            .eq_ignore_ascii_case("coastal_kelvin_pulse")
+        {
+            build_coastal_kelvin_ic(&grid, &cfg, &d)
+        } else if cfg
+            .initial_elevation
+            .preset
+            .eq_ignore_ascii_case("equatorial_kelvin")
+        {
+            build_equatorial_kelvin_ic(&grid, &cfg, &d)
+        } else {
+            let e = build_elevation(&cfg, &grid);
+            let (u0, v0) = build_velocities(&cfg, &grid, &e);
+            (e, u0, v0)
+        };
 
         // Optional MATLAB `makeGeostLevelFromU` reconstruction (depends on `u` and masks)
         if cfg
@@ -85,7 +114,7 @@ impl ShelEngine {
             }
         }
 
-        let tracer = build_tracer(&cfg, &grid);
+        let mut tracer = build_tracer(&cfg, &grid);
         let mut ws = SolverWorkspace::new(&grid, &eta, &h, &u, &v, cfg.time.dt);
 
         if cfg.wetting_drying.enabled {
@@ -110,6 +139,28 @@ impl ShelEngine {
             );
             ws.sync_from_state(&eta, &h, &u, &v, cfg.time.dt);
         }
+
+        // B4: Opt-in 2-layer reduced-gravity baroclinic solver (zero allocation when disabled)
+        let two_layer = TwoLayerState::new(&cfg, &grid, &d, &eta, &u, &v);
+        if let Some(ref tl) = two_layer {
+            tl.sync_to_barotropic(&mut eta, &mut h, &mut u, &mut v, &d);
+            ws.sync_from_state(&eta, &h, &u, &v, cfg.time.dt);
+        }
+
+        // B3: Initial continuous dye emitters & Lagrangian drifter ensemble
+        let wet_slice: &[u8] = if cfg.wetting_drying.enabled {
+            &ws.wet_t
+        } else {
+            &grid.mask_t
+        };
+        if cfg.tracer.enabled && !cfg.dye_emitters.is_empty() {
+            apply_dye_emitters(&mut tracer, wet_slice, &grid, &cfg.dye_emitters);
+        }
+        let drifters = if let Some(ref dcfg) = cfg.drifters {
+            DrifterEnsemble::init_from_config(dcfg, &grid, wet_slice)
+        } else {
+            DrifterEnsemble::default()
+        };
 
         let diag = DiagnosticsBuffers::new(&grid);
         let mut rhs = RhsDiagnosticsBuffers::new_disabled();
@@ -137,6 +188,9 @@ impl ShelEngine {
             ws,
             diag,
             rhs,
+            cyclone: MovingCyclone::default(),
+            drifters,
+            two_layer,
             f32_scratch: vec![0.0; nt],
         };
         engine.compute_diagnostics();
@@ -232,22 +286,55 @@ impl ShelEngine {
 
     pub fn step_n(&mut self, n_steps: u32) -> bool {
         for _ in 0..n_steps {
-            let ok = step_once(
-                &mut self.eta,
-                &mut self.h,
-                &mut self.u,
-                &mut self.v,
-                &self.d,
-                &mut self.tracer,
-                &mut self.ws,
-                &self.grid,
-                &self.cfg,
-                &mut self.step_count,
-                &mut self.sim_time,
-                &mut self.tracer_steps,
-            );
-            if !ok {
-                return false;
+            if let Some(ref mut tl) = self.two_layer {
+                tl.step_rk2(&self.cfg, &self.grid, &self.d, self.cfg.time.dt);
+                if !tl.is_finite() {
+                    return false;
+                }
+                tl.sync_to_barotropic(
+                    &mut self.eta,
+                    &mut self.h,
+                    &mut self.u,
+                    &mut self.v,
+                    &self.d,
+                );
+                self.sim_time += self.cfg.time.dt;
+                self.step_count += 1;
+            } else {
+                let ok = step_once_with_cyclone(
+                    &mut self.eta,
+                    &mut self.h,
+                    &mut self.u,
+                    &mut self.v,
+                    &self.d,
+                    &mut self.tracer,
+                    &mut self.ws,
+                    &self.grid,
+                    &self.cfg,
+                    &mut self.step_count,
+                    &mut self.sim_time,
+                    &mut self.tracer_steps,
+                    Some(&mut self.cyclone),
+                );
+                if !ok {
+                    return false;
+                }
+            }
+
+            if self.drifters.count() > 0 {
+                let wet_slice: &[u8] = if self.cfg.wetting_drying.enabled {
+                    &self.ws.wet_t
+                } else {
+                    &self.grid.mask_t
+                };
+                self.drifters.advance_rk4(
+                    self.cfg.time.dt,
+                    &self.u,
+                    &self.v,
+                    &self.diag.okubo_weiss,
+                    wet_slice,
+                    &self.grid,
+                );
             }
         }
         true
@@ -293,6 +380,192 @@ impl ShelEngine {
     /// Zero allocation and zero runtime overhead when `enabled == false`.
     pub fn set_rhs_diagnostics_enabled(&mut self, enabled: bool) {
         self.rhs.set_enabled(enabled, &self.grid);
+    }
+
+    /// CONTRACTS_V2 (B3): Inject a live mid-run perturbation (`eta_pulse`, `tracer_plume`,
+    /// `moving_cyclone`/`cyclone`, or `clear_cyclone`) without resetting the simulation.
+    pub fn inject_perturbation_json(&mut self, json: &str) -> Result<(), JsValue> {
+        let cmd: LivePerturbationCmd = serde_json::from_str(json)
+            .map_err(|e| JsValue::from_str(&format!("Invalid LivePerturbation JSON: {e}")))?;
+        let wet_slice: &[u8] = if self.cfg.wetting_drying.enabled {
+            &self.ws.wet_t
+        } else {
+            &self.grid.mask_t
+        };
+        match cmd {
+            LivePerturbationCmd::EtaPulse {
+                x_meters,
+                y_meters,
+                amplitude_m,
+                sigma_m,
+            } => {
+                inject_eta_pulse(
+                    &mut self.eta,
+                    &mut self.ws.eta_old,
+                    &mut self.h,
+                    &mut self.ws.h_old,
+                    &self.d,
+                    wet_slice,
+                    &self.grid,
+                    x_meters,
+                    y_meters,
+                    amplitude_m,
+                    sigma_m,
+                );
+            }
+            LivePerturbationCmd::TracerPlume {
+                x_meters,
+                y_meters,
+                concentration,
+                sigma_m,
+            } => {
+                self.cfg.tracer.enabled = true;
+                inject_tracer_plume(
+                    &mut self.tracer,
+                    wet_slice,
+                    &self.grid,
+                    x_meters,
+                    y_meters,
+                    concentration,
+                    sigma_m,
+                );
+            }
+            LivePerturbationCmd::Cyclone {
+                active,
+                x_meters,
+                y_meters,
+                vx_ms,
+                vy_ms,
+                max_wind_ms,
+                radius_max_wind_m,
+                pressure_drop_hpa,
+                holland_b,
+            } => {
+                if !active {
+                    self.cyclone.clear();
+                } else {
+                    let sign = if self.cfg.physics.coriolis.f0 < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let mut cyc = MovingCyclone::launch(
+                        x_meters,
+                        y_meters,
+                        vx_ms,
+                        vy_ms,
+                        max_wind_ms,
+                        radius_max_wind_m,
+                        pressure_drop_hpa,
+                        sign,
+                    );
+                    cyc.holland_b = holland_b;
+                    self.cyclone = cyc;
+                }
+            }
+            LivePerturbationCmd::ClearCyclone => {
+                self.cyclone.clear();
+            }
+        }
+        self.compute_diagnostics();
+        Ok(())
+    }
+
+    /// CONTRACTS_V2 (B3): Spawn Lagrangian RK4 drifters from explicit `points` or a named `pattern`.
+    pub fn spawn_drifters_json(&mut self, json: &str) -> Result<u32, JsValue> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SpawnReq {
+            #[serde(default)]
+            points: Option<Vec<[f64; 2]>>,
+            #[serde(default)]
+            pattern: Option<String>,
+        }
+        let req: SpawnReq = serde_json::from_str(json)
+            .map_err(|e| JsValue::from_str(&format!("Invalid spawn_drifters JSON: {e}")))?;
+        let wet_slice: &[u8] = if self.cfg.wetting_drying.enabled {
+            &self.ws.wet_t
+        } else {
+            &self.grid.mask_t
+        };
+        let mut added = 0usize;
+        if let Some(ref pat) = req.pattern {
+            added += self.drifters.spawn_pattern(pat, &self.grid, wet_slice);
+        }
+        if let Some(ref pts) = req.points {
+            let pairs: Vec<(f64, f64)> = pts.iter().map(|p| (p[0], p[1])).collect();
+            added += self.drifters.spawn_points(&pairs, &self.grid, wet_slice);
+        }
+        Ok(added as u32)
+    }
+
+    /// CONTRACTS_V2 (B3): Clear all active Lagrangian drifters.
+    pub fn clear_drifters(&mut self) {
+        self.drifters.clear();
+    }
+
+    /// CONTRACTS_V2 (B3): Return total tracked drifter count.
+    pub fn drifter_count(&self) -> u32 {
+        self.drifters.count() as u32
+    }
+
+    /// CONTRACTS_V2 (B3): Return compact JSON snapshot of drifter positions, Okubo-Weiss, and alive flags.
+    pub fn drifter_snapshot_json(&self) -> String {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct DrifterSnapshotPayload {
+            count: usize,
+            alive_count: usize,
+            x_meters: Vec<f32>,
+            y_meters: Vec<f32>,
+            okubo_weiss: Vec<f32>,
+            alive: Vec<u8>,
+        }
+        let (x_meters, y_meters, okubo_weiss, alive) = self.drifters.snapshot_buffers();
+        let payload = DrifterSnapshotPayload {
+            count: self.drifters.count(),
+            alive_count: self.drifters.alive_count(),
+            x_meters,
+            y_meters,
+            okubo_weiss,
+            alive,
+        };
+        serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// CONTRACTS_V2 (B3): Return live moving cyclone state for 2D map visualization.
+    pub fn cyclone_state_json(&self) -> String {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct CycloneStatePayload {
+            active: bool,
+            x_meters: f64,
+            y_meters: f64,
+            vx_ms: f64,
+            vy_ms: f64,
+            max_wind_ms: f64,
+            radius_max_wind_m: f64,
+            pressure_drop_hpa: f64,
+        }
+        let payload = CycloneStatePayload {
+            active: self.cyclone.active,
+            x_meters: self.cyclone.x_m,
+            y_meters: self.cyclone.y_m,
+            vx_ms: self.cyclone.vx_ms,
+            vy_ms: self.cyclone.vy_ms,
+            max_wind_ms: self.cyclone.max_wind_ms,
+            radius_max_wind_m: self.cyclone.rmw_m,
+            pressure_drop_hpa: self.cyclone.pressure_drop_hpa,
+        };
+        serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// CONTRACTS_V2 (B4): Return 2-layer baroclinic energy & Rossby radius telemetry JSON, or `"null"` when disabled.
+    pub fn baroclinic_telemetry_json(&self) -> String {
+        match self.two_layer {
+            Some(ref tl) => tl.baroclinic_telemetry_json(&self.cfg, &self.grid, &self.d),
+            None => "null".to_string(),
+        }
     }
 
     pub fn telemetry_json(&self) -> String {
@@ -350,6 +623,16 @@ impl ShelEngine {
             }
             20..=33 => {
                 if !self.rhs.copy_field_f32(field_id, &mut self.f32_scratch) {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            40..=47 => {
+                let ok = self
+                    .two_layer
+                    .as_ref()
+                    .map(|tl| tl.copy_baroclinic_field_f32(field_id, &mut self.f32_scratch))
+                    .unwrap_or(false);
+                if !ok {
                     self.f32_scratch.fill(0.0);
                 }
             }

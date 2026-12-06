@@ -1,4 +1,5 @@
 import { HelpCircle, Mountain, RotateCcw, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
+import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import type { BathymetryPreset, ScenarioConfig } from '../../contracts';
 import type { DryWetStats } from './fieldSynthesis';
 import type { SculptTool } from './InteractiveCanvasSculptor';
@@ -322,6 +323,18 @@ export function BathymetryKit({
           ))}
         </div>
       </div>
+
+      {/* Registered Bathymetry Source Extensions (e.g. Wave 4 B2 Real Bathymetry Importer) */}
+      {labExtensionRegistry.listBathymetrySourceTools().map((ext) => {
+        const ToolComp = ext.component;
+        return (
+          <ToolComp
+            key={ext.id}
+            scenario={scenario}
+            onApplyScenario={onChangeScenario}
+          />
+        );
+      })}
 
       {/* Bathymetry Summary Telemetry */}
       <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 font-mono text-[11px]">
