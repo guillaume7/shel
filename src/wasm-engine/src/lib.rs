@@ -708,8 +708,7 @@ fn pack_f64_to_f32(dst: &mut [f32], src: &[f64]) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn scaffold_parses_minimal_scenario_v1() {
+    fn flat_scenario() -> ScenarioConfig {
         let json = r#"{
           "schemaVersion": "shel-scenario/v1",
           "id": "smoke",
@@ -737,8 +736,12 @@ mod tests {
           "initialVelocity": { "preset": "zero" },
           "tracer": { "enabled": false }
         }"#;
-        let cfg: ScenarioConfig = serde_json::from_str(json).expect("valid config");
-        let mut eng = ShelEngine::from_config(cfg);
+        serde_json::from_str(json).expect("valid config")
+    }
+
+    #[test]
+    fn scaffold_parses_minimal_scenario_v1() {
+        let mut eng = ShelEngine::from_config(flat_scenario());
         assert_eq!(eng.nx(), 8);
         assert_eq!(eng.ny(), 6);
         assert!(eng.step_n(5));
@@ -747,5 +750,54 @@ mod tests {
         let tel = eng.telemetry();
         assert_eq!(tel.step, 5);
         assert!((tel.time - 50.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn leapfrog_starts_with_one_pressure_impulse_and_preserves_initial_history() {
+        let cfg = flat_scenario();
+        let acceleration = -cfg.physics.gravity * 0.01 / cfg.grid.dx;
+        let dt = cfg.time.dt;
+        let mut eng = ShelEngine::from_config(cfg);
+        let eta: Vec<_> = (0..eng.grid.nt()).map(|i| 0.01 * (i % eng.grid.nx) as f64).collect();
+        eng.set_initial_fields(&eta, &vec![0.0; eng.grid.nu()], &vec![0.0; eng.grid.nv()], None);
+        let face = eng.grid.idx_u(3, 4);
+        assert!(eng.step_n(1));
+        assert!((eng.u[face] - dt * acceleration).abs() < 1e-14);
+        assert_eq!(eng.ws.u_old[face], 0.0);
+        assert_eq!(eng.ws.eta_old, eta);
+    }
+
+    #[test]
+    fn tangential_radiation_advects_at_gravity_wave_speed_on_all_four_sides() {
+        let mut cfg = flat_scenario();
+        cfg.grid.dy = 2.0 * cfg.grid.dx;
+        let sides = &mut cfg.boundary_conditions.sides;
+        for side in [&mut sides.north, &mut sides.south, &mut sides.east, &mut sides.west] {
+            side.tangential_radiation = true;
+        }
+        let eng = ShelEngine::from_config(cfg);
+        let grid = &eng.grid;
+        let mut u = vec![0.0; grid.nu()];
+        let mut v = vec![0.0; grid.nv()];
+        let mut u_old = u.clone();
+        let mut v_old = v.clone();
+        for row in [1, grid.ny - 2] {
+            u_old[grid.idx_u(row, 3)] = 1.0;
+        }
+        for col in [1, grid.nx - 2] {
+            v_old[grid.idx_v(3, col)] = 1.0;
+        }
+        let dt = eng.cfg.time.dt;
+        let g = eng.cfg.physics.gravity;
+        let c = (g * eng.h[0]).sqrt();
+        let new_h = vec![eng.h[0] * 1.25; grid.nt()];
+        obc::apply_momentum_bc_per_side(&mut u, &mut v, &u_old, &v_old, &eng.eta,
+            &eng.h, &new_h, grid, &eng.cfg.boundary_conditions, g, dt, dt);
+        for row in [0, grid.ny - 1] {
+            assert!((u[grid.idx_u(row, 3)] - c * dt / (grid.dy * 1.25)).abs() < 1e-14);
+        }
+        for col in [0, grid.nx - 1] {
+            assert!((v[grid.idx_v(3, col)] - c * dt / (grid.dx * 1.25)).abs() < 1e-14);
+        }
     }
 }

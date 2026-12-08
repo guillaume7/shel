@@ -195,7 +195,7 @@ pub fn step_once_with_cyclone(
     } else if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
         advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
     } else {
-        advance_leapfrog_asselin(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
+        advance_leapfrog_asselin(eta, h, u, v, d, ws, grid, cfg, *step_count == 0, t_next, cyc_ref);
     }
 
     if let Some(cyc) = cyclone.as_deref_mut() {
@@ -414,11 +414,11 @@ fn advance_leapfrog_asselin(
     ws: &mut SolverWorkspace,
     grid: &Grid,
     cfg: &ScenarioConfig,
-    dt: f64,
+    first_step: bool,
     t_next: f64,
     cyclone: Option<&MovingCyclone>,
 ) {
-    let dt2 = 2.0 * dt;
+    let (step_span, alpha) = cfg.time.leapfrog_parameters(first_step);
     let wd_on = cfg.wetting_drying.enabled;
     let nt = grid.nt();
     let nu_len = grid.nu();
@@ -450,7 +450,7 @@ fn advance_leapfrog_asselin(
             grid,
             &cfg.boundary_conditions,
             &cfg.wetting_drying,
-            dt2,
+            step_span,
         );
     } else {
         compute_continuity_rhs(
@@ -464,7 +464,7 @@ fn advance_leapfrog_asselin(
     }
 
     for k in 0..nt {
-        let e_new = ws.eta_old[k] + dt2 * ws.rhs_eta[k];
+        let e_new = ws.eta_old[k] + step_span * ws.rhs_eta[k];
         ws.eta_new[k] = e_new;
         ws.h_new[k] = e_new + d[k];
     }
@@ -517,7 +517,7 @@ fn advance_leapfrog_asselin(
         &ws.h_new,
         fmu,
         fmv,
-        dt2,
+        step_span,
         grid,
         &cfg.physics,
         wd_on,
@@ -534,7 +534,7 @@ fn advance_leapfrog_asselin(
         grid,
         &cfg.boundary_conditions,
         cfg.physics.gravity,
-        dt2,
+        step_span,
         t_next,
     );
     for k in 0..nt {
@@ -551,7 +551,7 @@ fn advance_leapfrog_asselin(
         grid,
         &cfg.boundary_conditions,
         cfg.physics.gravity,
-        dt2,
+        step_span,
         t_next,
     );
     apply_sponge_layers(
@@ -598,7 +598,6 @@ fn advance_leapfrog_asselin(
     }
 
     // 4. Robert-Asselin filter on full (eta, u, v) — NOT H!
-    let alpha = cfg.time.asselin_nu;
     for k in 0..nt {
         ws.eta_old[k] = eta[k] + alpha * (ws.eta_old[k] - 2.0 * eta[k] + ws.eta_new[k]);
     }

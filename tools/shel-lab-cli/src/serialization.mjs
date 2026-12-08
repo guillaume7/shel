@@ -70,7 +70,10 @@ export function parseScenarioJson(raw) {
       dt: time.dt,
       numSteps: typeof time.numSteps === 'number' && time.numSteps > 0 ? Math.round(time.numSteps) : base.time.numSteps,
       asselinNu: typeof time.asselinNu === 'number' ? time.asselinNu : base.time.asselinNu,
-      integrator: time.integrator === 'rk2_heun' ? 'rk2_heun' : 'leapfrog_asselin',
+      integrator: time.integrator === 'rk2_heun' || time.integrator === 'leapfrog_asselin_matlab_start'
+        || time.integrator === 'fv_hll' || time.integrator === 'fv_rusanov'
+        ? time.integrator
+        : 'leapfrog_asselin',
     },
     physics: {
       gravity: typeof physics.gravity === 'number' ? physics.gravity : base.physics.gravity,

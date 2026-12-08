@@ -71,7 +71,7 @@ describe('Compiled Rust WASM ShelEngine integration, parity & throughput', () =>
       name: 'IC-G Golden Parity',
       description: 'Exact IC-G golden calibration scenario.',
       grid: { nx, ny, dx, dy, xOrigin: 0, yOrigin: 0 },
-      time: { dt: 300, numSteps: 100, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+      time: { dt: 300, numSteps: 100, asselinNu: 0.1, integrator: 'leapfrog_asselin_matlab_start' },
       physics: {
         gravity: 9.8,
         rho0: 1033.0,

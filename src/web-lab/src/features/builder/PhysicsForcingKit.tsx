@@ -1,3 +1,4 @@
+import { INTEGRATOR_LABELS } from '../../contracts/scenario';
 import { useRef, useState } from 'react';
 import { Clock, Globe2, Grid3X3, HelpCircle, Sliders, Wind } from 'lucide-react';
 import type {
@@ -198,8 +199,9 @@ export function PhysicsForcingKit({
               onChange={(e) => updateTime({ integrator: e.target.value as IntegratorKind })}
               className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100"
             >
-              <option value="leapfrog_asselin">Leapfrog + Asselin</option>
-              <option value="rk2_heun">RK2 / Heun</option>
+              {Object.entries(INTEGRATOR_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
           </label>
         </div>
