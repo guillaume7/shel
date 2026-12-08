@@ -17,7 +17,7 @@ describe('PostHog telemetry & use-case segmentation properties', () => {
     expect(props.use_case_id).toBe('ic-b-gaussian-wave');
     expect(props.use_case_code).toBe('IC-B');
     expect(props.dt).toBe(2);
-    expect(props.obc_signature).toBe('N:rad|E:rad|S:rad|W:rad');
+    expect(props.obc_signature).toBe('N:fla|E:fla|S:fla|W:fla');
     expect(props.grid_cells).toBe(64 * 64);
   });
 

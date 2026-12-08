@@ -64,8 +64,8 @@ export function createInternalKelvinPreset(): ScenarioConfig {
     name: 'B4-2: Coastal Internal Kelvin Wave',
     description:
       'Coastally trapped first-mode internal Kelvin pulse (η₂ = +14 m) hugging the southern wall with cross-shore e-folding scale R_{d,1} ≈ 9.4 km and creeping eastward at c₁ ≈ 0.94 m/s (45× slower than a surface wave).',
-    grid: { nx: 96, ny: 48, dx: 1500, dy: 1500, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 15, numSteps: 2400, asselinNu: 0.1, integrator: 'rk2_heun' },
+    grid: { nx: 128, ny: 48, dx: 1500, dy: 1500, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 15, numSteps: 3000, asselinNu: 0.1, integrator: 'rk2_heun' },
     physics: {
       gravity: 9.81,
       rho0: 1025.0,
@@ -110,8 +110,8 @@ export function createBaroclinicShearPreset(): ScenarioConfig {
     name: 'B4-3: Baroclinic Shear Jet (Mesoscale Eddies)',
     description:
       'Vertically sheared zonal jet (u₁ = +U, u₂ = −U) in thermal-wind balance with a tilted pycnocline and seeded wave perturbation, releasing internal available potential energy (APE) into mesoscale baroclinic meanders and eddies.',
-    grid: { nx: 80, ny: 48, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 18, numSteps: 3000, asselinNu: 0.1, integrator: 'rk2_heun' },
+    grid: { nx: 96, ny: 48, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 18, numSteps: 3200, asselinNu: 0.1, integrator: 'rk2_heun' },
     physics: {
       gravity: 9.81,
       rho0: 1025.0,

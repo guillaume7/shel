@@ -336,17 +336,8 @@ export function ForceBalanceDrawer({
           ]);
         }
       }
-      if (store && scenario) {
-        store.setScenario({
-          ...scenario,
-          rhsDiagnostics: {
-            ...scenario.rhsDiagnostics,
-            enabled: next,
-          },
-        });
-      }
     },
-    [workerClient, store, scenario],
+    [workerClient],
   );
 
   const handleQuickLoadField = useCallback(

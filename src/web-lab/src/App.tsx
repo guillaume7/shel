@@ -7,6 +7,7 @@ import {
   Compass,
   Cpu,
   HelpCircle,
+  Info,
   Link2,
   Sliders,
   Sparkles,
@@ -18,6 +19,8 @@ import { ModelBuilderWorkspace } from './features/builder';
 import { TelemetryLabWorkspace } from './features/telemetry';
 import { StencilLabWorkspace } from './features/stencil-lab';
 import { LexiconDrawer, LexiconWorkspace } from './features/lexicon';
+import { SHEL_BUILD_INFO } from './app/buildInfo';
+import { CreditsModal } from './app/CreditsModal';
 import { labExtensionRegistry } from './app/labExtensionRegistry';
 import { registerWave3Extensions } from './app/registerExtensions';
 import { useShelAiIntegration } from './app/useShelAiIntegration';
@@ -95,6 +98,7 @@ function LabShell() {
 
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+  const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
   const { bridge, brainStore, telemetryControllerRef } = useShelAiIntegration();
   const analyticsConfigured = isAnalyticsConfigured();
   const [analyticsOptOut, setAnalyticsOptOutState] = useState<boolean>(() => isAnalyticsOptedOut());
@@ -151,6 +155,17 @@ function LabShell() {
           <h1 className="hidden text-sm font-semibold tracking-wide text-slate-100 sm:block">
             Shallow-Water Numerical Laboratory
           </h1>
+          <button
+            type="button"
+            data-testid="open-credits-btn"
+            onClick={() => setCreditsOpen(true)}
+            title={`SHEL WASM v${SHEL_BUILD_INFO.version} (build ${SHEL_BUILD_INFO.gitSha}) — Credits, Product Owner & Citations`}
+            className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-200"
+          >
+            <Info className="h-3 w-3 text-cyan-400" />
+            <span>v{SHEL_BUILD_INFO.version}</span>
+            <span className="hidden lg:inline text-slate-500">· Credits</span>
+          </button>
         </div>
 
         {/* Workspace Navigation Tabs */}
@@ -406,6 +421,9 @@ function LabShell() {
 
       {/* AI Visual Spotlight Overlay (driven by window.__SHEL_LAB__ & guided tours) */}
       <SpotlightOverlay bridge={bridge} />
+
+      {/* Credits, Build Version & Academic Citations Modal */}
+      <CreditsModal isOpen={creditsOpen} onClose={() => setCreditsOpen(false)} />
 
       {/* Lazy-loaded BYOK AI Assistant Chat & Client-Side Second Brain */}
       {aiDrawerOpen && (

@@ -367,7 +367,7 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
   base3.bathymetry = { preset: 'seamount', params: { depth0: 120, amp: 55, sigma: 16000 } };
   base3.initialElevation = { preset: 'dipole', params: { amp: 0.8, sigma: 10000 } };
   base3.physics.viscosity = { enabled: true, nu: 20, scheme: 'laplacian_matlab' };
-  base3.boundaryConditions.sides = makeAllSides('radiative');
+  base3.boundaryConditions.sides = makeAllSides('flather');
 
   const duel3A = mergeScenarioPatch(base3, {
     id: 'duel-3-centered',
