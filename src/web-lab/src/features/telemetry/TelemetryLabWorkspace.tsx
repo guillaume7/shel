@@ -9,6 +9,7 @@ import {
   HelpCircle,
   Layers,
   LayoutGrid,
+  Lock,
   Pause,
   Play,
   RotateCcw,
@@ -104,6 +105,7 @@ export function TelemetryLabWorkspace({
     }),
   );
   const [activeCyclone, setActiveCyclone] = useState<ActiveCycloneVisual | null>(null);
+  const [vector3DActive, setVector3DActive] = useState<boolean>(true);
   const [simState, setSimState] = useState<StatusEvent['state']>('idle');
   const [statusMessage, setStatusMessage] = useState<string | undefined>(undefined);
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
@@ -200,14 +202,27 @@ export function TelemetryLabWorkspace({
     const base = computeRequiredActiveFields(
       active2DField,
       active3DField,
-      layers.quivers,
-      layers.streamlines,
+      layers.quivers || vector3DActive,
+      layers.streamlines || vector3DActive,
     );
-    if (scenario.twoLayer?.enabled && !base.includes('eta2')) {
-      return [...base, 'eta2'] as FieldKey[];
+    if (!scenario.twoLayer?.enabled) {
+      return base;
     }
-    return base;
-  }, [active2DField, active3DField, layers.quivers, layers.streamlines, scenario.twoLayer?.enabled]);
+    const set = new Set<FieldKey>(base);
+    set.add('eta2');
+    set.add('h1');
+    set.add('h2');
+    set.add('u2_t');
+    set.add('v2_t');
+    return Array.from(set);
+  }, [
+    active2DField,
+    active3DField,
+    layers.quivers,
+    layers.streamlines,
+    scenario.twoLayer?.enabled,
+    vector3DActive,
+  ]);
 
   const sendWorkerV2 = useCallback(
     (cmd: WorkerCommandV2) => {
@@ -776,11 +791,12 @@ export function TelemetryLabWorkspace({
           <button
             type="button"
             onClick={onEditScenario}
-            title="Return to Model Builder to edit scenario parameters"
+            title="Model setup is locked while in 2. Live Lab (use Perturb/Drifters to nudge live, or click here to edit parameters in 1. Model Builder)"
             className="flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-950/50 px-2 py-1 text-[11px] text-cyan-200 hover:bg-cyan-900/60"
           >
+            <Lock className="h-3 w-3 text-amber-300" />
             <Sliders className="h-3 w-3" />
-            Scenario
+            Edit Setup
           </button>
         </div>
       </div>
@@ -883,6 +899,8 @@ export function TelemetryLabWorkspace({
                 activeField={active3DField}
                 onChangeField={setActive3DField}
                 onOpenLexicon={onOpenLexicon}
+                twoLayer={scenario.twoLayer ?? null}
+                onVectorOverlayChange={setVector3DActive}
               />
             </div>
 
@@ -963,6 +981,8 @@ export function TelemetryLabWorkspace({
                 activeField={active3DField}
                 onChangeField={setActive3DField}
                 onOpenLexicon={onOpenLexicon}
+                twoLayer={scenario.twoLayer ?? null}
+                onVectorOverlayChange={setVector3DActive}
               />
             </div>
           </div>
@@ -1033,6 +1053,7 @@ export function TelemetryLabWorkspace({
                 scenarioOverride={scenario}
                 workerClientOverride={workerClient}
                 onSelectField={(field) => setActive2DField(field)}
+                onEditScenario={onEditScenario}
               />
             )}
             {activeDrawer === 'gfd' && <GfdTheoryBadge scenario={scenario} />}

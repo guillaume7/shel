@@ -82,8 +82,8 @@ export function createTranscriticalBumpPreset(): ScenarioConfig {
       sides: {
         north: createDefaultSide('closed_freeslip'),
         south: createDefaultSide('closed_freeslip'),
-        east: { ...createDefaultSide('neumann'), tangentialRadiation: false },
-        west: { ...createDefaultSide('flather'), tangentialRadiation: false },
+        east: createDefaultSide('flather'),
+        west: createDefaultSide('flather'),
       },
     },
     wettingDrying: { enabled: true, hDry: 1e-4, hMin: 0.0, dragRampDepth: 0.0 },

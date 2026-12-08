@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   HelpCircle,
   Layers,
@@ -36,6 +38,7 @@ import {
 import { extractBathymetryContours } from './contours';
 import {
   ALL_FIELD_KEYS,
+  BAROCLINIC_FIELD_KEYS,
   FIELD_DESCRIPTORS,
   formatScientific,
 } from './fieldMetadata';
@@ -166,6 +169,63 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const [draggingTransect, setDraggingTransect] = useState(false);
     const [exaggerateTransectEta, setExaggerateTransectEta] = useState(true);
     const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
+    const [activeLayer2D, setActiveLayer2D] = useState<1 | 2>(1);
+    const twoLayerEnabled = Boolean(scenario.twoLayer?.enabled);
+
+    // Keep layer selection synced when 2-layer mode toggles or user selects a layer-specific field
+    useEffect(() => {
+      if (!twoLayerEnabled) {
+        setActiveLayer2D(1);
+        return;
+      }
+      if (
+        activeField === 'eta2' ||
+        activeField === 'h2' ||
+        activeField === 'u2_t' ||
+        activeField === 'v2_t' ||
+        activeField === 'pv_layer2'
+      ) {
+        setActiveLayer2D(2);
+      } else if (
+        activeField === 'eta' ||
+        activeField === 'h1' ||
+        activeField === 'u_t' ||
+        activeField === 'v_t' ||
+        activeField === 'pv_layer1'
+      ) {
+        setActiveLayer2D(1);
+      }
+    }, [activeField, twoLayerEnabled]);
+
+    const handleStepLayer2D = useCallback(
+      (targetLayer: 1 | 2) => {
+        if (!twoLayerEnabled || targetLayer === activeLayer2D) return;
+        setActiveLayer2D(targetLayer);
+        if (targetLayer === 2) {
+          const toLayer2: Partial<Record<FieldKey, FieldKey>> = {
+            eta: 'eta2',
+            H: 'h2',
+            h1: 'h2',
+            u_t: 'u2_t',
+            v_t: 'v2_t',
+            pv_t: 'pv_layer2',
+            pv_layer1: 'pv_layer2',
+          };
+          onChangeField(toLayer2[activeField] ?? 'eta2');
+        } else {
+          const toLayer1: Partial<Record<FieldKey, FieldKey>> = {
+            eta2: 'eta',
+            h2: 'h1',
+            u2_t: 'u_t',
+            v2_t: 'v_t',
+            pv_layer2: 'pv_layer1',
+          };
+          onChangeField(toLayer1[activeField] ?? 'eta');
+        }
+      },
+      [activeField, activeLayer2D, onChangeField, twoLayerEnabled],
+    );
+
     const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 480, h: 480 });
 
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -442,8 +502,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
         const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
         const currentFrame = latestFrameRef.current;
-        const uField = currentFrame?.fields.u_t ?? null;
-        const vField = currentFrame?.fields.v_t ?? null;
+        const isLayer2 = twoLayerEnabled && activeLayer2D === 2;
+        const uField = (isLayer2 ? currentFrame?.fields.u2_t : currentFrame?.fields.u_t) ?? null;
+        const vField = (isLayer2 ? currentFrame?.fields.v2_t : currentFrame?.fields.v_t) ?? null;
         const wet = currentFrame?.fields.wet_mask ?? null;
 
         // 1. Sponge Zone Shading & OBC Edge Highlight Strips
@@ -575,7 +636,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               const lifeFade = Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI);
               for (let t = 1; t < p.trail.length; t++) {
                 const alpha = (t / p.trail.length) * 0.72 * Math.max(0.2, lifeFade);
-                ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
+                ctx.strokeStyle = isLayer2
+                  ? `rgba(253, 230, 138, ${alpha.toFixed(3)})`
+                  : `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
                 ctx.lineWidth = 1.25;
                 ctx.beginPath();
                 ctx.moveTo(toPxX(p.trail[t - 1][0]), toPxY(p.trail[t - 1][1]));
@@ -605,8 +668,12 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           if (maxSpd > 1e-6) {
             const maxLenPx = Math.min((W / nx) * strideX, (H / ny) * strideY) * 0.85;
             ctx.save();
-            ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-            ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+            ctx.strokeStyle = isLayer2
+              ? 'rgba(253, 230, 138, 0.90)'
+              : 'rgba(248, 250, 252, 0.85)';
+            ctx.fillStyle = isLayer2
+              ? 'rgba(253, 230, 138, 0.90)'
+              : 'rgba(248, 250, 252, 0.85)';
             ctx.lineWidth = 1.15;
 
             for (let j = Math.floor(strideY / 2); j < ny; j += strideY) {
@@ -749,6 +816,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         spawnParticle,
         staticMask,
         transect,
+        activeLayer2D,
+        twoLayerEnabled,
       ],
     );
 
@@ -883,12 +952,61 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               onChange={(e) => onChangeField(e.target.value as FieldKey)}
               className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
             >
-              {ALL_FIELD_KEYS.map((k) => (
-                <option key={k} value={k}>
-                  {FIELD_DESCRIPTORS[k].label}
-                </option>
-              ))}
+              <optgroup label="Core Fields">
+                {ALL_FIELD_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {FIELD_DESCRIPTORS[k].label}
+                  </option>
+                ))}
+              </optgroup>
+              {twoLayerEnabled && (
+                <optgroup label="2.5D Baroclinic Layers">
+                  {BAROCLINIC_FIELD_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {FIELD_DESCRIPTORS[k].label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
+
+            {twoLayerEnabled && (
+              <div
+                data-testid="layer-2d-stepper"
+                className="inline-flex items-center gap-0.5 rounded border border-indigo-500/50 bg-slate-950 px-1 py-0.5 text-[10px]"
+                title="Step up/down between Layer 1 (Upper Surface ρ₁) and Layer 2 (Lower Abyssal ρ₂)"
+              >
+                <button
+                  type="button"
+                  data-testid="layer-2d-up-btn"
+                  disabled={activeLayer2D === 1}
+                  onClick={() => handleStepLayer2D(1)}
+                  title="Go Up to Layer 1 (Upper Surface ρ₁)"
+                  className="rounded p-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-35"
+                  aria-label="Go up to Layer 1"
+                >
+                  <ChevronUp className="h-3 w-3" />
+                </button>
+                <span
+                  className={`px-1 font-mono font-semibold ${
+                    activeLayer2D === 1 ? 'text-cyan-300' : 'text-amber-300'
+                  }`}
+                >
+                  {activeLayer2D === 1 ? 'L1 Upper' : 'L2 Lower'}
+                </span>
+                <button
+                  type="button"
+                  data-testid="layer-2d-down-btn"
+                  disabled={activeLayer2D === 2}
+                  onClick={() => handleStepLayer2D(2)}
+                  title="Go Down to Layer 2 (Lower Abyssal ρ₂)"
+                  className="rounded p-0.5 text-amber-300 hover:bg-slate-800 disabled:opacity-35"
+                  aria-label="Go down to Layer 2"
+                >
+                  <ChevronDown className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => onOpenLexicon(descriptor.lexiconId)}

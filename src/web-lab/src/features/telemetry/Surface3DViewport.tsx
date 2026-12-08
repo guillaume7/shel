@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Box, Eye, HelpCircle, RotateCcw } from 'lucide-react';
-import type { FieldKey, FrameEvent } from '../../contracts';
+import { Box, Eye, HelpCircle, Layers, RotateCcw, Sparkles, Wind } from 'lucide-react';
+import type { FieldKey, FrameEvent, TwoLayerConfig } from '../../contracts';
 import {
   COLORMAP_NAMES,
   computeFieldRange,
@@ -15,6 +15,9 @@ import {
   formatScientific,
   SURFACE_3D_FIELD_KEYS,
 } from './fieldMetadata';
+import { build3DQuiverSegments, build3DStreamlineSegments } from './surface3DVectorHelpers';
+
+export type Layer3DDisplayMode = 'both' | 'l1' | 'l2';
 
 export interface Surface3DViewportProps {
   nx: number;
@@ -27,6 +30,10 @@ export interface Surface3DViewportProps {
   activeField: FieldKey;
   onChangeField: (field: FieldKey) => void;
   onOpenLexicon: (entryId: string) => void;
+  /** Optional 2-layer configuration; when enabled, renders both η₁ free surface and η₂ pycnocline in 3D. */
+  twoLayer?: TwoLayerConfig | null;
+  /** Optional callback notifying parent when 3D UV/streamline overlays need velocity fields streamed. */
+  onVectorOverlayChange?: (enabled: boolean) => void;
 }
 
 type CameraPreset = 'oblique' | 'top' | 'coastal';
@@ -150,8 +157,36 @@ interface SceneHandles {
   waterMesh: THREE.Mesh | null;
   waterMaterial: THREE.ShaderMaterial | null;
   lutTexture: THREE.DataTexture | null;
+  pycnoclineMesh: THREE.Mesh | null;
+  pycnoclineMaterial: THREE.ShaderMaterial | null;
+  pycLutTexture: THREE.DataTexture | null;
+  quiversL1: THREE.LineSegments | null;
+  streamlinesL1: THREE.LineSegments | null;
+  quiversL2: THREE.LineSegments | null;
+  streamlinesL2: THREE.LineSegments | null;
   gridHelper: THREE.GridHelper | null;
   rafId: number;
+}
+
+function updateLineSegmentsGeometry(
+  lineObj: THREE.LineSegments | null,
+  segments: Float32Array,
+  visible: boolean,
+): void {
+  if (!lineObj) return;
+  if (!visible || segments.length === 0) {
+    lineObj.visible = false;
+    return;
+  }
+  const prevAttr = lineObj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (prevAttr && prevAttr.array.length === segments.length) {
+    (prevAttr.array as Float32Array).set(segments);
+    prevAttr.needsUpdate = true;
+  } else {
+    lineObj.geometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
+  }
+  lineObj.geometry.computeBoundingSphere();
+  lineObj.visible = true;
 }
 
 export function Surface3DViewport({
@@ -165,22 +200,34 @@ export function Surface3DViewport({
   activeField,
   onChangeField,
   onOpenLexicon,
+  twoLayer = null,
+  onVectorOverlayChange,
 }: Surface3DViewportProps) {
+  const twoLayerEnabled = Boolean(twoLayer?.enabled);
   const descriptor = FIELD_DESCRIPTORS[activeField];
   const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
   const [exaggeration, setExaggeration] = useState<number>(40);
   const [waterOpacity, setWaterOpacity] = useState<number>(0.84);
   const [wireframe, setWireframe] = useState<boolean>(false);
   const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
+  const [layer3DMode, setLayer3DMode] = useState<Layer3DDisplayMode>('both');
+  const [showQuivers3D, setShowQuivers3D] = useState<boolean>(true);
+  const [showStreamlines3D, setShowStreamlines3D] = useState<boolean>(false);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
   const seabedYRef = useRef<Float32Array>(new Float32Array(0));
+  const waterYRef = useRef<Float32Array>(new Float32Array(0));
+  const pycYRef = useRef<Float32Array>(new Float32Array(0));
   const bedScaleRef = useRef<number>(0.015);
   const prevFieldRef = useRef<FieldKey>(activeField);
   const pvBaselineRef = useRef<Float32Array | null>(null);
   const pvAnomalyBufRef = useRef<Float32Array>(new Float32Array(0));
+
+  useEffect(() => {
+    onVectorOverlayChange?.(showQuivers3D || showStreamlines3D);
+  }, [onVectorOverlayChange, showQuivers3D, showStreamlines3D]);
 
   // Sync default colormap when activeField changes
   useEffect(() => {
@@ -285,6 +332,34 @@ export function Surface3DViewport({
     gridHelper.position.y = -2.15;
     scene.add(gridHelper);
 
+    const quiversL1 = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.9 }),
+    );
+    quiversL1.visible = false;
+    scene.add(quiversL1);
+
+    const streamlinesL1 = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }),
+    );
+    streamlinesL1.visible = false;
+    scene.add(streamlinesL1);
+
+    const quiversL2 = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.92 }),
+    );
+    quiversL2.visible = false;
+    scene.add(quiversL2);
+
+    const streamlinesL2 = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.88 }),
+    );
+    streamlinesL2.visible = false;
+    scene.add(streamlinesL2);
+
     const handles: SceneHandles = {
       renderer,
       scene,
@@ -294,6 +369,13 @@ export function Surface3DViewport({
       waterMesh: null,
       waterMaterial: null,
       lutTexture: null,
+      pycnoclineMesh: null,
+      pycnoclineMaterial: null,
+      pycLutTexture: null,
+      quiversL1,
+      streamlinesL1,
+      quiversL2,
+      streamlinesL2,
       gridHelper,
       rafId: 0,
     };
@@ -331,6 +413,22 @@ export function Surface3DViewport({
       }
       handles.waterMaterial?.dispose();
       handles.lutTexture?.dispose();
+      if (handles.pycnoclineMesh) {
+        handles.pycnoclineMesh.geometry.dispose();
+      }
+      handles.pycnoclineMaterial?.dispose();
+      handles.pycLutTexture?.dispose();
+      for (const ls of [
+        handles.quiversL1,
+        handles.streamlinesL1,
+        handles.quiversL2,
+        handles.streamlinesL2,
+      ]) {
+        if (ls) {
+          ls.geometry.dispose();
+          (ls.material as THREE.Material).dispose();
+        }
+      }
       handles.gridHelper?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -364,6 +462,19 @@ export function Surface3DViewport({
     if (h.lutTexture) {
       h.lutTexture.dispose();
       h.lutTexture = null;
+    }
+    if (h.pycnoclineMesh) {
+      h.scene.remove(h.pycnoclineMesh);
+      h.pycnoclineMesh.geometry.dispose();
+      h.pycnoclineMesh = null;
+    }
+    if (h.pycnoclineMaterial) {
+      h.pycnoclineMaterial.dispose();
+      h.pycnoclineMaterial = null;
+    }
+    if (h.pycLutTexture) {
+      h.pycLutTexture.dispose();
+      h.pycLutTexture = null;
     }
 
     const { widthX, depthZ, minD, maxD, bedScale } = domainGeomInfo;
@@ -445,10 +556,46 @@ export function Surface3DViewport({
     });
 
     const waterMesh = new THREE.Mesh(waterGeom, waterMat);
+    waterMesh.renderOrder = 2;
     h.scene.add(waterMesh);
     h.waterMesh = waterMesh;
     h.waterMaterial = waterMat;
     h.lutTexture = lutTex;
+
+    // 3. Opt-in 2.5D Pycnocline Interface Mesh (Layer 1 / Layer 2 boundary η₂)
+    const pycGeom = buildGridGeometry(nx, ny, widthX, depthZ);
+    pycGeom.setAttribute('aScalar', new THREE.BufferAttribute(new Float32Array(count), 1));
+    pycGeom.setAttribute('aWet', new THREE.BufferAttribute(new Float32Array(count).fill(1), 1));
+
+    const pycLut = getColormapLUT('RdBu');
+    const pycLutTex = new THREE.DataTexture(new Uint8Array(pycLut.rgba8), 256, 1, THREE.RGBAFormat);
+    pycLutTex.minFilter = THREE.LinearFilter;
+    pycLutTex.magFilter = THREE.LinearFilter;
+    pycLutTex.needsUpdate = true;
+
+    const pycMat = new THREE.ShaderMaterial({
+      vertexShader: WATER_VERTEX_SHADER,
+      fragmentShader: WATER_FRAGMENT_SHADER,
+      uniforms: {
+        uLut: { value: pycLutTex },
+        uMin: { value: -15 },
+        uMax: { value: 15 },
+        uOpacity: { value: 0.84 },
+        uLightDir: { value: new THREE.Vector3(0.45, 0.9, 0.35).normalize() },
+      },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      wireframe,
+    });
+
+    const pycMesh = new THREE.Mesh(pycGeom, pycMat);
+    pycMesh.renderOrder = 1;
+    pycMesh.visible = false;
+    h.scene.add(pycMesh);
+    h.pycnoclineMesh = pycMesh;
+    h.pycnoclineMaterial = pycMat;
+    h.pycLutTexture = pycLutTex;
   }, [bathymetry, domainGeomInfo, nx, ny, staticMask]); // colormap/opacity/wireframe updated without rebuilding geometry
 
   // Update LUT texture when colormap changes
@@ -465,11 +612,20 @@ export function Surface3DViewport({
   useEffect(() => {
     const h = handlesRef.current;
     if (!h?.waterMaterial) return;
-    h.waterMaterial.uniforms.uOpacity.value = waterOpacity;
-    h.waterMaterial.depthWrite = waterOpacity > 0.95;
+    // Automatically make upper surface translucent when viewing both 2.5D layers so pycnocline shows cleanly
+    const effectiveL1Alpha =
+      twoLayerEnabled && layer3DMode === 'both' ? Math.min(waterOpacity, 0.52) : waterOpacity;
+    h.waterMaterial.uniforms.uOpacity.value = effectiveL1Alpha;
+    h.waterMaterial.depthWrite = effectiveL1Alpha > 0.95;
     h.waterMaterial.wireframe = wireframe;
     h.waterMaterial.needsUpdate = true;
-  }, [waterOpacity, wireframe]);
+
+    if (h.pycnoclineMaterial) {
+      h.pycnoclineMaterial.wireframe = wireframe;
+      h.pycnoclineMaterial.uniforms.uOpacity.value = layer3DMode === 'l2' ? 0.92 : 0.84;
+      h.pycnoclineMaterial.needsUpdate = true;
+    }
+  }, [layer3DMode, twoLayerEnabled, waterOpacity, wireframe]);
 
   // Resolve active 3D scalar field (for pv_t in Δq Anomaly mode, subtract background PV so waves & eddies pop)
   const resolvedScalar = useMemo<Float32Array | null>(() => {
@@ -514,7 +670,7 @@ export function Surface3DViewport({
     return { min: r.min, max: r.max };
   }, [activeField, descriptor.diverging, frame, pvAnomalyMode, resolvedScalar, staticMask]);
 
-  // Update water surface vertex heights, dry-cell clipping, and scalar attributes on every frame
+  // Update water surface, 2.5D pycnocline interface, and 3D UV/streamline overlays on every frame
   useEffect(() => {
     const h = handlesRef.current;
     if (!h?.waterMesh || !h.waterMaterial || !frame) return;
@@ -524,6 +680,9 @@ export function Surface3DViewport({
     const scalar = resolvedScalar ?? eta;
     if (!eta || eta.length !== nx * ny) return;
 
+    const showL1 = !twoLayerEnabled || layer3DMode !== 'l2';
+    const showL2 = twoLayerEnabled && layer3DMode !== 'l1';
+
     const geom = h.waterMesh.geometry;
     const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
     const scalarAttr = geom.getAttribute('aScalar') as THREE.BufferAttribute;
@@ -531,6 +690,10 @@ export function Surface3DViewport({
     const seabedY = seabedYRef.current;
     const scale = bedScaleRef.current;
     const count = nx * ny;
+    if (waterYRef.current.length !== count) {
+      waterYRef.current = new Float32Array(count);
+    }
+    const waterY = waterYRef.current;
 
     for (let idx = 0; idx < count; idx++) {
       const isLand = staticMask.length > idx && staticMask[idx] === 0;
@@ -541,11 +704,15 @@ export function Surface3DViewport({
         const yWater = eta[idx] * exaggeration * scale;
         // Ensure wet water sits at least slightly above seabed even under strong waves
         const minWaterY = seabedY.length > idx ? seabedY[idx] + 0.015 : yWater;
-        posAttr.setY(idx, Math.max(minWaterY, yWater));
+        const clampedY = Math.max(minWaterY, yWater);
+        posAttr.setY(idx, clampedY);
+        waterY[idx] = clampedY;
       } else {
         // Drop dry/land water vertices smoothly below seabed so beaches & islands emerge cleanly
         const yBed = seabedY.length > idx ? seabedY[idx] : 0;
-        posAttr.setY(idx, yBed - 0.12);
+        const droppedY = yBed - 0.12;
+        posAttr.setY(idx, droppedY);
+        waterY[idx] = droppedY;
       }
 
       scalarAttr.setX(idx, scalar && scalar.length > idx ? scalar[idx] : 0);
@@ -555,10 +722,144 @@ export function Surface3DViewport({
     scalarAttr.needsUpdate = true;
     wetAttr.needsUpdate = true;
     geom.computeVertexNormals();
+    h.waterMesh.visible = showL1;
 
     h.waterMaterial.uniforms.uMin.value = scalarRange.min;
     h.waterMaterial.uniforms.uMax.value = scalarRange.max;
-  }, [activeField, exaggeration, frame, nx, ny, resolvedScalar, scalarRange.max, scalarRange.min, staticMask]);
+
+    // 2.5D Pycnocline Interface Mesh (Layer 2 top surface at -h1_0 + eta2)
+    const eta2 = frame.fields.eta2;
+    let hasPyc = false;
+    if (h.pycnoclineMesh && h.pycnoclineMaterial && showL2 && eta2 && eta2.length === count) {
+      hasPyc = true;
+      const pycGeom = h.pycnoclineMesh.geometry;
+      const pycPos = pycGeom.getAttribute('position') as THREE.BufferAttribute;
+      const pycScalar = pycGeom.getAttribute('aScalar') as THREE.BufferAttribute;
+      const pycWet = pycGeom.getAttribute('aWet') as THREE.BufferAttribute;
+      if (pycYRef.current.length !== count) {
+        pycYRef.current = new Float32Array(count);
+      }
+      const pycY = pycYRef.current;
+
+      const h1Rest = twoLayer?.upperLayerRestDepth ?? 40;
+      const pycExag = Math.max(1, Math.min(6, Math.sqrt(exaggeration) * 0.45));
+
+      let maxAbsEta2 = 1e-4;
+      for (let idx = 0; idx < count; idx++) {
+        const isLand = staticMask.length > idx && staticMask[idx] === 0;
+        const isWet = !isLand && (!wetMask || wetMask[idx] >= 0.5);
+        pycWet.setX(idx, isWet ? 1 : 0);
+
+        const e2 = eta2[idx] ?? 0;
+        if (isWet && Number.isFinite(e2)) {
+          const ae2 = Math.abs(e2);
+          if (ae2 > maxAbsEta2) maxAbsEta2 = ae2;
+        }
+
+        if (isWet) {
+          const yRaw = (-h1Rest + e2 * pycExag) * scale;
+          const yLo = seabedY.length > idx ? seabedY[idx] + 0.03 : yRaw;
+          const yHi = waterY[idx] - 0.03;
+          const clamped = yHi > yLo ? Math.max(yLo, Math.min(yHi, yRaw)) : 0.5 * (yLo + yHi);
+          pycPos.setY(idx, clamped);
+          pycY[idx] = clamped;
+        } else {
+          const yBed = seabedY.length > idx ? seabedY[idx] : 0;
+          pycPos.setY(idx, yBed - 0.14);
+          pycY[idx] = yBed - 0.14;
+        }
+        pycScalar.setX(idx, e2);
+      }
+
+      pycPos.needsUpdate = true;
+      pycScalar.needsUpdate = true;
+      pycWet.needsUpdate = true;
+      pycGeom.computeVertexNormals();
+      h.pycnoclineMaterial.uniforms.uMin.value = -maxAbsEta2;
+      h.pycnoclineMaterial.uniforms.uMax.value = maxAbsEta2;
+      h.pycnoclineMesh.visible = true;
+    } else if (h.pycnoclineMesh) {
+      h.pycnoclineMesh.visible = false;
+    }
+
+    // 3D UV Vector Quivers & Streamlines draped onto L1 (free surface) and L2 (pycnocline)
+    const { widthX, depthZ } = domainGeomInfo;
+    const u1 = frame.fields.u_t;
+    const v1 = frame.fields.v_t;
+    if (showL1 && (showQuivers3D || showStreamlines3D) && u1 && v1) {
+      const vecInputL1 = {
+        nx,
+        ny,
+        widthX,
+        depthZ,
+        surfaceY: waterY,
+        uField: u1,
+        vField: v1,
+        staticMask,
+        wetMask,
+        yOffset: 0.045,
+      };
+      updateLineSegmentsGeometry(
+        h.quiversL1,
+        showQuivers3D ? build3DQuiverSegments(vecInputL1, 15) : new Float32Array(0),
+        showQuivers3D,
+      );
+      updateLineSegmentsGeometry(
+        h.streamlinesL1,
+        showStreamlines3D ? build3DStreamlineSegments(vecInputL1, 10, 16) : new Float32Array(0),
+        showStreamlines3D,
+      );
+    } else {
+      updateLineSegmentsGeometry(h.quiversL1, new Float32Array(0), false);
+      updateLineSegmentsGeometry(h.streamlinesL1, new Float32Array(0), false);
+    }
+
+    const u2 = frame.fields.u2_t;
+    const v2 = frame.fields.v2_t;
+    if (hasPyc && (showQuivers3D || showStreamlines3D) && u2 && v2) {
+      const vecInputL2 = {
+        nx,
+        ny,
+        widthX,
+        depthZ,
+        surfaceY: pycYRef.current,
+        uField: u2,
+        vField: v2,
+        staticMask,
+        wetMask,
+        yOffset: 0.04,
+      };
+      updateLineSegmentsGeometry(
+        h.quiversL2,
+        showQuivers3D ? build3DQuiverSegments(vecInputL2, 15) : new Float32Array(0),
+        showQuivers3D,
+      );
+      updateLineSegmentsGeometry(
+        h.streamlinesL2,
+        showStreamlines3D ? build3DStreamlineSegments(vecInputL2, 10, 16) : new Float32Array(0),
+        showStreamlines3D,
+      );
+    } else {
+      updateLineSegmentsGeometry(h.quiversL2, new Float32Array(0), false);
+      updateLineSegmentsGeometry(h.streamlinesL2, new Float32Array(0), false);
+    }
+  }, [
+    activeField,
+    domainGeomInfo,
+    exaggeration,
+    frame,
+    layer3DMode,
+    nx,
+    ny,
+    resolvedScalar,
+    scalarRange.max,
+    scalarRange.min,
+    showQuivers3D,
+    showStreamlines3D,
+    staticMask,
+    twoLayer?.upperLayerRestDepth,
+    twoLayerEnabled,
+  ]);
 
   const lut = getColormapLUT(colormap);
 
@@ -623,6 +924,69 @@ export function Surface3DViewport({
               </option>
             ))}
           </select>
+
+          {/* 3D UV Vector Quivers & Streamlines Toggles */}
+          <button
+            type="button"
+            data-testid="toggle-3d-quivers-btn"
+            onClick={() => setShowQuivers3D((prev) => !prev)}
+            title="Toggle 3D velocity vector arrows (u, v) draped on active 3D layer(s)"
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition ${
+              showQuivers3D
+                ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Wind className="h-3 w-3" />
+            UV
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-3d-streamlines-btn"
+            onClick={() => setShowStreamlines3D((prev) => !prev)}
+            title="Toggle 3D RK2 streamlines draped on active 3D layer(s)"
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition ${
+              showStreamlines3D
+                ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            Stream
+          </button>
+
+          {/* 2.5D Dual-Layer Visibility Switcher (when 2-layer baroclinic mode is enabled) */}
+          {twoLayerEnabled && (
+            <div
+              className="inline-flex items-center overflow-hidden rounded border border-indigo-500/40 bg-slate-950 text-[10px]"
+              data-testid="layer-3d-switcher"
+            >
+              <span className="px-1 text-indigo-300" title="2.5D Layer Visibility">
+                <Layers className="h-3 w-3" />
+              </span>
+              {(
+                [
+                  ['both', 'Both'],
+                  ['l1', 'L1'],
+                  ['l2', 'L2'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setLayer3DMode(mode)}
+                  className={`px-1.5 py-0.5 font-semibold transition ${
+                    layer3DMode === mode
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Camera Presets */}
@@ -714,7 +1078,8 @@ export function Surface3DViewport({
         )}
 
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] text-slate-400">
-          Drag: Orbit · Right-Drag: Pan · Scroll: Zoom · Dry cells clipped
+          Drag: Orbit · Right-Drag: Pan · Scroll: Zoom
+          {twoLayerEnabled ? ' · Cyan: L1 (η₁, u₁) · Amber: L2 (η₂, u₂)' : ' · Dry cells clipped'}
         </div>
       </div>
 

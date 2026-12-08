@@ -3,12 +3,14 @@ import {
   Compass,
   Droplets,
   Gauge,
+  Layers,
   Mountain,
   Play,
   Sparkles,
   Waves,
 } from 'lucide-react';
 import type { LexiconStencilLink, ScenarioConfig } from '../../contracts';
+import { TwoLayerBuilderKit } from '../baroclinic';
 import { BathymetryKit } from './BathymetryKit';
 import { CflGuardBanner } from './CflGuardBanner';
 import {
@@ -39,7 +41,7 @@ export interface ModelBuilderWorkspaceProps {
   onOpenStencil: (preset: LexiconStencilLink) => void;
 }
 
-type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry';
+type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry' | 'twolayer';
 
 export function ModelBuilderWorkspace({
   scenario,
@@ -122,6 +124,12 @@ export function ModelBuilderWorkspace({
       icon: <Droplets className="h-3.5 w-3.5" />,
       badge: scenario.wettingDrying.enabled ? 'ON' : undefined,
     },
+    {
+      id: 'twolayer',
+      label: '2-Layer (2.5D)',
+      icon: <Layers className="h-3.5 w-3.5" />,
+      badge: scenario.twoLayer?.enabled ? 'ON' : undefined,
+    },
   ];
 
   const handleSelectTab = (tab: BuilderTab) => {
@@ -199,6 +207,7 @@ export function ModelBuilderWorkspace({
                 physics: 'builder.physics',
                 obc: 'builder.obc-compass',
                 wetdry: 'builder.wetdry',
+                twolayer: 'builder.two-layer',
               };
               return (
                 <button
@@ -277,6 +286,12 @@ export function ModelBuilderWorkspace({
                 onChangeLayer={setActiveLayer}
                 onOpenLexicon={onOpenLexicon}
                 onOpenStencil={onOpenStencil}
+              />
+            )}
+            {activeTab === 'twolayer' && (
+              <TwoLayerBuilderKit
+                scenario={scenario}
+                onChangeScenario={onChangeScenario}
               />
             )}
           </div>

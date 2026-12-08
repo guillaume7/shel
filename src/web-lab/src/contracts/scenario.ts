@@ -258,7 +258,7 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions {
   };
 }
 
-export function createDefaultSide(kind: BoundaryKind = 'radiative'): SideBoundaryConfig {
+export function createDefaultSide(kind: BoundaryKind = 'flather'): SideBoundaryConfig {
   return {
     kind,
     tangentialRadiation: kind === 'radiative' || kind === 'flather',
@@ -273,7 +273,7 @@ export function createDefaultScenario(): ScenarioConfig {
     id: 'ic-b-gaussian-wave',
     name: 'IC-B: Gaussian Surface Wave (Geostrophic Adjustment)',
     description:
-      'Rotating Gaussian elevation bump radiating Poincaré gravity waves cleanly through 4-sided Sommerfeld GWE open boundaries while leaving a geostrophic lump over the seamount.',
+      'Rotating Gaussian elevation bump radiating Poincaré gravity waves cleanly through 4-sided Flather characteristic open boundaries while leaving a geostrophic lump over the seamount.',
     grid: { nx: 64, ny: 64, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 2, numSteps: 2000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
@@ -289,10 +289,10 @@ export function createDefaultScenario(): ScenarioConfig {
       openBoundaryNumerics: 'matlab',
       noslipWalls: true,
       sides: {
-        north: createDefaultSide('radiative'),
-        south: createDefaultSide('radiative'),
-        east: createDefaultSide('radiative'),
-        west: createDefaultSide('radiative'),
+        north: createDefaultSide('flather'),
+        south: createDefaultSide('flather'),
+        east: createDefaultSide('flather'),
+        west: createDefaultSide('flather'),
       },
     },
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },

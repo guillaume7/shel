@@ -242,8 +242,8 @@ export function createCoastalKelvinPreset(): ScenarioConfig {
     name: 'B1-Coastal-Kelvin: Coast-Trapped Kelvin Wave (Southern Coast)',
     description:
       'Northern-Hemisphere coast-trapped Kelvin wave hugging the Southern wall with offshore exponential decay exp(−y/Rd) (Rd ≈ 99 km, c = √(gH) ≈ 9.9 m/s) and open East/West Flather boundaries. Flip f0 → −f0 to reverse propagation direction.',
-    grid: { nx: 120, ny: 64, dx: 10000, dy: 10000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 250, numSteps: 600, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    grid: { nx: 160, ny: 64, dx: 10000, dy: 10000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 250, numSteps: 800, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -286,8 +286,8 @@ export function createEquatorialKelvinPreset(): ScenarioConfig {
     name: 'B1-Equatorial-Kelvin: Equatorial β-Plane Eastward Waveguide',
     description:
       'Equatorial β-plane Kelvin wave (f0 = 0, β = 2.28×10⁻¹¹ m⁻¹s⁻¹, L_eq = √(c/β) ≈ 659 km) trapped symmetrically around the equator with Gaussian meridional decay exp(−β(y−y_c)²/(2c)), propagating strictly Eastward at c = √(gH).',
-    grid: { nx: 120, ny: 64, dx: 80000, dy: 80000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 2000, numSteps: 500, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    grid: { nx: 160, ny: 64, dx: 80000, dy: 80000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 2000, numSteps: 700, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -332,11 +332,11 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
   return {
     schemaVersion: 'shel-scenario/v1',
     id: 'b1-von-karman-sustained',
-    name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (Re ≈ 100)',
+    name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 100)',
     description:
-      'Calibrated sustained Von Kármán vortex street behind a circular island (D = 96 m, D/Δx = 24, H = 10 m, U0 = 0.5 m/s, ν = 0.48 m²/s → Re = 100, St ≈ 0.165) using active inflow_geostrophic OBCs + upstream vertical dye emitter rake.',
-    grid: { nx: 180, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 0.1, numSteps: 6000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.48 m²/s → Re = 100, St ≈ 0.165) using active inflow_geostrophic OBCs + upstream vertical dye emitter rake.',
+    grid: { nx: 256, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 0.1, numSteps: 8000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -365,7 +365,7 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
     bathymetry: {
       preset: 'island',
-      params: { depth0: 10.0, radius: 48.0, x0: 180.0, y0: 192.0, land_value: -99 },
+      params: { depth0: 10.0, radius: 48.0, x0: 200.0, y0: 192.0, land_value: -99 },
     },
     initialElevation: { preset: 'flat', params: { eta0: 0 } },
     initialVelocity: { preset: 'uniform_jet', params: { u0: 0.5, v0: 0.0 } },
@@ -373,13 +373,13 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
       enabled: true,
       diffusivityK: 0.1,
       initPreset: 'stripe',
-      params: { c0: 1.0, width: 24.0, x_offset: 240.0, y_offset: 0.0 },
+      params: { c0: 1.0, width: 24.0, x_offset: -392.0, y_offset: 0.0 },
     },
     dyeEmitters: [
       {
         enabled: true,
         kind: 'vertical_line',
-        xMeters: 104.0,
+        xMeters: 120.0,
         yMeters: 192.0,
         halfLengthM: 56.0,
         radiusM: 8.0,
@@ -388,8 +388,8 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     ],
     rhsDiagnostics: {
       enabled: false,
-      wakeBox: { ixMin: 55, ixMax: 165, iyMin: 10, iyMax: 86 },
-      sectionFluxIndices: [20, 90, 150],
+      wakeBox: { ixMin: 60, ixMax: 240, iyMin: 10, iyMax: 86 },
+      sectionFluxIndices: [24, 120, 210],
     },
   };
 }
