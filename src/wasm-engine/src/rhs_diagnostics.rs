@@ -13,7 +13,10 @@
 
 use crate::config::PhysicsConfig;
 use crate::grid::Grid;
-use crate::momentum::{apply_nonreversing_limiter, bottomstress_loglaw_point, compute_wind_stress};
+use crate::momentum::{
+    add_viscosity_biharmonic, add_viscosity_laplacian_matlab, apply_nonreversing_limiter,
+    bottomstress_loglaw_point, compute_wind_stress,
+};
 
 /// Pre-allocated buffers for live momentum RHS force-balance diagnostics.
 ///
@@ -147,6 +150,40 @@ impl RhsDiagnosticsBuffers {
 
         resize_zero(&mut self.lap_u_scratch, nu);
         resize_zero(&mut self.lap_v_scratch, nv);
+    }
+
+    /// Approximate heap bytes owned by RHS diagnostic buffers (`0` when disabled).
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        let cap_f64 = self.pg_x.capacity()
+            + self.pg_y.capacity()
+            + self.cor_x.capacity()
+            + self.cor_y.capacity()
+            + self.adv_x.capacity()
+            + self.adv_y.capacity()
+            + self.visc_x.capacity()
+            + self.visc_y.capacity()
+            + self.wind_x.capacity()
+            + self.wind_y.capacity()
+            + self.bot_x.capacity()
+            + self.bot_y.capacity()
+            + self.geostrophic_residual.capacity()
+            + self.rossby_local.capacity()
+            + self.ru_pg.capacity()
+            + self.ru_cor.capacity()
+            + self.ru_adv.capacity()
+            + self.ru_visc.capacity()
+            + self.ru_wind.capacity()
+            + self.ru_bot.capacity()
+            + self.rv_pg.capacity()
+            + self.rv_cor.capacity()
+            + self.rv_adv.capacity()
+            + self.rv_visc.capacity()
+            + self.rv_wind.capacity()
+            + self.rv_bot.capacity()
+            + self.lap_u_scratch.capacity()
+            + self.lap_v_scratch.capacity();
+        cap_f64 * size_of::<f64>()
     }
 
     /// Copy one of the 14 RHS diagnostic T-cell fields (`field_id` in `20..=33`) into `out` as `f32`.
@@ -308,11 +345,13 @@ pub fn compute_rhs_balance(
 
     // -----------------------------------------------------------------------
     // 3. Viscosity (evaluated at old time level: u_old, v_old, h_old)
+    //    Delegates directly to `momentum::add_viscosity_*` for exact parity.
     // -----------------------------------------------------------------------
     if physics.viscosity.enabled && physics.viscosity.nu != 0.0 {
         let nu = physics.viscosity.nu;
+        let noslip_wall_stress = physics.viscosity.noslip_wall_stress;
         if physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic") {
-            compute_viscosity_biharmonic(
+            add_viscosity_biharmonic(
                 &mut buf.ru_visc,
                 &mut buf.rv_visc,
                 &mut buf.lap_u_scratch,
@@ -323,10 +362,11 @@ pub fn compute_rhs_balance(
                 face_mask_u,
                 face_mask_v,
                 nu,
+                noslip_wall_stress,
                 grid,
             );
         } else {
-            compute_viscosity_laplacian_matlab(
+            add_viscosity_laplacian_matlab(
                 &mut buf.ru_visc,
                 &mut buf.rv_visc,
                 h_old,
@@ -335,6 +375,7 @@ pub fn compute_rhs_balance(
                 face_mask_u,
                 face_mask_v,
                 nu,
+                noslip_wall_stress,
                 grid,
             );
         }
@@ -841,187 +882,6 @@ fn compute_advection_upwind_first(
                 adv -= (fe - fw) * inv_dx;
             }
             rv_adv[iv] = m * adv;
-        }
-    }
-}
-
-/// Exact mirror of `momentum::add_viscosity_laplacian_matlab`.
-#[allow(clippy::too_many_arguments)]
-fn compute_viscosity_laplacian_matlab(
-    ru_visc: &mut [f64],
-    rv_visc: &mut [f64],
-    h_old: &[f64],
-    u_old: &[f64],
-    v_old: &[f64],
-    mu: &[u8],
-    mv: &[u8],
-    nu: f64,
-    grid: &Grid,
-) {
-    let ny = grid.ny;
-    let nx = grid.nx;
-    let dx = grid.dx;
-    let dy = grid.dy;
-
-    for j in 0..ny {
-        for i in 1..nx {
-            let iu = grid.idx_u(j, i);
-            let m = mu[iu] as f64;
-            if m == 0.0 {
-                continue;
-            }
-            let diff_x = (nu
-                * (mu[grid.idx_u(j, i + 1)] as f64)
-                * h_old[grid.idx_t(j, i)]
-                * (u_old[grid.idx_u(j, i + 1)] - u_old[iu])
-                / dx
-                - nu * (mu[grid.idx_u(j, i - 1)] as f64)
-                    * h_old[grid.idx_t(j, i - 1)]
-                    * (u_old[iu] - u_old[grid.idx_u(j, i - 1)])
-                    / dx)
-                / dx;
-
-            let diff_y = if j > 0 && j + 1 < ny {
-                ((nu / dy)
-                    * (mu[grid.idx_u(j + 1, i)] as f64)
-                    * h_old[grid.idx_t(j, i)]
-                    * (u_old[grid.idx_u(j + 1, i)] - u_old[iu])
-                    - (nu / dy)
-                        * (mu[grid.idx_u(j - 1, i)] as f64)
-                        * h_old[grid.idx_t(j - 1, i)]
-                        * (u_old[iu] - u_old[grid.idx_u(j - 1, i)]))
-                    / dy
-            } else {
-                0.0
-            };
-
-            ru_visc[iu] = m * (diff_x + diff_y);
-        }
-    }
-
-    for j in 1..ny {
-        for i in 0..nx {
-            let iv = grid.idx_v(j, i);
-            let m = mv[iv] as f64;
-            if m == 0.0 {
-                continue;
-            }
-            let diff_y = (nu
-                * (mv[grid.idx_v(j + 1, i)] as f64)
-                * h_old[grid.idx_t(j, i)]
-                * (v_old[grid.idx_v(j + 1, i)] - v_old[iv])
-                / dy
-                - nu * (mv[grid.idx_v(j - 1, i)] as f64)
-                    * h_old[grid.idx_t(j - 1, i)]
-                    * (v_old[iv] - v_old[grid.idx_v(j - 1, i)])
-                    / dy)
-                / dy;
-
-            let diff_x = if i > 0 && i + 1 < nx {
-                ((nu / dx)
-                    * (mv[grid.idx_v(j, i + 1)] as f64)
-                    * h_old[grid.idx_t(j, i)]
-                    * (v_old[grid.idx_v(j, i + 1)] - v_old[iv])
-                    - (nu / dx)
-                        * (mv[grid.idx_v(j, i - 1)] as f64)
-                        * h_old[grid.idx_t(j, i - 1)]
-                        * (v_old[iv] - v_old[grid.idx_v(j, i - 1)]))
-                    / dx
-            } else {
-                0.0
-            };
-
-            rv_visc[iv] = m * (diff_y + diff_x);
-        }
-    }
-}
-
-/// Exact mirror of `momentum::add_viscosity_biharmonic`.
-#[allow(clippy::too_many_arguments)]
-fn compute_viscosity_biharmonic(
-    ru_visc: &mut [f64],
-    rv_visc: &mut [f64],
-    lap_u: &mut [f64],
-    lap_v: &mut [f64],
-    h_old: &[f64],
-    u_old: &[f64],
-    v_old: &[f64],
-    mu: &[u8],
-    mv: &[u8],
-    nu: f64,
-    grid: &Grid,
-) {
-    let ny = grid.ny;
-    let nx = grid.nx;
-    let inv_dx2 = 1.0 / (grid.dx * grid.dx);
-    let inv_dy2 = 1.0 / (grid.dy * grid.dy);
-    let nu4 = 0.25 * nu * grid.dx * grid.dy;
-
-    lap_u.fill(0.0);
-    for j in 1..(ny.saturating_sub(1)) {
-        for i in 1..nx {
-            let iu = grid.idx_u(j, i);
-            if mu[iu] == 0 {
-                continue;
-            }
-            let uc = u_old[iu];
-            let lx = ((mu[grid.idx_u(j, i + 1)] as f64) * (u_old[grid.idx_u(j, i + 1)] - uc)
-                - (mu[grid.idx_u(j, i - 1)] as f64) * (uc - u_old[grid.idx_u(j, i - 1)]))
-                * inv_dx2;
-            let ly = ((mu[grid.idx_u(j + 1, i)] as f64) * (u_old[grid.idx_u(j + 1, i)] - uc)
-                - (mu[grid.idx_u(j - 1, i)] as f64) * (uc - u_old[grid.idx_u(j - 1, i)]))
-                * inv_dy2;
-            lap_u[iu] = lx + ly;
-        }
-    }
-    for j in 1..(ny.saturating_sub(1)) {
-        for i in 1..nx {
-            let iu = grid.idx_u(j, i);
-            let m = mu[iu] as f64;
-            if m == 0.0 {
-                continue;
-            }
-            let lc = lap_u[iu];
-            let l2x =
-                (lap_u[grid.idx_u(j, i + 1)] - 2.0 * lc + lap_u[grid.idx_u(j, i - 1)]) * inv_dx2;
-            let l2y =
-                (lap_u[grid.idx_u(j + 1, i)] - 2.0 * lc + lap_u[grid.idx_u(j - 1, i)]) * inv_dy2;
-            let h_u = 0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j, i - 1)]);
-            ru_visc[iu] = m * (-nu4 * h_u.max(0.0) * (l2x + l2y));
-        }
-    }
-
-    lap_v.fill(0.0);
-    for j in 1..ny {
-        for i in 1..(nx.saturating_sub(1)) {
-            let iv = grid.idx_v(j, i);
-            if mv[iv] == 0 {
-                continue;
-            }
-            let vc = v_old[iv];
-            let ly = ((mv[grid.idx_v(j + 1, i)] as f64) * (v_old[grid.idx_v(j + 1, i)] - vc)
-                - (mv[grid.idx_v(j - 1, i)] as f64) * (vc - v_old[grid.idx_v(j - 1, i)]))
-                * inv_dy2;
-            let lx = ((mv[grid.idx_v(j, i + 1)] as f64) * (v_old[grid.idx_v(j, i + 1)] - vc)
-                - (mv[grid.idx_v(j, i - 1)] as f64) * (vc - v_old[grid.idx_v(j, i - 1)]))
-                * inv_dx2;
-            lap_v[iv] = lx + ly;
-        }
-    }
-    for j in 1..ny {
-        for i in 1..(nx.saturating_sub(1)) {
-            let iv = grid.idx_v(j, i);
-            let m = mv[iv] as f64;
-            if m == 0.0 {
-                continue;
-            }
-            let lc = lap_v[iv];
-            let l2y =
-                (lap_v[grid.idx_v(j + 1, i)] - 2.0 * lc + lap_v[grid.idx_v(j - 1, i)]) * inv_dy2;
-            let l2x =
-                (lap_v[grid.idx_v(j, i + 1)] - 2.0 * lc + lap_v[grid.idx_v(j, i - 1)]) * inv_dx2;
-            let h_v = 0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j - 1, i)]);
-            rv_visc[iv] = m * (-nu4 * h_v.max(0.0) * (l2x + l2y));
         }
     }
 }

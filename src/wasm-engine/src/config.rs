@@ -313,6 +313,11 @@ pub struct ViscosityConfig {
     pub nu: f64,
     #[serde(default = "default_visc_scheme")]
     pub scheme: String, // "laplacian_matlab" | "biharmonic"
+    /// When `true`, solid coastal/island faces (`mask == 0`) apply physical Dirichlet `u_wall = 0`
+    /// tangential wall shear stress using the local wet depth `H_wet > 0` instead of zeroing wall
+    /// stress. Defaults to `false` for 100% backwards-compatible 2010 MATLAB parity.
+    #[serde(default)]
+    pub noslip_wall_stress: bool,
 }
 
 fn default_visc_scheme() -> String {
@@ -509,6 +514,14 @@ pub struct TracerConfig {
     /// with instantaneous velocities) so live interactive runs continuously transport and mix dye.
     #[serde(default)]
     pub adaptive_dttr: bool,
+    /// Passive tracer advection scheme: `"tvd_mc"` (2nd-order MUSCL-TVD with Monotonized Central
+    /// limiter + SSP-RK2, default) or `"upwind_first"` (legacy 1st-order upwind).
+    #[serde(default = "default_tracer_advection_scheme")]
+    pub advection_scheme: String,
+}
+
+fn default_tracer_advection_scheme() -> String {
+    "tvd_mc".to_string()
 }
 
 fn default_tracer_preset() -> String {

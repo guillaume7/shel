@@ -117,7 +117,7 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(eq.initialElevation.preset).toBe('equatorial_kelvin');
   });
 
-  it('calibrates B1-VonKarman-Sustained with Re ≈ 100, D/Δx ≥ 24, U0 = 0.5 m/s, inflow_geostrophic & upstream dye emitter', () => {
+  it('calibrates B1-VonKarman-Sustained with Re ≈ 300, D/Δx ≥ 24, U0 = 0.5 m/s, biharmonic no-slip shear, TVD-MC dye & inflow_geostrophic', () => {
     const vk = createVonKarmanSustainedPreset();
     const scales = computeGfdAnalyticalScales(vk);
 
@@ -126,7 +126,10 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(vk.backgroundInflow?.enabled).toBe(true);
     expect(vk.backgroundInflow?.u0).toBeCloseTo(0.5, 6);
     expect(scales.reynoldsNumber).not.toBeNull();
-    expect(scales.reynoldsNumber!).toBeCloseTo(100, 1);
+    expect(scales.reynoldsNumber!).toBeCloseTo(300, 1);
+    expect(vk.physics.viscosity.scheme).toBe('biharmonic');
+    expect(vk.physics.viscosity.noslipWallStress).toBe(true);
+    expect(vk.tracer.advectionScheme).toBe('tvd_mc');
     expect(vk.boundaryConditions.sides.west.kind).toBe('inflow_geostrophic');
     expect(vk.boundaryConditions.sides.east.kind).toBe('inflow_geostrophic');
     expect(vk.dyeEmitters?.length).toBeGreaterThanOrEqual(1);

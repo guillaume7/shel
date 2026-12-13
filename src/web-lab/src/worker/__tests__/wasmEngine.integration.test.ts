@@ -153,9 +153,14 @@ describe('Compiled Rust WASM ShelEngine integration, parity & throughput', () =>
           const len = engine.field_f32_len();
           expect(len).toBe(nt);
           const view = new Float32Array(wasm.memory.buffer, ptr, len);
+          let allFinite = true;
           for (let i = 0; i < len; i++) {
-            expect(Number.isFinite(view[i])).toBe(true);
+            if (!Number.isFinite(view[i])) {
+              allFinite = false;
+              break;
+            }
           }
+          expect(allFinite).toBe(true);
         }
 
         const probe = JSON.parse(

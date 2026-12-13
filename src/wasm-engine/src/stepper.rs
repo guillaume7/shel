@@ -49,6 +49,7 @@ pub struct SolverWorkspace {
     // Tracer running average & RHS
     pub u_avg: Vec<f64>,
     pub v_avg: Vec<f64>,
+    pub tr_stage: Vec<f64>,
     pub tr_rhs: Vec<f64>,
     pub tracer_next_time: f64,
 
@@ -96,6 +97,7 @@ impl SolverWorkspace {
             wet_v: grid.mask_v.clone(),
             u_avg: u0.to_vec(),
             v_avg: v0.to_vec(),
+            tr_stage: vec![0.0; nt],
             tr_rhs: vec![0.0; nt],
             tracer_next_time: 2.0 * dt,
             rk_eta: vec![0.0; nt],
@@ -258,6 +260,7 @@ pub fn step_once_with_cyclone(
         } else {
             compute_tracer_step_dt(
                 tracer,
+                &mut ws.tr_stage,
                 &mut ws.tr_rhs,
                 &mut ws.flux_u,
                 &mut ws.flux_v,
@@ -268,6 +271,7 @@ pub fn step_once_with_cyclone(
                 mu,
                 mv,
                 cfg.tracer.diffusivity_k,
+                &cfg.tracer.advection_scheme,
                 dt,
                 grid,
             );

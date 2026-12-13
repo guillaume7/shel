@@ -50,6 +50,7 @@ fn make_rotating_windy_seamount_state(
             enabled: true,
             nu: 60.0,
             scheme: visc_scheme.to_string(),
+            noslip_wall_stress: false,
         },
         advection: AdvectionConfig {
             enabled: true,
@@ -340,6 +341,7 @@ fn geostrophic_balance_bump_has_low_residual() {
             enabled: false,
             nu: 0.0,
             scheme: "laplacian_matlab".to_string(),
+            noslip_wall_stress: false,
         },
         advection: AdvectionConfig {
             enabled: false,

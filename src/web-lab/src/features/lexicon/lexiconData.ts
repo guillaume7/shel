@@ -1331,6 +1331,236 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
       openBcScheme: 'radiatetan',
     },
   },
+
+  // =========================================================================
+  // 7. 2026 NUMERICAL EXTENSIONS & SECRET RECIPES (10)
+  // =========================================================================
+  {
+    id: 'eq-two-layer-baroclinic',
+    title: 'Two-Layer (2.5D) Baroclinic Shallow-Water Equations',
+    category: 'equation',
+    symbolLatex: String.raw`g' = g\frac{\rho_2 - \rho_1}{\rho_2},\quad c_1 = \sqrt{g'\frac{H_1 H_2}{H_1 + H_2}}`,
+    units: 'm/s^2',
+    staggerLocation: 'T',
+    summary:
+      'Two immiscible hydrostatic layers of densities rho_1 < rho_2 coupled through free-surface elevation eta_1 and upward-positive pycnocline displacement eta_2. Captures internal Kelvin/gravity waves, vertical shear, and barotropic/baroclinic energy partitioning.',
+    equationsLatex: [
+      String.raw`H_1 = H_{1,0} + \eta_1 - \eta_2, \qquad H_2 = H_{2,0} + \eta_2, \qquad \frac{\partial H_k}{\partial t} + \nabla\cdot(H_k \mathbf{u}_k) = 0`,
+      String.raw`\frac{\partial \mathbf{u}_1}{\partial t} + (\mathbf{u}_1\cdot\nabla)\mathbf{u}_1 + f\hat{\mathbf{k}}\times\mathbf{u}_1 = -g\nabla\eta_1 + \nu\nabla^2\mathbf{u}_1 + \frac{\boldsymbol{\tau}_w}{\rho_1 H_1} - r_i\frac{\mathbf{u}_1 - \mathbf{u}_2}{H_1}`,
+      String.raw`\frac{\partial \mathbf{u}_2}{\partial t} + (\mathbf{u}_2\cdot\nabla)\mathbf{u}_2 + f\hat{\mathbf{k}}\times\mathbf{u}_2 = -g\frac{\rho_1}{\rho_2}\nabla\eta_1 - g'\nabla\eta_2 + \nu\nabla^2\mathbf{u}_2 + r_i\frac{\mathbf{u}_1 - \mathbf{u}_2}{H_2} - r_b\frac{\mathbf{u}_2}{H_2}`,
+      String.raw`L_{R1} = \frac{c_1}{|f_0|}, \qquad \mathrm{APE}_{\text{BT}} = \frac{1}{2}\rho_1 g \iint \eta_1^2\,dA, \qquad \mathrm{APE}_{\text{BC}} = \frac{1}{2}\rho_2 g' \iint \eta_2^2\,dA`,
+    ],
+    numericalNotes: [
+      'Integrated with RK2 (Heun) to prevent two-layer Leapfrog computational-mode coupling between eta_1 and eta_2.',
+      'Explicit CFL stability is still constrained by the fast barotropic mode c_0 = sqrt(g(H_1 + H_2)), even though internal waves travel 30-50x slower at c_1.',
+      'Open boundaries radiate layer 1 and layer 2 independently using characteristic speeds c_0 and c_1.',
+    ],
+    codeRefs: ['src/wasm-engine/src/two_layer.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['eq-continuity', 'eq-momentum-u', 'eq-energy', 'var-f-beta', 'obc-flather'],
+  },
+  {
+    id: 'algo-biharmonic-viscosity',
+    title: 'Biharmonic Hyperviscosity (−ν₄ H ∇⁴ u)',
+    category: 'algorithm',
+    symbolLatex: String.raw`-\nu_4 H \nabla_h^4 \mathbf{u},\quad \nu_4 = \frac{1}{4}\nu\,\Delta x\,\Delta y`,
+    units: 'm^4/s',
+    staggerLocation: 'U',
+    summary:
+      'Fourth-order scale-selective horizontal friction that damps Fourier modes as k^4 instead of Laplacian k^2, removing grid-scale 2*dx noise while keeping resolved mesoscale and island-wake vortices sharp.',
+    equationsLatex: [
+      String.raw`\left.\frac{\partial (Hu)}{\partial t}\right|_{\text{biharm}} = -\nu_4 H_u \nabla_h^2\!\left(\nabla_h^2 u^{n-1}\right), \qquad \nu_4 = \frac{1}{4}\,\nu\,\Delta x\,\Delta y`,
+      String.raw`\frac{\tau_{\text{biharm}}(k)}{\tau_{\text{lap}}(k)} = \frac{4}{(k\Delta x)^2} \implies 4\times \text{less damping at } 4\Delta x,\; 16\times \text{less at } 8\Delta x`,
+    ],
+    numericalNotes: [
+      'Scaling nu_4 = 0.25 * nu * dx * dy matches Laplacian damping at the Nyquist wavenumber k = pi/dx so a single viscosity slider controls grid-scale stability.',
+      'Evaluated at time level n-1 (u_old, H_old) in Leapfrog for unconditional diffusive stability below the viscous limit.',
+      'Pair with noslipWallStress = true in island-wake runs so solid boundaries still inject boundary-layer vorticity sheets.',
+    ],
+    codeRefs: ['src/wasm-engine/src/momentum.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['var-nu', 'algo-viscosity-hold', 'recipe-noslip-wall-shear', 'eq-momentum-u'],
+  },
+  {
+    id: 'algo-tvd-mc-tracer',
+    title: '2nd-Order MUSCL-TVD Passive Tracer Advection (MC + SSP-RK2)',
+    category: 'algorithm',
+    symbolLatex: String.raw`C_{i+\frac{1}{2}} = C_i + \frac{1}{2}\psi_{\text{MC}}(\Delta_-, \Delta_+)`,
+    units: 'conc',
+    staggerLocation: 'T',
+    summary:
+      'Total-Variation-Diminishing 2nd-order finite-volume tracer transport using van Leer Monotonized Central (MC) slope limiting and SSP-RK2 time stepping. Cuts numerical diffusion ~10x relative to 1st-order upwind while remaining strictly non-negative and mass-conserving.',
+    equationsLatex: [
+      String.raw`\psi_{\text{MC}}(\Delta_-, \Delta_+) = \begin{cases} \operatorname{sgn}(\Delta_+)\min\!\left(2|\Delta_-|,\; 2|\Delta_+|,\; \dfrac{|\Delta_-|+|\Delta_+|}{2}\right), & \Delta_-\Delta_+ > 0 \\ 0, & \Delta_-\Delta_+ \le 0 \end{cases}`,
+      String.raw`C^* = C^n + \frac{\Delta t_s}{H}\mathcal{L}(C^n), \qquad C^{n+1} = \frac{1}{2}C^n + \frac{1}{2}\!\left(C^* + \frac{\Delta t_s}{H}\mathcal{L}(C^*)\right)`,
+      String.raw`K_{\text{num}}^{\text{upwind}} = \frac{1}{2}|u|\Delta x\,(1 - \mathrm{CFL}_u) \gg K_{\text{num}}^{\text{TVD-MC}}`,
+    ],
+    numericalNotes: [
+      'Drops gracefully to 1st-order upwind wherever the far-upwind stencil cell is land or out of bounds, preventing coastline overshoot.',
+      'Automatically sub-steps whenever (|u|/dx + |v|/dy + 2K(dx^-2 + dy^-2)) * dt > 0.35 for strict positivity (0 <= C <= C_max).',
+      'Default for all interactive runs; switch to adaptiveDttr = true + upwind_first only for 2010 MATLAB T-FT parity.',
+    ],
+    codeRefs: ['src/wasm-engine/src/tracer.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['eq-tracer', 'var-tracer', 'var-k-diff', 'algo-tracer-upwind'],
+    stencilPreset: {
+      property: 'tracer',
+      topology: 'inner',
+      boundaryMask: BOUNDARY_BIT.NONE,
+    },
+  },
+  {
+    id: 'algo-fv-godunov-hll',
+    title: 'Finite-Volume Godunov SWE (MUSCL–Audusse–HLL / Rusanov)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\frac{\partial \mathbf{U}}{\partial t} + \frac{\partial \mathbf{F}(\mathbf{U})}{\partial x} + \frac{\partial \mathbf{G}(\mathbf{U})}{\partial y} = \mathbf{S}`,
+    units: 'm^2/s^2',
+    staggerLocation: 'T',
+    summary:
+      'Collocated shock-capturing finite-volume solver for dam breaks, bores, and dry-bed run-up (Fr >= 0.5). Combines MUSCL-minmod reconstruction, Audusse hydrostatic well-balancing over variable topography, HLL or Rusanov Riemann fluxes, and SSP-RK2.',
+    equationsLatex: [
+      String.raw`z_b^* = \max(z_{b,L}, z_{b,R}), \qquad H_L^* = \max(0,\, \eta_L - z_b^*), \qquad H_R^* = \max(0,\, \eta_R - z_b^*)`,
+      String.raw`\mathbf{F}_{\text{HLL}} = \frac{s_R \mathbf{F}_L - s_L \mathbf{F}_R + s_L s_R (\mathbf{U}_R^* - \mathbf{U}_L^*)}{s_R - s_L} \quad (s_L < 0 < s_R)`,
+    ],
+    numericalNotes: [
+      'Audusse hydrostatic reconstruction preserves a lake at rest over arbitrary bathymetry to <= 1e-14 while guaranteeing H* >= 0.',
+      'HLL resolves contact/bore fronts more sharply than Rusanov (Local Lax-Friedrichs) at similar cost.',
+      'See Secret Recipe #7: avoid HLL for low-Froude (Fr << 0.1) vortical wakes where wave-speed dissipation c >> U_0 over-damps eddies.',
+    ],
+    codeRefs: ['src/wasm-engine/src/fv_riemann.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['var-froude', 'algo-wetting-drying', 'recipe-low-froude-hll', 'eq-continuity'],
+  },
+  {
+    id: 'algo-spectral-dispersion',
+    title: 'Arakawa A/B/C/D Dispersion & von Neumann Amplification',
+    category: 'algorithm',
+    symbolLatex: String.raw`\omega_C^2(k) = f^2\cos^2\!\left(\frac{k\Delta x}{2}\right) + \frac{4gH_0}{\Delta x^2}\sin^2\!\left(\frac{k\Delta x}{2}\right)`,
+    units: 'rad/s',
+    staggerLocation: 'scalar',
+    summary:
+      'Analytical Fourier-mode dispersion and stability diagnostics comparing unstaggered (A) and staggered (B, C, D) grids alongside Leapfrog/Asselin and RK2 amplification factors |G(k*dx)|.',
+    equationsLatex: [
+      String.raw`\omega_C^2(k) = f^2\cos^2\!\left(\frac{k\Delta x}{2}\right) + \frac{4gH_0}{\Delta x^2}\sin^2\!\left(\frac{k\Delta x}{2}\right)`,
+      String.raw`G^2 + (2i\sigma - \nu_A)G - (1 - \nu_A) = 0, \qquad \sigma = \omega\Delta t`,
+    ],
+    numericalNotes: [
+      'The C-grid avoids the A-grid 2*dx stationary checkerboard mode (sin(k*dx) = 0 at k*dx = pi) whenever the Rossby radius is resolved (L_R / dx > 2).',
+      'When L_R / dx < 1 (coarse deep-ocean grids), the B-grid represents geostrophic adjustment more accurately than the C-grid.',
+      'Interactive curves are plotted live in the Dispersion Lab workspace.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/dispersion-lab/spectralMath.ts',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-cgrid', 'algo-leapfrog-asselin', 'var-cfl', 'var-asselin-nu'],
+  },
+  {
+    id: 'algo-rk4-drifters',
+    title: 'Staggered C-Grid Bilinear RK4 Lagrangian Drifters',
+    category: 'algorithm',
+    symbolLatex: String.raw`\frac{d\mathbf{x}_p}{dt} = \mathbf{u}(\mathbf{x}_p, t)`,
+    units: 'm',
+    staggerLocation: 'scalar',
+    summary:
+      '4th-order Runge-Kutta particle advection directly on staggered C-grid velocity arrays u[ny, nx+1] and v[ny+1, nx], sampling local Okubo-Weiss W to distinguish coherent elliptic vortex trapping from hyperbolic filament stretching.',
+    equationsLatex: [
+      String.raw`\mathbf{x}^{n+1} = \mathbf{x}^n + \frac{\Delta t}{6}\left(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4\right)`,
+      String.raw`u(x,y) = \mathrm{bilinear}\!\left(u_{j,i+\frac{1}{2}}\right), \qquad v(x,y) = \mathrm{bilinear}\!\left(v_{j+\frac{1}{2},i}\right)`,
+    ],
+    numericalNotes: [
+      'Interpolating directly on U-faces and V-faces preserves sharp sub-cell shear and avoids the extra smoothing introduced by pre-averaging to T-cells.',
+      'Drifters crossing masked land cells are clamped back to the last valid wet coordinate.',
+    ],
+    codeRefs: ['src/wasm-engine/src/drifters.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['diag-okubo-weiss', 'algo-cgrid', 'var-u', 'var-v'],
+  },
+  {
+    id: 'obc-inflow-geostrophic',
+    title: 'Active Geostrophic Inflow / Outflow OBC & Periodic E/W Wrap',
+    category: 'boundary_condition',
+    symbolLatex: String.raw`u_{\text{E/W}} = U_0 \pm \sqrt{\frac{g}{H}}\,(\eta_{\text{int}} - \eta_{\text{geo}}(y))`,
+    units: 'm/s',
+    staggerLocation: 'U',
+    summary:
+      'Active characteristic Flather boundary condition relaxing toward a steady background jet (U_0, V_0) in cross-channel geostrophic balance eta_geo(y), sustaining island wakes indefinitely while radiating outgoing gravity waves cleanly.',
+    equationsLatex: [
+      String.raw`u_{\text{west}} = U_0 - \sqrt{\frac{g}{H}}\left(\eta_{\text{int}} - \eta_{\text{geo}}(y)\right), \qquad u_{\text{east}} = U_0 + \sqrt{\frac{g}{H}}\left(\eta_{\text{int}} - \eta_{\text{geo}}(y)\right)`,
+      String.raw`\eta_{\text{geo}}(y) = -\frac{U_0}{g}\left(f_0 (y - y_c) + \frac{1}{2}\beta (y - y_c)^2\right)`,
+    ],
+    numericalNotes: [
+      'Passive Flather relaxes toward (u_ext, eta_ext) = (0, 0), causing steady channel jets to decay within one gravity-wave transit.',
+      'Optional cosine sponge layers w(s) = 0.5 * gamma * (1 + cos(pi * s)) relax toward (U_0, eta_geo(y)) near inflow/outflow strips.',
+      'Periodic E/W channels copy eta, u, and v wrap-around strips directly for equatorial and coastal Kelvin waveguide benchmarks.',
+    ],
+    codeRefs: ['src/wasm-engine/src/forcing_presets.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['obc-flather', 'obc-sponge', 'eq-geostrophic', 'recipe-flather-sign'],
+  },
+  {
+    id: 'diag-rhs-force-balance',
+    title: 'Exact 6-Term Momentum RHS Force-Balance Decomposition',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\sum_{k=1}^{6}\mathrm{RHS}_k \equiv \mathrm{RHS}_{\text{total}},\quad \varepsilon_{\text{geo}} = \frac{\|\mathbf{a}_{\text{pg}}+\mathbf{a}_{\text{cor}}\|}{\|\mathbf{a}_{\text{pg}}\|+\|\mathbf{a}_{\text{cor}}\|}`,
+    units: 'm/s^2',
+    staggerLocation: 'T',
+    summary:
+      'Exact algebraic decomposition of the discrete C-grid momentum tendency into pressure gradient, advection, viscosity, Coriolis, wind stress, and bottom drag (to <= 1e-14), plus geostrophic residual and local Rossby number maps.',
+    equationsLatex: [
+      String.raw`\mathrm{RHS}_{\text{pg}} + \mathrm{RHS}_{\text{adv}} + \mathrm{RHS}_{\text{visc}} + \mathrm{RHS}_{\text{cor}} + \mathrm{RHS}_{\text{wind}} + \mathrm{RHS}_{\text{bot}} \equiv \mathrm{RHS}_{\text{total}}`,
+      String.raw`\varepsilon_{\text{geo}} = \frac{\|\mathbf{a}_{\text{pg}} + \mathbf{a}_{\text{cor}}\|}{\|\mathbf{a}_{\text{pg}}\| + \|\mathbf{a}_{\text{cor}}\| + \epsilon}, \qquad \mathrm{Ro}_{\text{loc}} = \frac{\|\mathbf{a}_{\text{adv}}\|}{\|\mathbf{a}_{\text{cor}}\| + \epsilon}`,
+    ],
+    numericalNotes: [
+      'Zero allocation and zero runtime overhead when disabled in Live Lab.',
+      'Because log-law bottom drag uses a nonlinear non-reversing limiter, RHS_bot is captured as the exact post-limiter delta (RHS_after - RHS_before).',
+    ],
+    codeRefs: ['src/wasm-engine/src/rhs_diagnostics.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['eq-momentum-u', 'eq-geostrophic', 'algo-bottom-limiter', 'diag-curl'],
+  },
+  {
+    id: 'recipe-noslip-wall-shear',
+    title: 'Secret Recipe #6: True No-Slip Wall Shear Stress vs. Legacy Masked Stencil',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\left.\frac{\partial(Hu)}{\partial t}\right|_{\text{wall}} = -\frac{\nu H_{u,\text{wet}}}{\Delta y^2} u^{n-1}_{j,i}`,
+    staggerLocation: 'U',
+    summary:
+      'Legacy MATLAB ComputeSpaceU_CS.m multiplies cross-stream diffusive fluxes by neighbor mask mu[j+-1,i], which zeroes wall shear stress next to islands (turning no-slip into free-slip) to avoid reading land depth d = -99 m. Enabling noslipWallStress applies true Dirichlet u_wall = 0 drag using positive wet depth H_{u,wet}.',
+    equationsLatex: [
+      String.raw`\text{Legacy: } \tau_{y,\text{wall}} = \nu\,\underbrace{m_{u;j-1,i}}_{=0}\,H^{n-1}_{j-1,i}\,\frac{u_{j,i}-u_{j-1,i}}{\Delta y} \equiv 0`,
+      String.raw`\text{True No-Slip: } \left.\frac{\partial(Hu)}{\partial t}\right|_{\text{wall}} = -\frac{\nu\,H_{u,\text{wet}}}{\Delta y^2}\,u^{n-1}_{j,i}, \qquad H_{u,\text{wet}} = \max\!\left(0,\frac{H^{n-1}_{j,i}+H^{n-1}_{j,i-1}}{2}\right)`,
+    ],
+    numericalNotes: [
+      'Never multiply by the land cell H_old = -99 m: that reverses the sign of friction and triggers immediate instability.',
+      'Essential for authentic Von Karman boundary-layer separation behind islands and headlands; paired with biharmonic viscosity at Re ~ 300-400.',
+      'For non-rotating (f_0 = 0) centered islands, offset y_0 by 0.5*dy so float64 symmetry does not trap the flow in the unstable symmetric twin-bubble state.',
+    ],
+    codeRefs: ['src/wasm-engine/src/momentum.rs', 'docs/markdown/swe-part4-extensions.md'],
+    relatedIds: ['algo-viscosity-hold', 'algo-biharmonic-viscosity', 'bc-closed-noslip-freeslip'],
+    stencilPreset: {
+      property: 'momentum_u',
+      topology: 'closed',
+      boundaryMask: BOUNDARY_BIT.SOUTH,
+      wallSlip: 'noslip',
+    },
+  },
+  {
+    id: 'recipe-low-froude-hll',
+    title: 'Secret Recipe #7: Low-Froude HLL Over-Dissipation & Dual-Level Pulse Injection',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\nu_{\text{HLL}} \sim \frac{1}{2}c\Delta x \gg \frac{1}{2}U_0\Delta x \;\;(\mathrm{Fr} \ll 0.1)`,
+    staggerLocation: 'T',
+    summary:
+      'Two practical solver traps: (1) HLL/Rusanov numerical viscosity scales with fast gravity-wave speed c = sqrt(gH), wiping out vortices at Fr << 0.1; (2) injecting a live elevation pulse only at Leapfrog level n excites a persistent 2*dt computational split.',
+    equationsLatex: [
+      String.raw`\mathrm{Fr} = \frac{U_0}{\sqrt{gH}} \ll 0.1 \implies c \gg U_0 \implies \text{use C-grid centered + biharmonic, not HLL}`,
+      String.raw`\eta^n \leftarrow \eta^n + \Delta\eta, \qquad \eta^{n-1} \leftarrow \eta^{n-1} + \Delta\eta \quad (\text{zero } 2\Delta t \text{ split})`,
+    ],
+    numericalNotes: [
+      'Use fv_hll / fv_rusanov for dam breaks, hydraulic jumps, and bores (Fr >= 0.5); use Arakawa C-grid centered momentum + biharmonic hyperviscosity for low-Froude wakes and gyres.',
+      'Live mid-run perturbations in SHEL always update both (eta, H) and (eta_old, H_old) identically so Leapfrog stays smooth without resetting.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/fv_riemann.rs',
+      'src/wasm-engine/src/live_perturb.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-fv-godunov-hll', 'algo-biharmonic-viscosity', 'algo-leapfrog-asselin', 'var-froude'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1401,6 +1631,16 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'secret-obc-order': 'recipe-obc-order',
   'obc-closed': 'bc-closed-noslip-freeslip',
   'diag-enstrophy': 'diag-curl',
+  'biharmonic': 'algo-biharmonic-viscosity',
+  'tvd-mc': 'algo-tvd-mc-tracer',
+  'fv-hll': 'algo-fv-godunov-hll',
+  'fv-rusanov': 'algo-fv-godunov-hll',
+  'two-layer': 'eq-two-layer-baroclinic',
+  'rhs-balance': 'diag-rhs-force-balance',
+  'inflow-geostrophic': 'obc-inflow-geostrophic',
+  'noslip-wall-stress': 'recipe-noslip-wall-shear',
+  'rk4-drifters': 'algo-rk4-drifters',
+  'dispersion': 'algo-spectral-dispersion',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

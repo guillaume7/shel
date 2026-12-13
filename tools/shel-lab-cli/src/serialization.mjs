@@ -115,6 +115,8 @@ export function parseScenarioJson(raw) {
       initPreset: tracer.initPreset ?? base.tracer.initPreset,
       params: { ...(tracer.params ?? {}) },
       ...(Array.isArray(tracer.customTracer) ? { customTracer: tracer.customTracer.map(Number) } : {}),
+      ...(typeof tracer.adaptiveDttr === 'boolean' ? { adaptiveDttr: tracer.adaptiveDttr } : {}),
+      ...(typeof tracer.advectionScheme === 'string' ? { advectionScheme: tracer.advectionScheme } : {}),
     },
   };
 

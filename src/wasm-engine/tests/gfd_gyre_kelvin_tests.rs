@@ -74,6 +74,7 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
                 enabled: false,
                 nu: 0.0,
                 scheme: "laplacian_matlab".to_string(),
+                noslip_wall_stress: false,
             },
             advection: AdvectionConfig {
                 enabled: false,
@@ -130,6 +131,7 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
             params: HashMap::new(),
             custom_tracer: None,
             adaptive_dttr: false,
+            advection_scheme: "tvd_mc".to_string(),
         },
         finite_volume: None,
         rhs_diagnostics: None,

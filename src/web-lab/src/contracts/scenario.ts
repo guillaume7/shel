@@ -27,6 +27,7 @@ export type IntegratorKind = keyof typeof INTEGRATOR_LABELS;
 export type CoriolisMode = 'f_plane' | 'beta_plane';
 export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
 export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first';
+export type TracerAdvectionScheme = 'tvd_mc' | 'upwind_first';
 export type BottomFrictionScheme = 'none' | 'linear' | 'loglaw_matlab';
 export type WindScheme = 'matlab_piecewise' | 'constant_cd';
 export type WindPattern =
@@ -205,6 +206,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions {
       enabled: boolean;
       nu: number;
       scheme: ViscosityScheme;
+      /** Opt-in physical Dirichlet u_wall = 0 tangential shear stress along solid island/coastal faces. */
+      noslipWallStress?: boolean;
     };
     advection: {
       enabled: boolean;
@@ -262,6 +265,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions {
     customTracer?: number[];
     /** Opt-in legacy MATLAB adaptive `dttr` sub-stepping (default false = smooth every-step advection/mixing). */
     adaptiveDttr?: boolean;
+    /** Passive tracer advection scheme: `'tvd_mc'` (2nd-order MUSCL-TVD + SSP-RK2, default) or `'upwind_first'`. */
+    advectionScheme?: TracerAdvectionScheme;
   };
 }
 

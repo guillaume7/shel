@@ -92,6 +92,7 @@ pub fn compute_momentum_rhs(
     // -----------------------------------------------------------------------
     if physics.viscosity.enabled && physics.viscosity.nu != 0.0 {
         let nu = physics.viscosity.nu;
+        let noslip_wall_stress = physics.viscosity.noslip_wall_stress;
         if physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic") {
             add_viscosity_biharmonic(
                 rhs_u,
@@ -104,6 +105,7 @@ pub fn compute_momentum_rhs(
                 face_mask_u,
                 face_mask_v,
                 nu,
+                noslip_wall_stress,
                 grid,
             );
         } else {
@@ -116,6 +118,7 @@ pub fn compute_momentum_rhs(
                 face_mask_u,
                 face_mask_v,
                 nu,
+                noslip_wall_stress,
                 grid,
             );
         }
@@ -238,7 +241,7 @@ pub fn compute_momentum_rhs(
 
 /// Exact MATLAB `ComputeSpaceU_CS` centered flux-form advection for U and V.
 #[allow(clippy::too_many_arguments)]
-fn add_advection_centered_matlab(
+pub(crate) fn add_advection_centered_matlab(
     rhs_u: &mut [f64],
     rhs_v: &mut [f64],
     h: &[f64],
@@ -334,7 +337,7 @@ fn add_advection_centered_matlab(
 
 /// First-order conservative upwind momentum advection (Method Builder alternative).
 #[allow(clippy::too_many_arguments)]
-fn add_advection_upwind_first(
+pub(crate) fn add_advection_upwind_first(
     rhs_u: &mut [f64],
     rhs_v: &mut [f64],
     h: &[f64],
@@ -458,9 +461,16 @@ fn add_advection_upwind_first(
     }
 }
 
-/// Exact MATLAB `ComputeSpaceU_CS.m:76-84` conservative Laplacian viscosity.
+/// Exact MATLAB `ComputeSpaceU_CS.m:76-84` conservative Laplacian viscosity,
+/// with opt-in physical no-slip tangential wall shear stress (`noslip_wall_stress == true`).
+///
+/// When `noslip_wall_stress == false`, multiplying the cross-stream diffusive flux by the
+/// neighbor face mask `mu[j±1,i]` (or `mv[j,i±1]`) zeroes wall shear stress (matching 2010
+/// MATLAB parity). When `noslip_wall_stress == true`, solid walls (`mu[nb] == 0`) apply
+/// Dirichlet `u_wall = 0` tangential drag using the local wet face depth `H_wet > 0`,
+/// generating realistic no-slip boundary-layer vorticity sheets around islands and headlands.
 #[allow(clippy::too_many_arguments)]
-fn add_viscosity_laplacian_matlab(
+pub(crate) fn add_viscosity_laplacian_matlab(
     rhs_u: &mut [f64],
     rhs_v: &mut [f64],
     h_old: &[f64],
@@ -469,6 +479,7 @@ fn add_viscosity_laplacian_matlab(
     mu: &[u8],
     mv: &[u8],
     nu: f64,
+    noslip_wall_stress: bool,
     grid: &Grid,
 ) {
     let ny = grid.ny;
@@ -476,7 +487,7 @@ fn add_viscosity_laplacian_matlab(
     let dx = grid.dx;
     let dy = grid.dy;
 
-    // U-component (exact match to diffusion.py:78-95)
+    // U-component (exact match to diffusion.py:78-95 when noslip_wall_stress == false)
     for j in 0..ny {
         for i in 1..nx {
             let iu = grid.idx_u(j, i);
@@ -496,15 +507,26 @@ fn add_viscosity_laplacian_matlab(
                 / dx;
 
             let diff_y = if j > 0 && j + 1 < ny {
-                ((nu / dy)
-                    * (mu[grid.idx_u(j + 1, i)] as f64)
-                    * h_old[grid.idx_t(j, i)]
-                    * (u_old[grid.idx_u(j + 1, i)] - u_old[iu])
-                    - (nu / dy)
-                        * (mu[grid.idx_u(j - 1, i)] as f64)
-                        * h_old[grid.idx_t(j - 1, i)]
-                        * (u_old[iu] - u_old[grid.idx_u(j - 1, i)]))
-                    / dy
+                let mu_n = mu[grid.idx_u(j + 1, i)];
+                let mu_s = mu[grid.idx_u(j - 1, i)];
+                let h_u_wet = (0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j, i - 1)])).max(0.0);
+                let flux_n = if mu_n != 0 {
+                    (nu / dy) * h_old[grid.idx_t(j, i)] * (u_old[grid.idx_u(j + 1, i)] - u_old[iu])
+                } else if noslip_wall_stress {
+                    // Dirichlet u_wall = 0 at solid face (j + 1, i) using positive wet depth
+                    (nu / dy) * h_u_wet * (0.0 - u_old[iu])
+                } else {
+                    0.0
+                };
+                let flux_s = if mu_s != 0 {
+                    (nu / dy) * h_old[grid.idx_t(j - 1, i)] * (u_old[iu] - u_old[grid.idx_u(j - 1, i)])
+                } else if noslip_wall_stress {
+                    // Dirichlet u_wall = 0 at solid face (j - 1, i) using positive wet depth
+                    (nu / dy) * h_u_wet * (u_old[iu] - 0.0)
+                } else {
+                    0.0
+                };
+                (flux_n - flux_s) / dy
             } else {
                 0.0
             };
@@ -533,15 +555,24 @@ fn add_viscosity_laplacian_matlab(
                 / dy;
 
             let diff_x = if i > 0 && i + 1 < nx {
-                ((nu / dx)
-                    * (mv[grid.idx_v(j, i + 1)] as f64)
-                    * h_old[grid.idx_t(j, i)]
-                    * (v_old[grid.idx_v(j, i + 1)] - v_old[iv])
-                    - (nu / dx)
-                        * (mv[grid.idx_v(j, i - 1)] as f64)
-                        * h_old[grid.idx_t(j, i - 1)]
-                        * (v_old[iv] - v_old[grid.idx_v(j, i - 1)]))
-                    / dx
+                let mv_e = mv[grid.idx_v(j, i + 1)];
+                let mv_w = mv[grid.idx_v(j, i - 1)];
+                let h_v_wet = (0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j - 1, i)])).max(0.0);
+                let flux_e = if mv_e != 0 {
+                    (nu / dx) * h_old[grid.idx_t(j, i)] * (v_old[grid.idx_v(j, i + 1)] - v_old[iv])
+                } else if noslip_wall_stress {
+                    (nu / dx) * h_v_wet * (0.0 - v_old[iv])
+                } else {
+                    0.0
+                };
+                let flux_w = if mv_w != 0 {
+                    (nu / dx) * h_old[grid.idx_t(j, i - 1)] * (v_old[iv] - v_old[grid.idx_v(j, i - 1)])
+                } else if noslip_wall_stress {
+                    (nu / dx) * h_v_wet * (v_old[iv] - 0.0)
+                } else {
+                    0.0
+                };
+                (flux_e - flux_w) / dx
             } else {
                 0.0
             };
@@ -552,9 +583,14 @@ fn add_viscosity_laplacian_matlab(
 }
 
 /// Conservative biharmonic hyperviscosity (`-nu4 * H_old_face * nabla^4 u_old`).
-/// Scales `nu4 = 0.25 * nu * dx * dy` so grid-scale damping matches Laplacian `nu`.
+/// Scales `nu4 = 0.25 * nu * dx * dy` so grid-scale damping matches Laplacian `nu`
+/// while preserving resolved eddies (`k^4` scale selectivity).
+///
+/// When `noslip_wall_stress == true`, wall-adjacent faces also experience physical
+/// Dirichlet `u_wall = 0` tangential shear drag (`-nu * H_wet * u_old / dy^2`) so
+/// solid islands generate crisp no-slip boundary-layer vorticity without damping interior eddies.
 #[allow(clippy::too_many_arguments)]
-fn add_viscosity_biharmonic(
+pub(crate) fn add_viscosity_biharmonic(
     rhs_u: &mut [f64],
     rhs_v: &mut [f64],
     lap_u: &mut [f64],
@@ -565,6 +601,7 @@ fn add_viscosity_biharmonic(
     mu: &[u8],
     mv: &[u8],
     nu: f64,
+    noslip_wall_stress: bool,
     grid: &Grid,
 ) {
     let ny = grid.ny;
@@ -584,9 +621,23 @@ fn add_viscosity_biharmonic(
             let lx = ((mu[grid.idx_u(j, i + 1)] as f64) * (u_old[grid.idx_u(j, i + 1)] - uc)
                 - (mu[grid.idx_u(j, i - 1)] as f64) * (uc - u_old[grid.idx_u(j, i - 1)]))
                 * inv_dx2;
-            let ly = ((mu[grid.idx_u(j + 1, i)] as f64) * (u_old[grid.idx_u(j + 1, i)] - uc)
-                - (mu[grid.idx_u(j - 1, i)] as f64) * (uc - u_old[grid.idx_u(j - 1, i)]))
-                * inv_dy2;
+            let mu_n = mu[grid.idx_u(j + 1, i)];
+            let mu_s = mu[grid.idx_u(j - 1, i)];
+            let gn = if mu_n != 0 {
+                u_old[grid.idx_u(j + 1, i)] - uc
+            } else if noslip_wall_stress {
+                -uc
+            } else {
+                0.0
+            };
+            let gs = if mu_s != 0 {
+                uc - u_old[grid.idx_u(j - 1, i)]
+            } else if noslip_wall_stress {
+                uc
+            } else {
+                0.0
+            };
+            let ly = (gn - gs) * inv_dy2;
             lap_u[iu] = lx + ly;
         }
     }
@@ -600,8 +651,16 @@ fn add_viscosity_biharmonic(
             let lc = lap_u[iu];
             let l2x = (lap_u[grid.idx_u(j, i + 1)] - 2.0 * lc + lap_u[grid.idx_u(j, i - 1)]) * inv_dx2;
             let l2y = (lap_u[grid.idx_u(j + 1, i)] - 2.0 * lc + lap_u[grid.idx_u(j - 1, i)]) * inv_dy2;
-            let h_u = 0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j, i - 1)]);
-            rhs_u[iu] += m * (-nu4 * h_u.max(0.0) * (l2x + l2y));
+            let h_u = (0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j, i - 1)])).max(0.0);
+            let mut visc = -nu4 * h_u * (l2x + l2y);
+            if noslip_wall_stress {
+                let wall_sides = (if mu[grid.idx_u(j + 1, i)] == 0 { 1.0 } else { 0.0 })
+                    + (if mu[grid.idx_u(j - 1, i)] == 0 { 1.0 } else { 0.0 });
+                if wall_sides > 0.0 {
+                    visc -= wall_sides * nu * h_u * u_old[iu] * inv_dy2;
+                }
+            }
+            rhs_u[iu] += m * visc;
         }
     }
 
@@ -616,9 +675,23 @@ fn add_viscosity_biharmonic(
             let ly = ((mv[grid.idx_v(j + 1, i)] as f64) * (v_old[grid.idx_v(j + 1, i)] - vc)
                 - (mv[grid.idx_v(j - 1, i)] as f64) * (vc - v_old[grid.idx_v(j - 1, i)]))
                 * inv_dy2;
-            let lx = ((mv[grid.idx_v(j, i + 1)] as f64) * (v_old[grid.idx_v(j, i + 1)] - vc)
-                - (mv[grid.idx_v(j, i - 1)] as f64) * (vc - v_old[grid.idx_v(j, i - 1)]))
-                * inv_dx2;
+            let mv_e = mv[grid.idx_v(j, i + 1)];
+            let mv_w = mv[grid.idx_v(j, i - 1)];
+            let ge = if mv_e != 0 {
+                v_old[grid.idx_v(j, i + 1)] - vc
+            } else if noslip_wall_stress {
+                -vc
+            } else {
+                0.0
+            };
+            let gw = if mv_w != 0 {
+                vc - v_old[grid.idx_v(j, i - 1)]
+            } else if noslip_wall_stress {
+                vc
+            } else {
+                0.0
+            };
+            let lx = (ge - gw) * inv_dx2;
             lap_v[iv] = lx + ly;
         }
     }
@@ -632,8 +705,16 @@ fn add_viscosity_biharmonic(
             let lc = lap_v[iv];
             let l2y = (lap_v[grid.idx_v(j + 1, i)] - 2.0 * lc + lap_v[grid.idx_v(j - 1, i)]) * inv_dy2;
             let l2x = (lap_v[grid.idx_v(j, i + 1)] - 2.0 * lc + lap_v[grid.idx_v(j, i - 1)]) * inv_dx2;
-            let h_v = 0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j - 1, i)]);
-            rhs_v[iv] += m * (-nu4 * h_v.max(0.0) * (l2x + l2y));
+            let h_v = (0.5 * (h_old[grid.idx_t(j, i)] + h_old[grid.idx_t(j - 1, i)])).max(0.0);
+            let mut visc = -nu4 * h_v * (l2x + l2y);
+            if noslip_wall_stress {
+                let wall_sides = (if mv[grid.idx_v(j, i + 1)] == 0 { 1.0 } else { 0.0 })
+                    + (if mv[grid.idx_v(j, i - 1)] == 0 { 1.0 } else { 0.0 });
+                if wall_sides > 0.0 {
+                    visc -= wall_sides * nu * h_v * v_old[iv] * inv_dx2;
+                }
+            }
+            rhs_v[iv] += m * visc;
         }
     }
 }

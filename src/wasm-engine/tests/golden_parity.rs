@@ -227,6 +227,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
                 enabled: nu != 0.0,
                 nu,
                 scheme: "laplacian_matlab".to_string(),
+                noslip_wall_stress: false,
             },
             advection: AdvectionConfig {
                 enabled: true,
@@ -283,6 +284,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
             params: tr_params,
             custom_tracer: None,
             adaptive_dttr: true,
+            advection_scheme: "upwind_first".to_string(),
         },
         finite_volume: None,
         rhs_diagnostics: None,

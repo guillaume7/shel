@@ -79,6 +79,7 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
                 enabled: true,
                 nu: 0.5,
                 scheme: "laplacian_matlab".into(),
+                noslip_wall_stress: false,
             },
             advection: AdvectionConfig {
                 enabled: true,
@@ -135,6 +136,7 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
             params: HashMap::new(),
             custom_tracer: None,
             adaptive_dttr: false,
+            advection_scheme: "tvd_mc".into(),
         },
         finite_volume: None,
         rhs_diagnostics: None,
@@ -294,6 +296,7 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
                 enabled: true,
                 nu: 20.0,
                 scheme: "biharmonic".into(),
+                noslip_wall_stress: false,
             },
             advection: AdvectionConfig {
                 enabled: true,
@@ -350,6 +353,7 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
             params: HashMap::new(),
             custom_tracer: None,
             adaptive_dttr: false,
+            advection_scheme: "tvd_mc".into(),
         },
         finite_volume: None,
         rhs_diagnostics: None,

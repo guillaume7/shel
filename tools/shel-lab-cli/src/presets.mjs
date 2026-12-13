@@ -241,10 +241,10 @@ export const SCENARIO_PRESETS = [
       physics: {
         gravity: 9.81,
         rho0: 1033.0,
-        coriolis: { enabled: true, mode: 'f_plane', f0: 8.5e-5, beta: 0, latitudeDeg: 35.6 },
-        viscosity: { enabled: true, nu: 35.0, scheme: 'laplacian_matlab' },
+        coriolis: { enabled: true, mode: 'f_plane', f0: 2.5e-5, beta: 0, latitudeDeg: 10.0 },
+        viscosity: { enabled: true, nu: 30.0, scheme: 'biharmonic', noslipWallStress: true },
         advection: { enabled: true, scheme: 'centered_flux_matlab' },
-        bottomFriction: { scheme: 'loglaw_matlab', linearDragR: 0, roughnessLb: 0.005, karman: 0.4 },
+        bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.005, karman: 0.4 },
         wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
       },
       boundaryConditions: {
