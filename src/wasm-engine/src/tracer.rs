@@ -207,6 +207,7 @@ fn eval_tracer_rhs(
     diffusivity: f64,
     use_tvd: bool,
     open_sides: [bool; 4],
+    periodic_ew: bool,
     neumann_open: bool,
     grid: &Grid,
 ) {
@@ -219,9 +220,31 @@ fn eval_tracer_rhs(
     let [open_w, open_e, open_s, open_n] = open_sides;
 
     for j in 0..ny {
+        let mut periodic_flux = 0.0;
+        let has_periodic_wrap = periodic_ew
+            && nx >= 2
+            && mask_t[grid.idx_t(j, nx - 1)] != 0
+            && mask_t[grid.idx_t(j, 0)] != 0;
+        if has_periodic_wrap {
+            let iu_w = grid.idx_u(j, 0);
+            let iu_e = grid.idx_u(j, nx);
+            let it_l = grid.idx_t(j, nx - 1);
+            let it_r = grid.idx_t(j, 0);
+            let u_val = 0.5 * (u[iu_w] + u[iu_e]);
+            let tr_l = src[it_l];
+            let tr_r = src[it_r];
+            let tr_up = 0.5 * (u_val.abs() + u_val) * tr_l;
+            let tr_um = 0.5 * (u_val.abs() - u_val) * tr_r;
+            let adv_flux = tr_up - tr_um;
+            let tr_dif = tr_l - tr_r;
+            let h_m = 0.5 * (h[it_l] + h[it_r]);
+            periodic_flux = h_m * (adv_flux + k_dx * tr_dif) * inv_dx;
+        }
         {
             let iu = grid.idx_u(j, 0);
-            if open_w && mask_u[iu] != 0 {
+            if has_periodic_wrap {
+                flux_u[iu] = periodic_flux;
+            } else if open_w && mask_u[iu] != 0 {
                 let it = grid.idx_t(j, 0);
                 let u_val = u[iu];
                 let tr0 = src[it];
@@ -281,7 +304,9 @@ fn eval_tracer_rhs(
         }
         {
             let iu = grid.idx_u(j, nx);
-            if open_e && mask_u[iu] != 0 {
+            if has_periodic_wrap {
+                flux_u[iu] = periodic_flux;
+            } else if open_e && mask_u[iu] != 0 {
                 let it = grid.idx_t(j, nx - 1);
                 let u_val = u[iu];
                 let tr_e = src[it];
@@ -442,6 +467,50 @@ pub fn compute_tracer_step_dt_bc(
     dt: f64,
     grid: &Grid,
 ) {
+    compute_tracer_step_dt_bc_periodic(
+        tracer,
+        tr_stage,
+        tr_rhs,
+        flux_u,
+        flux_v,
+        h,
+        u,
+        v,
+        mask_t,
+        mask_u,
+        mask_v,
+        diffusivity,
+        advection_scheme,
+        open_sides,
+        false,
+        neumann_open,
+        dt,
+        grid,
+    );
+}
+
+/// Boundary-aware conservative advection-diffusion step with optional periodic E-W wrap.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_tracer_step_dt_bc_periodic(
+    tracer: &mut [f64],
+    tr_stage: &mut [f64],
+    tr_rhs: &mut [f64],
+    flux_u: &mut [f64],
+    flux_v: &mut [f64],
+    h: &[f64],
+    u: &[f64],
+    v: &[f64],
+    mask_t: &[u8],
+    mask_u: &[u8],
+    mask_v: &[u8],
+    diffusivity: f64,
+    advection_scheme: &str,
+    open_sides: [bool; 4],
+    periodic_ew: bool,
+    neumann_open: bool,
+    dt: f64,
+    grid: &Grid,
+) {
     if dt <= 0.0 {
         return;
     }
@@ -488,6 +557,7 @@ pub fn compute_tracer_step_dt_bc(
                 diffusivity,
                 true,
                 open_sides,
+                periodic_ew,
                 neumann_open,
                 grid,
             );
@@ -510,6 +580,7 @@ pub fn compute_tracer_step_dt_bc(
                 diffusivity,
                 true,
                 open_sides,
+                periodic_ew,
                 neumann_open,
                 grid,
             );
@@ -534,6 +605,7 @@ pub fn compute_tracer_step_dt_bc(
                 diffusivity,
                 false,
                 open_sides,
+                periodic_ew,
                 neumann_open,
                 grid,
             );

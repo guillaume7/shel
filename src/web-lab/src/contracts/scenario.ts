@@ -278,6 +278,60 @@ export interface WaterQualityConfigV3 {
   initial?: WaterQualityInitialV3;
 }
 
+export interface SedimentConfigV3 {
+  enabled: boolean;
+  transportEnabled?: boolean;
+  diffusivityK?: number;
+  advectionScheme?: 'tvd_mc' | 'upwind_first';
+  settlingVelocityMs?: number;
+  flocculationKf?: number;
+  hinderedKh?: number;
+  criticalDepositionPa?: number;
+  criticalErosionPa?: number;
+  erosionRateKgM2S?: number;
+  dragCdOverride?: number;
+  initialSpmKgM3?: number;
+  initialBedMassKgM2?: number;
+  customSpm?: number[];
+  customBedMass?: number[];
+  benthicCoupling?: boolean;
+  benthicSod20GM2Day?: number;
+  benthicSodTheta?: number;
+  benthicSodO2Ks?: number;
+  benthicNh4FluxGM2Day?: number;
+  benthicPo4FluxGM2Day?: number;
+  benthicAnoxicPo4Mult?: number;
+}
+
+export interface OilWeatheringConfigV3 {
+  enabled: boolean;
+  evapMaxFrac?: number;
+  evapRateDay?: number;
+  temperatureC?: number;
+  emulsificationEnabled?: boolean;
+  maxWaterContent?: number;
+  emulsificationK?: number;
+  dispersionRateDay?: number;
+}
+
+export interface LagrangianConfigV3 {
+  enabled: boolean;
+  khM2S?: number;
+  kvM2S?: number;
+  buoyancyWsMs?: number;
+  windage?: number;
+  windUMs?: number;
+  windVMs?: number;
+  beachingEnabled?: boolean;
+  beachingProb?: number;
+  resuspensionProb?: number;
+  decayRateDay?: number;
+  initialMassKg?: number;
+  initialZM?: number;
+  randomSeed?: number;
+  oil?: OilWeatheringConfigV3;
+}
+
 export interface ScenarioConfigV3Extensions {
   /** Wave 5B: ISO UTC reference epoch for MOHID time-series & harmonic alignment */
   epochStartIso?: string;
@@ -295,6 +349,10 @@ export interface ScenarioConfigV3Extensions {
   mohidImportReport?: MohidImportReport;
   /** Wave 6: Multi-tracer pelagic biogeochemistry (`ModuleWaterQuality` parity) */
   waterQuality?: WaterQualityConfigV3;
+  /** Wave 7: Cohesive sediments (Krone/Partheniades) & benthic–pelagic coupling */
+  sediments?: SedimentConfigV3;
+  /** Wave 7: 3D turbulent random walk, beaching/resuspension, decay & oil weathering */
+  lagrangian?: LagrangianConfigV3;
 }
 
 export interface ScenarioConfigV2Extensions {

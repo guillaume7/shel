@@ -94,6 +94,8 @@ export interface ScenarioConfigV3Extensions {
   mooringProbes?: MooringProbeV3[];
   mohidImportReport?: MohidImportReport;
   waterQuality?: WaterQualityConfigV3; // Wave 6: 14-species pelagic biogeochemistry (`ModuleWaterQuality`)
+  sediments?: SedimentConfigV3;        // Wave 7: Cohesive sediments (Krone/Partheniades) & benthic coupling
+  lagrangian?: LagrangianConfigV3;     // Wave 7: 3D turbulent random walk, beaching, decay & oil weathering
   stage2?: Stage2ConfigV3;
 }
 ```
@@ -101,6 +103,12 @@ export interface ScenarioConfigV3Extensions {
 ### `WaterQualityConfigV3` & Packed Field IDs (`60..=73`, Wave 6)
 When `waterQuality.enabled === true`, `MultiTracerState` transports and reacts 14 coupled pelagic species sharing one reusable scratch workspace (`pack_field_f32` IDs `60..=73`):
 `60=salinity`, `61=temperature`, `62=oxygen`, `63=bod`, `64=nh4`, `65=no2`, `66=no3`, `67=pon`, `68=don`, `69=po4`, `70=pop`, `71=dop`, `72=phyto`, `73=zoo`.
+
+### `SedimentConfigV3`, `LagrangianConfigV3` & Packed Field IDs (`80..=84`, Wave 7)
+When `sediments.enabled === true`, `SedimentState` transports suspended cohesive sediment (`spm` [kg/m³]), tracks erodible bed mass (`bedMass` [kg/m²]), computes bed shear stress $\tau_b = \rho_0 C_d |\mathbf{u}|^2$, applies exact exponential Krone deposition + supply-limited Partheniades erosion, and optionally couples local `spm` light extinction + benthic SOD / $\text{NH}_4$ / $\text{PO}_4$ fluxes into `WaterQualityState` (`pack_field_f32` IDs `80..=84`):
+`80=spm_kg_m3`, `81=bed_mass_kg_m2`, `82=tau_bed_pa`, `83=erosion_flux_kg_m2_s`, `84=benthic_sod_g_m2_day`.
+
+When `lagrangian.enabled === true`, `DrifterEnsemble` extends RK4 advection with deterministic 3D Box–Muller turbulent random walk ($\langle\Delta x^2\rangle = 2K_h t$, $\langle\Delta z^2\rangle = 2K_v t$), buoyancy/settling velocity $w_b$, surface windage $\alpha_w \mathbf{u}_{\text{wind}}$, coastline beaching & tidal resuspension, 1st-order mass decay ($T_{90}$), and MOHID `ModuleOil_0D` weathering (evaporation, Mackay emulsification $Y_w$, natural dispersion).
 
 ---
 
@@ -147,3 +155,5 @@ export interface Stage2ConfigV3 {
 | `flux_boxes_telemetry_json` | `pub fn flux_boxes_telemetry_json(&self) -> String` | Returns online C-grid closed-polygon box volumes, mean surface elevations, tracer masses, net boundary inflows, and pairwise inter-box volume & tracer fluxes as JSON (`boxes: []`, `interfaces: []` when disabled). |
 | `mooring_probes_json` | `pub fn mooring_probes_json(&self) -> String` | Batch-samples all configured `mooringProbes` (`name`, `ix`, `iy`, `time`, `eta`, `h`, `u`, `v`, `speed`, `pv`, `tracer`, `wet`) as a JSON array (`"[]"` when empty). |
 | `water_quality_telemetry_json` | `pub fn water_quality_telemetry_json(&self) -> String` | Returns global pelagic N/P mass integrals (`totalNitrogenKg`, `totalPhosphorusKg`) and volume-weighted mean/min state across all 14 `WaterQuality` species (`"null"` when disabled). |
+| `sediment_telemetry_json` | `pub fn sediment_telemetry_json(&self) -> String` | Returns total water/bed/combined cohesive sediment mass [kg], mean/max SPM, mean bed mass, mean/max $\tau_b$, and net erosion flux (`"null"` when disabled). |
+| `lagrangian_telemetry_json` | `pub fn lagrangian_telemetry_json(&self) -> String` | Returns particle counts (`alive`, `beached`, `exited`), remaining mass [kg], mean oil evaporation & emulsification $Y_w$, and ensemble position mean/variance (`varX`, `varY`, `meanZ`). |

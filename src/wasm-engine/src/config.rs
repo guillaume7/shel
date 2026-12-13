@@ -54,6 +54,11 @@ pub struct ScenarioConfig {
     // ---- Additive CONTRACTS_V3 optional sections (Wave 6, 100% backwards-compatible) ----
     #[serde(default)]
     pub water_quality: Option<WaterQualityConfig>,
+    // ---- Additive CONTRACTS_V3 optional sections (Wave 7, 100% backwards-compatible) ----
+    #[serde(default)]
+    pub sediments: Option<SedimentConfig>,
+    #[serde(default)]
+    pub lagrangian: Option<LagrangianConfig>,
 }
 
 /// Wave 5B: Individual tidal harmonic constituent (amplitude [m], phase lag [deg], omega [rad/s]).
@@ -836,6 +841,288 @@ fn default_tracer_preset() -> String {
 
 fn default_tracer_adv_scheme() -> String {
     "tvd_mc".to_string()
+}
+
+/// Wave 7 (Epic E7.0): Cohesive sediment transport (Krone deposition + Partheniades erosion)
+/// and benthic–pelagic coupling (`ModuleInterfaceSedimentWater` / `ModuleSedimentQuality` parity).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SedimentConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true_flag")]
+    pub transport_enabled: bool,
+    #[serde(default = "default_sed_diff")]
+    pub diffusivity_k: f64,
+    #[serde(default = "default_tracer_adv_scheme")]
+    pub advection_scheme: String,
+    /// Base settling velocity `w_s0` [m/s] (positive downward; default 0.0005 m/s = 0.5 mm/s).
+    #[serde(default = "default_ws0")]
+    pub settling_velocity_ms: f64,
+    /// Optional flocculation factor `k_f` [m^3/kg] (0 disables flocculation).
+    #[serde(default)]
+    pub flocculation_kf: f64,
+    /// Optional hindered-settling factor `k_h` [(m^3/kg)^2] (0 disables hindered settling).
+    #[serde(default)]
+    pub hindered_kh: f64,
+    /// Krone critical shear stress for deposition `tau_cd` [Pa] (default 0.10 Pa).
+    #[serde(default = "default_tau_cd")]
+    pub critical_deposition_pa: f64,
+    /// Partheniades critical shear stress for erosion `tau_ce` [Pa] (default 0.25 Pa).
+    #[serde(default = "default_tau_ce")]
+    pub critical_erosion_pa: f64,
+    /// Partheniades erosion rate constant `M_e` [kg/(m^2*s)] (default 1.0e-4).
+    #[serde(default = "default_erosion_rate")]
+    pub erosion_rate_kg_m2_s: f64,
+    /// Optional constant bottom drag coefficient `C_d` override for `tau_b = rho0 * Cd * |u|^2`.
+    /// When `None`, uses SHEL log-law roughness `roughness_lb` / `karman`.
+    #[serde(default)]
+    pub drag_cd_override: Option<f64>,
+    /// Initial uniform suspended cohesive sediment concentration [kg/m^3] (= g/L).
+    #[serde(default = "default_init_spm")]
+    pub initial_spm_kg_m3: f64,
+    /// Initial uniform erodible bed sediment mass [kg/m^2].
+    #[serde(default = "default_init_bed_mass")]
+    pub initial_bed_mass_kg_m2: f64,
+    #[serde(default)]
+    pub custom_spm: Option<Vec<f64>>,
+    #[serde(default)]
+    pub custom_bed_mass: Option<Vec<f64>>,
+    /// Couple local SPM turbidity + benthic SOD / NH4 / PO4 fluxes into `WaterQualityState`.
+    #[serde(default = "default_true_flag")]
+    pub benthic_coupling: bool,
+    /// Reference benthic sediment oxygen demand at 20°C [g O2/(m^2*day)].
+    #[serde(default = "default_sod20")]
+    pub benthic_sod_20_g_m2_day: f64,
+    #[serde(default = "default_sod_theta")]
+    pub benthic_sod_theta: f64,
+    #[serde(default = "default_sod_o2_ks")]
+    pub benthic_sod_o2_ks: f64,
+    /// Benthic NH4 regeneration flux at 20°C [g N/(m^2*day)].
+    #[serde(default = "default_benthic_nh4")]
+    pub benthic_nh4_flux_g_m2_day: f64,
+    /// Benthic PO4 regeneration flux at 20°C (oxic) [g P/(m^2*day)].
+    #[serde(default = "default_benthic_po4")]
+    pub benthic_po4_flux_g_m2_day: f64,
+    /// Multiplier for anaerobic benthic PO4 release under hypoxia (`DO < Ks`).
+    #[serde(default = "default_anoxic_po4_mult")]
+    pub benthic_anoxic_po4_mult: f64,
+}
+
+impl Default for SedimentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            transport_enabled: true,
+            diffusivity_k: default_sed_diff(),
+            advection_scheme: default_tracer_adv_scheme(),
+            settling_velocity_ms: default_ws0(),
+            flocculation_kf: 0.0,
+            hindered_kh: 0.0,
+            critical_deposition_pa: default_tau_cd(),
+            critical_erosion_pa: default_tau_ce(),
+            erosion_rate_kg_m2_s: default_erosion_rate(),
+            drag_cd_override: None,
+            initial_spm_kg_m3: default_init_spm(),
+            initial_bed_mass_kg_m2: default_init_bed_mass(),
+            custom_spm: None,
+            custom_bed_mass: None,
+            benthic_coupling: true,
+            benthic_sod_20_g_m2_day: default_sod20(),
+            benthic_sod_theta: default_sod_theta(),
+            benthic_sod_o2_ks: default_sod_o2_ks(),
+            benthic_nh4_flux_g_m2_day: default_benthic_nh4(),
+            benthic_po4_flux_g_m2_day: default_benthic_po4(),
+            benthic_anoxic_po4_mult: default_anoxic_po4_mult(),
+        }
+    }
+}
+
+fn default_true_flag() -> bool {
+    true
+}
+fn default_sed_diff() -> f64 {
+    5.0
+}
+fn default_ws0() -> f64 {
+    5.0e-4
+}
+fn default_tau_cd() -> f64 {
+    0.10
+}
+fn default_tau_ce() -> f64 {
+    0.25
+}
+fn default_erosion_rate() -> f64 {
+    1.0e-4
+}
+fn default_init_spm() -> f64 {
+    0.02
+}
+fn default_init_bed_mass() -> f64 {
+    5.0
+}
+fn default_sod20() -> f64 {
+    1.2
+}
+fn default_sod_theta() -> f64 {
+    1.065
+}
+fn default_sod_o2_ks() -> f64 {
+    1.0
+}
+fn default_benthic_nh4() -> f64 {
+    0.05
+}
+fn default_benthic_po4() -> f64 {
+    0.006
+}
+fn default_anoxic_po4_mult() -> f64 {
+    4.0
+}
+
+/// Wave 7 (Epic E7.0): MOHID `ModuleOil_0D` weathering parameters (evaporation, Mackay emulsification, dispersion).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OilWeatheringConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Maximum evaporable volatile fraction `F_max` in `[0, 1]` (e.g., 0.35 for medium crude).
+    #[serde(default = "default_oil_fmax")]
+    pub evap_max_frac: f64,
+    /// Base evaporation rate constant `k_evap` [1/day] at 20°C and 5 m/s wind.
+    #[serde(default = "default_oil_kevap")]
+    pub evap_rate_day: f64,
+    /// Reference water temperature [°C] for oil weathering (overridden by WQ temperature if active).
+    #[serde(default = "default_oil_temp")]
+    pub temperature_c: f64,
+    /// Enable Mackay (1980) water-in-oil emulsification (`Y_w -> Y_max`).
+    #[serde(default = "default_true_flag")]
+    pub emulsification_enabled: bool,
+    /// Maximum mousse water content `Y_max` in `[0, 0.9]` (default 0.75).
+    #[serde(default = "default_oil_ymax")]
+    pub max_water_content: f64,
+    /// Mackay emulsification rate constant `K_em` [s^-1 * (m/s)^-2] (default 2.0e-6).
+    #[serde(default = "default_oil_kem")]
+    pub emulsification_k: f64,
+    /// Natural wind-wave entrainment dispersion rate at reference wind `W_ref = 10 m/s` [1/day].
+    #[serde(default = "default_oil_disp")]
+    pub dispersion_rate_day: f64,
+}
+
+impl Default for OilWeatheringConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            evap_max_frac: default_oil_fmax(),
+            evap_rate_day: default_oil_kevap(),
+            temperature_c: default_oil_temp(),
+            emulsification_enabled: true,
+            max_water_content: default_oil_ymax(),
+            emulsification_k: default_oil_kem(),
+            dispersion_rate_day: default_oil_disp(),
+        }
+    }
+}
+
+fn default_oil_fmax() -> f64 {
+    0.35
+}
+fn default_oil_kevap() -> f64 {
+    1.2
+}
+fn default_oil_temp() -> f64 {
+    18.0
+}
+fn default_oil_ymax() -> f64 {
+    0.75
+}
+fn default_oil_kem() -> f64 {
+    2.0e-6
+}
+fn default_oil_disp() -> f64 {
+    0.15
+}
+
+/// Wave 7 (Epic E7.0): `MOHID-Lagrangian` extensions on top of `DrifterEnsemble`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LagrangianConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Horizontal turbulent diffusivity `K_h` [m^2/s] for Gaussian random walk (`<dx^2> = 2 Kh t`).
+    #[serde(default)]
+    pub kh_m2_s: f64,
+    /// Vertical turbulent diffusivity `K_v` [m^2/s] for 3D column random walk (`z in [-H, 0]`).
+    #[serde(default)]
+    pub kv_m2_s: f64,
+    /// Particle vertical buoyancy/settling velocity `w_b` [m/s] (positive upward toward surface, negative sinking).
+    #[serde(default)]
+    pub buoyancy_ws_ms: f64,
+    /// Surface windage / leeway coefficient `alpha_w` (e.g., 0.03 = 3% of 10m wind).
+    #[serde(default)]
+    pub windage: f64,
+    /// Fallback wind `(u, v)` [m/s] if no atmosphere series or global wind forcing is enabled.
+    #[serde(default)]
+    pub wind_u_ms: f64,
+    #[serde(default)]
+    pub wind_v_ms: f64,
+    /// Enable coastal stranding (beaching) when a particle collides with land/dry cells.
+    #[serde(default)]
+    pub beaching_enabled: bool,
+    /// Probability `[0, 1]` of beaching upon shoreline contact (default 1.0).
+    #[serde(default = "default_beach_prob")]
+    pub beaching_prob: f64,
+    /// Probability `[0, 1]` per step of resuspending when shoreline cell re-inundates or wave agitation occurs.
+    #[serde(default)]
+    pub resuspension_prob: f64,
+    /// First-order mass/concentration decay rate `k_decay` [1/day] (`ln(10) / T90_days`).
+    #[serde(default)]
+    pub decay_rate_day: f64,
+    /// Initial mass per particle [kg] (default 1.0).
+    #[serde(default = "default_particle_mass")]
+    pub initial_mass_kg: f64,
+    /// Initial depth below free surface `z0 <= 0` [m] (default 0.0 = surface).
+    #[serde(default)]
+    pub initial_z_m: f64,
+    /// Deterministic PRNG seed for reproducible random-walk ensembles.
+    #[serde(default = "default_rng_seed")]
+    pub random_seed: u64,
+    /// Optional MOHID `ModuleOil_0D` oil weathering sub-model.
+    #[serde(default)]
+    pub oil: Option<OilWeatheringConfig>,
+}
+
+impl Default for LagrangianConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            kh_m2_s: 0.0,
+            kv_m2_s: 0.0,
+            buoyancy_ws_ms: 0.0,
+            windage: 0.0,
+            wind_u_ms: 0.0,
+            wind_v_ms: 0.0,
+            beaching_enabled: false,
+            beaching_prob: default_beach_prob(),
+            resuspension_prob: 0.0,
+            decay_rate_day: 0.0,
+            initial_mass_kg: default_particle_mass(),
+            initial_z_m: 0.0,
+            random_seed: default_rng_seed(),
+            oil: None,
+        }
+    }
+}
+
+fn default_beach_prob() -> f64 {
+    1.0
+}
+fn default_particle_mass() -> f64 {
+    1.0
+}
+fn default_rng_seed() -> u64 {
+    0x5EED_CAFE_2026_0007
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

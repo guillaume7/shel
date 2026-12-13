@@ -491,6 +491,7 @@ pub fn step_semi_implicit_adi(
     let open_e = cfg.boundary_conditions.sides.east.is_open();
     let open_s = cfg.boundary_conditions.sides.south.is_open();
     let open_n = cfg.boundary_conditions.sides.north.is_open();
+    let periodic_ew = is_periodic_ew(cfg);
     let coef_x = g * half_dt * half_dt / (dx * dx);
 
     for j in 0..ny {
@@ -628,6 +629,10 @@ pub fn step_semi_implicit_adi(
                     } else {
                         rhs_k += (half_dt / dx) * h[it_c].max(0.0) * u[grid.idx_u(j, 0)];
                     }
+                } else if col == 0 && periodic_ew && fmu[grid.idx_u(j, 0)] != 0 {
+                    let it_wrap = grid.idx_t(j, nx - 1);
+                    let h_uw = wet_face_depth(h[it_wrap], h[it_c], eta[it_wrap], eta[it_c], wd_on, h_dry, h_min);
+                    rhs_k += (half_dt / dx) * h_uw * u[grid.idx_u(j, 0)];
                 }
                 if col + 1 == nx && open_e && fmu[grid.idx_u(j, nx)] != 0 {
                     if let Some((cond, eta_ext)) = boundary_conductance_eta(
@@ -644,6 +649,10 @@ pub fn step_semi_implicit_adi(
                     } else {
                         rhs_k -= (half_dt / dx) * h[it_c].max(0.0) * u[grid.idx_u(j, nx)];
                     }
+                } else if col + 1 == nx && periodic_ew && fmu[grid.idx_u(j, nx)] != 0 {
+                    let it_wrap = grid.idx_t(j, 0);
+                    let h_ue = wet_face_depth(h[it_c], h[it_wrap], eta[it_c], eta[it_wrap], wd_on, h_dry, h_min);
+                    rhs_k -= (half_dt / dx) * h_ue * u[grid.idx_u(j, nx)];
                 }
 
                 adi.lower[k] = -a_k;
@@ -917,6 +926,18 @@ pub fn step_semi_implicit_adi(
                 let fx_w = if i == 0 {
                     if open_w && fmu2[iu_w] != 0 {
                         adi.h_half[it_c].max(0.0) * adi.u_half[iu_w]
+                    } else if periodic_ew && fmu2[iu_w] != 0 {
+                        let it_wrap = grid.idx_t(row, nx - 1);
+                        let h_uw = wet_face_depth(
+                            adi.h_half[it_wrap],
+                            adi.h_half[it_c],
+                            adi.eta_half[it_wrap],
+                            adi.eta_half[it_c],
+                            wd_on,
+                            h_dry,
+                            h_min,
+                        );
+                        h_uw * adi.u_half[iu_w]
                     } else {
                         0.0
                     }
@@ -940,6 +961,18 @@ pub fn step_semi_implicit_adi(
                 let fx_e = if i + 1 == nx {
                     if open_e && fmu2[iu_e] != 0 {
                         adi.h_half[it_c].max(0.0) * adi.u_half[iu_e]
+                    } else if periodic_ew && fmu2[iu_e] != 0 {
+                        let it_wrap = grid.idx_t(row, 0);
+                        let h_ue = wet_face_depth(
+                            adi.h_half[it_c],
+                            adi.h_half[it_wrap],
+                            adi.eta_half[it_c],
+                            adi.eta_half[it_wrap],
+                            wd_on,
+                            h_dry,
+                            h_min,
+                        );
+                        h_ue * adi.u_half[iu_e]
                     } else {
                         0.0
                     }

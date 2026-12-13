@@ -140,6 +140,8 @@ export function parseScenarioJson(raw) {
     ...(Array.isArray(parsed.mooringProbes) ? { mooringProbes: parsed.mooringProbes } : {}),
     ...(parsed.mohidImportReport ? { mohidImportReport: parsed.mohidImportReport } : {}),
     ...(parsed.waterQuality ? { waterQuality: parsed.waterQuality } : {}),
+    ...(parsed.sediments ? { sediments: parsed.sediments } : {}),
+    ...(parsed.lagrangian ? { lagrangian: parsed.lagrangian } : {}),
   };
 
   return { ok: true, scenario: merged };

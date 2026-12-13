@@ -167,3 +167,30 @@ $$\mathrm{APE}_{\text{BT}} = \frac{1}{2}\rho_1 g \iint \eta_1^2\,dA, \qquad \mat
 > 1. **Explicit CFL is still set by the fast barotropic mode $c_0$** (not $c_1$): $\Delta t < \Delta x / (\sqrt{2}\,c_0)$.
 > 2. **RK2 (Heun) integration** is used instead of Leapfrog to avoid two-layer computational-mode coupling between $\eta_1$ and $\eta_2$.
 > 3. **Layer thickness guard:** $H_1, H_2$ are clamped away from outcropping singularities ($H_k \ge H_{\text{floor}}$) in pressure/drag division, and open boundaries apply Flather radiation independently to both layers using $c_0$ (upper) and $c_1$ (lower).
+
+---
+
+## 8. Cohesive Sediments, Benthic–Pelagic Coupling & Extended Lagrangian / Oil Weathering
+
+### 8.1 Krone–Partheniades Cohesive Sediment Exchange (`sediments.rs`)
+Suspended Particulate Matter $C$ ($\text{kg/m}^3$) is advected and diffused conservatively via MUSCL-TVD (MC) + SSP-RK2 with zero-flux closed walls and telescoping periodic wrap fluxes, coupled to a finite active bed mass $M_b$ ($\text{kg/m}^2$) via local bottom shear stress $\tau_b = \rho_0 C_d |\mathbf{u}|^2$:
+
+$$D = w_s(C)\, C\, \max\!\left(0, 1 - \frac{\tau_b}{\tau_{cd}}\right), \qquad E = M_E\, \max\!\left(0, \frac{\tau_b}{\tau_{ce}} - 1\right),$$
+
+$$\frac{\partial (HC)}{\partial t} + \nabla\cdot(H\mathbf{u}C - K H\nabla C) = E - D, \qquad \frac{\partial M_b}{\partial t} = D - E.$$
+
+Optional flocculation and Richardson–Zaki hindered settling modulate $w_s(C) = w_{s0}\,(C/C_{\text{ref}})^{m_f}\,(1 - C/C_{\text{gel}})^{n_h}$. Cell-local SPM feeds directly into Beer–Lambert light extinction ($k_e = k_{e0} + k_{\text{spm}}\cdot 1000\,C + k_{\text{chl}}\,\text{Chl}$), while benthic sediment oxygen demand ($\text{SOD}$) and $\text{NH}_4$/$\text{PO}_4$ regeneration couple into `WaterQualityState` with Monod oxic/anoxic modulation ($f_{\text{oxic}} = \mathrm{DO}/(\mathrm{DO} + K_{s,\text{O}_2})$, enhanced $\text{PO}_4$ release under hypoxia).
+
+> **Secret Recipe (`sediments.rs`):**
+> 1. **Exact exponential Krone deposition:** Instead of explicit Euler $\Delta M_{\text{dep}} = w_s p_d C \Delta t$ (which overshoots $C < 0$ on thin wet/dry cells), SHEL integrates $\Delta M_{\text{dep}} = H C\bigl(1 - e^{-w_s p_d \Delta t / H}\bigr)$ analytically, guaranteeing unconditional $C \ge 0$, exact $C(t) = C_0 e^{-w_s t / H}$ accuracy ($\le 10^{-15}$), and exact water+bed mass closure ($\le 10^{-15}$).
+> 2. **Supply-limited erosion:** $\Delta M_{\text{ero}} = \min(E\Delta t,\, M_b)$ guarantees $M_b \ge 0$ without mass creation.
+
+### 8.2 Extended 3D Lagrangian Random Walk, Beaching & Oil Weathering (`drifters.rs`)
+Each particle $(\mathbf{x}, z, m, F_e, Y_w)$ advances by staggered C-grid RK4 plus windage leeway $\alpha_w \mathbf{u}_{\text{wind}}$ and deterministic SplitMix64 + Box–Muller turbulent dispersion:
+
+$$\Delta x = \sqrt{2 K_h \Delta t}\,\xi_x, \qquad \Delta y = \sqrt{2 K_h \Delta t}\,\xi_y, \qquad \Delta z = w_b \Delta t + \sqrt{2 K_v \Delta t}\,\xi_z, \qquad \xi \sim \mathcal{N}(0, 1),$$
+
+with vertical reflection $z \in [-H, 0]$, coastline beaching/tidal resuspension, exact 1st-order $T_{90}$ mass decay $m^{n+1} = m^n \exp(-\ln 10 \cdot \Delta t / T_{90})$, and MOHID/Mackay (1980) oil weathering:
+- **Evaporation:** Fingas logarithmic distillate loss $F_e(t)$ scaled by API gravity and SST.
+- **Emulsification (mousse):** $\mathrm{d}Y_w/\mathrm{d}t = K_e (U_w + 1)^2 (1 - Y_w / Y_{\max})$ integrated via exact exponential relaxation to guarantee $0 \le Y_w \le Y_{\max}$.
+- **Vertical dispersion:** Wind-wave entrainment proportional to $U_w^2$ removing slick mass exponentially.

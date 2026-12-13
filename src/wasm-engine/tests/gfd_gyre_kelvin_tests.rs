@@ -148,6 +148,8 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     }
 }
 

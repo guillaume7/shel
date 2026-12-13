@@ -165,6 +165,8 @@ export function parseScenarioJson(raw: string): ParseScenarioResult {
     ...(obj.waterQuality
       ? { waterQuality: obj.waterQuality as ScenarioConfig['waterQuality'] }
       : {}),
+    ...(obj.sediments ? { sediments: obj.sediments as ScenarioConfig['sediments'] } : {}),
+    ...(obj.lagrangian ? { lagrangian: obj.lagrangian as ScenarioConfig['lagrangian'] } : {}),
   };
 
   return { ok: true, scenario: merged };

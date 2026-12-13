@@ -192,6 +192,23 @@
     </div>
   </section>
 
+  <section id="s8">
+    <h2>8. Cohesive Sediments, Benthic Coupling &amp; Extended Lagrangian / Oil Weathering</h2>
+    <p>
+      <code>sediments.rs</code> couples MUSCL-TVD Suspended Particulate Matter $C$ ($\text{kg/m}^3$) to an active bed reservoir $M_b$ ($\text{kg/m}^2$) via bed shear $\tau_b = \rho_0 C_d |\mathbf{u}|^2$, Krone deposition, and supply-limited Partheniades erosion:
+    </p>
+    $$D = w_s(C)\, C\, \max\!\left(0, 1 - \frac{\tau_b}{\tau_{cd}}\right), \qquad E = M_E\, \max\!\left(0, \frac{\tau_b}{\tau_{ce}} - 1\right), \qquad \frac{\partial M_b}{\partial t} = D - E.$$
+    <p>
+      Cell-local SPM feeds Beer–Lambert light extinction ($k_{\text{spm}}\cdot 1000\,C$), while temperature/$\text{O}_2$-regulated benthic $\text{SOD}$, $\text{NH}_4$, and anoxic-enhanced $\text{PO}_4$ fluxes couple into <code>water_quality.rs</code>.
+      In <code>drifters.rs</code>, particles add windage leeway $\alpha_w\mathbf{u}_{\text{wind}}$, deterministic SplitMix64 + Box–Muller 3D random walk ($\Delta x = \sqrt{2 K_h \Delta t}\,\xi_x$, reflective $z \in [-H, 0]$), coastline beaching/resuspension, $T_{90}$ mass decay, and Mackay/Fingas oil evaporation, emulsification ($\mathrm{d}Y_w/\mathrm{d}t = K_e(U_w+1)^2(1 - Y_w/Y_{\max})$), and wind-wave dispersion.
+    </p>
+    <div class="recipe">
+      <strong class="label">Secret Recipe (<code>sediments.rs</code>, <code>drifters.rs</code>)</strong>
+      1. Analytical exponential Krone settling $\Delta M_{\text{dep}} = H C(1 - e^{-w_s p_d \Delta t / H})$ stays strictly non-negative on thin intertidal cells and conserves total water+bed mass to $\le 10^{-15}$.<br/>
+      2. Exact exponential integration of $T_{90}$ decay and Mackay emulsification eliminates positivity overshoots at large ADI time steps.
+    </div>
+  </section>
+
   <h2>Summary Reference Table</h2>
   <table>
     <thead>
@@ -205,6 +222,7 @@
       <tr><td>6-Term Momentum RHS Balance</td><td><code>rhs_diagnostics.rs</code></td><td>Geostrophic / boundary-layer audits</td><td>Nonlinear bottom-drag limiter residual</td></tr>
       <tr><td>Active Geostrophic Inflow + RK4 Drifters</td><td><code>forcing_presets.rs</code>, <code>drifters.rs</code></td><td>Sustained jets, gyres &amp; Lagrangian trapping</td><td>Passive Flather jet collapse; $2\Delta t$ pulse split</td></tr>
       <tr><td>Two-Layer (2.5D) Baroclinic RK2</td><td><code>two_layer.rs</code></td><td>Pycnocline Kelvin waves &amp; shear</td><td>Barotropic $c_0$ CFL &amp; layer outcropping</td></tr>
+      <tr><td>Krone–Partheniades + Benthic + Oil RW</td><td><code>sediments.rs</code>, <code>drifters.rs</code></td><td>Estuarine turbidity, SOD &amp; oil spills</td><td>Thin-cell Euler $C &lt; 0$ &amp; non-conserving bed erosion</td></tr>
     </tbody>
   </table>
 </body>

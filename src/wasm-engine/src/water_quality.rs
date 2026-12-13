@@ -141,6 +141,7 @@ fn eval_wq_fluxes(
     depth_h: f64,
     i0: f64,
     wind_speed_ms: f64,
+    spm_mg_l: f64,
     cfg: &WaterQualityConfig,
 ) -> ([f64; WQ_N_SPECIES], f64) {
     let sal = c[WQ_SAL].max(0.0);
@@ -167,7 +168,7 @@ fn eval_wq_fluxes(
     let r_pc_z = cfg.zoo_pc_ratio.max(1.0e-12);
 
     // 1. Phytoplankton growth, respiration, excretion, mortality
-    let ke = cfg.ke_background + cfg.ke_phyto * phyto + cfg.ke_spm * cfg.spm_mg_l;
+    let ke = cfg.ke_background + cfg.ke_phyto * phyto + cfg.ke_spm * spm_mg_l.max(0.0);
     let f_i = beer_lambert_steele_light_factor(i0, cfg.phyto_i_opt, ke, depth_h);
     let f_t_p = thornton_lessem_temp_factor(
         temp,
@@ -419,29 +420,42 @@ pub fn step_wq_cell_kinetics(
     dt_sec: f64,
     cfg: &WaterQualityConfig,
 ) {
+    step_wq_cell_kinetics_with_spm(c, depth_h, i0, wind_speed_ms, cfg.spm_mg_l, dt_sec, cfg);
+}
+
+/// Cell kinetics variant accepting spatially varying local SPM turbidity `[mg/L]` from `SedimentState`.
+pub fn step_wq_cell_kinetics_with_spm(
+    c: &mut [f64; WQ_N_SPECIES],
+    depth_h: f64,
+    i0: f64,
+    wind_speed_ms: f64,
+    spm_mg_l: f64,
+    dt_sec: f64,
+    cfg: &WaterQualityConfig,
+) {
     if dt_sec <= 0.0 {
         return;
     }
     let dt_day = dt_sec / 86_400.0;
-    let (_, max_rate_day) = eval_wq_fluxes(c, depth_h, i0, wind_speed_ms, cfg);
+    let (_, max_rate_day) = eval_wq_fluxes(c, depth_h, i0, wind_speed_ms, spm_mg_l, cfg);
     let n_sub = ((max_rate_day * dt_day / 0.20).ceil() as usize).clamp(1, 256);
     let h_sub = dt_day / (n_sub as f64);
 
     for _ in 0..n_sub {
         // Stage 1: c1 = c + h * f(c)
-        let (k1, _) = eval_wq_fluxes(c, depth_h, i0, wind_speed_ms, cfg);
+        let (k1, _) = eval_wq_fluxes(c, depth_h, i0, wind_speed_ms, spm_mg_l, cfg);
         let mut c1 = *c;
         for sp in 2..WQ_N_SPECIES {
             c1[sp] = (c[sp] + h_sub * k1[sp]).max(0.0);
         }
         // Stage 2: c2 = 3/4 c + 1/4 (c1 + h * f(c1))
-        let (k2, _) = eval_wq_fluxes(&c1, depth_h, i0, wind_speed_ms, cfg);
+        let (k2, _) = eval_wq_fluxes(&c1, depth_h, i0, wind_speed_ms, spm_mg_l, cfg);
         let mut c2 = *c;
         for sp in 2..WQ_N_SPECIES {
             c2[sp] = (0.75 * c[sp] + 0.25 * (c1[sp] + h_sub * k2[sp])).max(0.0);
         }
         // Stage 3: c_next = 1/3 c + 2/3 (c2 + h * f(c2))
-        let (k3, _) = eval_wq_fluxes(&c2, depth_h, i0, wind_speed_ms, cfg);
+        let (k3, _) = eval_wq_fluxes(&c2, depth_h, i0, wind_speed_ms, spm_mg_l, cfg);
         for sp in 2..WQ_N_SPECIES {
             let next = (1.0 / 3.0) * c[sp] + (2.0 / 3.0) * (c2[sp] + h_sub * k3[sp]);
             if next.is_finite() {
@@ -492,6 +506,8 @@ impl WaterQualityState {
     }
 
     /// Advance transport (when enabled) + local cell biogeochemical kinetics over `dt`.
+    /// Optional `spm_kg_m3` couples cell-local cohesive sediment turbidity (`mg/L = 1000 * kg/m^3`)
+    /// directly into Beer–Lambert light extinction.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -501,6 +517,7 @@ impl WaterQualityState {
         mt_mask: &[u8],
         mu_mask: &[u8],
         mv_mask: &[u8],
+        spm_kg_m3: Option<&[f64]>,
         grid: &Grid,
         cfg: &ScenarioConfig,
         sim_time: f64,
@@ -581,7 +598,19 @@ impl WaterQualityState {
             for sp in 0..WQ_N_SPECIES {
                 cell[sp] = self.mt.fields[sp][k];
             }
-            step_wq_cell_kinetics(&mut cell, h[k].max(1.0e-4), i0, wind_speed_ms, dt, wq_cfg);
+            let local_spm_mg_l = spm_kg_m3
+                .and_then(|s| s.get(k))
+                .map(|&v| v.max(0.0) * 1000.0)
+                .unwrap_or(wq_cfg.spm_mg_l);
+            step_wq_cell_kinetics_with_spm(
+                &mut cell,
+                h[k].max(1.0e-4),
+                i0,
+                wind_speed_ms,
+                local_spm_mg_l,
+                dt,
+                wq_cfg,
+            );
             for sp in 0..WQ_N_SPECIES {
                 self.mt.fields[sp][k] = cell[sp];
             }

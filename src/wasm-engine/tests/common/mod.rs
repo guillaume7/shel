@@ -197,5 +197,7 @@ pub fn minimal_basin_config(
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     }
 }

@@ -301,6 +301,8 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     }
 }
 

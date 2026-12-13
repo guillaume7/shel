@@ -153,6 +153,8 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     }
 }
 
@@ -377,6 +379,8 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     };
 
     let mut eng = ShelEngine::from_config(cfg);

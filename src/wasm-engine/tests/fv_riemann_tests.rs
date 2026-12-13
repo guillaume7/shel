@@ -142,6 +142,8 @@ fn make_base_config(
         flux_boxes: Vec::new(),
         mooring_probes: Vec::new(),
         water_quality: None,
+        sediments: None,
+        lagrangian: None,
     }
 }
 

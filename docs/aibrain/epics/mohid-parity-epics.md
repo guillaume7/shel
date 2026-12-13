@@ -1,6 +1,6 @@
 # MOHID-Parity Epics Roadmap & 4-Tier Headless Verification Methodology
 
-- **Status:** Active (`Epic E5.0`, `Epic E5.1`, `Epic E5.2`, `Epic E6.0` VERIFIED; `Epic E7.0` NEXT)
+- **Status:** Active (`Epic E5.0`, `Epic E5.1`, `Epic E5.2`, `Epic E6.0`, `Epic E7.0` VERIFIED; `Epic E8.0` NEXT)
 - **Contract Reference:** [CONTRACTS_V3.md](../../wasm-lab/CONTRACTS_V3.md) & `/home/guillaume-riflet/git/Mohid/docs/aibrain/mohid_zip_shel_contract.md`
 - **MOHID Reference Clone:** `/home/guillaume-riflet/git/Mohid` (`origin/master` @ `4003cdfa`, push-locked via `no_push`)
 
@@ -49,11 +49,11 @@ Every numerical solver, forcing operator, biogeochemical kinetic module, and inp
 - **Headless Gate:** Exact closed-basin total N & P conservation (`<= 3.1e-14`), strict $C_m \ge 0$ positivity, 3rd-order Bateman nitrification chain & Streeter–Phelps DO sag analytical match, sunlit coastal bloom + hypoxic denitrification + conservative river nutrient plume, and MOHID `Coastal3D_Operational/WaterQuality_1.dat` parameter parity.
 
 ### Epic E7.0 (Wave 7): Cohesive Sediments & `MOHID-Lagrangian` Parity
-- **Status:** `NEXT` (depends on E6.0)
-- **Scope:** Krone deposition, Partheniades erosion, settling velocity, bed-layer mass accounting, benthic SOD & nutrient fluxes (`ModuleInterfaceSedimentWater`, `ModuleSedimentQuality`); extend `drifters.rs` with 3D turbulent random walk, beaching/resuspension, decay, and oil weathering (`ModuleLagrangianGlobal`, `ModuleOil`).
-- **Headless Gate:** Water+bed sediment mass conservation (`<= 1e-13`), exponential settling $C(t) = C_0 e^{-w_s t / H}$ exact match, Brownian dispersion variance $\langle \Delta x^2 \rangle = 2 K t$ ensemble convergence.
+- **Status:** `Verified` (`65/65` `cargo test --release` incl. `4/4` golden parity `<= 8.7e-15` & `7/7` `sediment_lagrangian_tests`; `wasm-pack` clean; Tier 3 `.wasm` gate: Krone mass drift `9.93e-16` & analytical match `1.59e-15`, full coupled ADI+WQ+Sediments+Benthic SOD+Lagrangian Oil throughput `726.4 steps/s` on `24×16`, all 5 packed fields `80..=84` finite; `23/23` Web-Lab Vitest / `183/183`+ tests + `tsc --noEmit` + `vite build` clean; `11/11` `shel-lab-cli` tests)
+- **Scope:** Implemented `sediments.rs` (`ModuleInterfaceSedimentWater` / `ModuleSedimentQuality`: bed shear $\tau_b = \rho_0 C_d |\mathbf{u}|^2$, exact analytical exponential Krone deposition, supply-limited Partheniades erosion, flocculation/hindered settling $w_s(C)$, conservative periodic/closed-wall MUSCL-TVD transport, cell-local SPM turbidity feedback into Beer–Lambert $k_e$, temperature/$\text{O}_2$-regulated benthic SOD/$\text{NH}_4$/oxic–anoxic $\text{PO}_4$ fluxes, packed fields `80..=84` & `sediment_telemetry_json()`) and extended `drifters.rs` (`ModuleLagrangianGlobal` / `ModuleOil_0D`: deterministic SplitMix64 + Box–Muller 3D turbulent random walk with reflective $z \in [-H, 0]$, buoyancy/settling, windage leeway, beaching & resuspension, 1st-order $T_{90}$ mass decay, Fingas/Mackay oil evaporation, emulsification & dispersion, `lagrangian_telemetry_json()`). Also fixed periodic E–W boundary fluxes in `adi.rs` and `tracer.rs`.
+- **Headless Gate:** Water+bed sediment mass conservation (`9.93e-16 <= 1e-13`), exponential settling $C(t) = C_0 e^{-w_s t / H}$ exact match (`1.59e-15 <= 1e-13`), supply-limited Partheniades erosion (`M_b >= 0`), benthic–pelagic SOD/nutrient/anoxic/turbidity coupling, $N = 2000$ 3D Brownian dispersion variance $\langle \Delta x^2 \rangle = 2 K_h t$ convergence + vertical reflection, windage/beaching/resuspension, $T_{90}$ decay (`<= 1e-13`) & Mackay oil weathering.
 
 ### Epic E8.0 (Wave 8 — Stage 2): Full 3D Hydrostatic, CSR Active-Water Packing & Mixed Precision
-- **Status:** `Draft` (depends on E5.2, E6.0, E7.0)
+- **Status:** `NEXT` (depends on E5.2, E6.0, E7.0)
 - **Scope:** Activate `Stage2ConfigV3`: CSR active-water column table (`col_offset: Vec<u32>`, `col_nz: Vec<u16>`, column-first in $z$), monomorphized `Core3D<B: BulkFloat>` (`mixed_f64_f32` default / `strict_f64` oracle, density anomaly $\rho' = \rho - \rho_0$), barotropic/baroclinic mode-splitting, 1D implicit vertical Thomas diffusion, Pacanowski–Philander & GOTM closures, `+simd128` + `wasm-bindgen-rayon`.
 - **Headless Gate:** 1D vertical diffusion Gaussian match, Ekman spiral analytical match, `512×512×30` coastal 3D fits inside `~250 MB` on `wasm32`, and `mixed_f64_f32` vs `strict_f64` $L_{2,\text{rel}} \le 10^{-5}$ with volume drift $\le 10^{-13}$.

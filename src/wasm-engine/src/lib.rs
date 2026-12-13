@@ -24,6 +24,7 @@ pub mod momentum;
 pub mod multi_tracer;
 pub mod obc;
 pub mod rhs_diagnostics;
+pub mod sediments;
 pub mod stepper;
 pub mod tidal_forcing;
 pub mod tracer;
@@ -70,6 +71,7 @@ pub struct ShelEngine {
     two_layer: Option<TwoLayerState>,
     flux_boxes: Option<flux_boxes::FluxBoxesState>,
     water_quality: Option<water_quality::WaterQualityState>,
+    sediments: Option<sediments::SedimentState>,
     f32_scratch: Vec<f32>,
 }
 
@@ -165,11 +167,16 @@ impl ShelEngine {
         if cfg.tracer.enabled && !cfg.dye_emitters.is_empty() {
             apply_dye_emitters(&mut tracer, wet_slice, &grid, &cfg.dye_emitters);
         }
-        let drifters = if let Some(ref dcfg) = cfg.drifters {
+        let mut drifters = if let Some(ref dcfg) = cfg.drifters {
             DrifterEnsemble::init_from_config(dcfg, &grid, wet_slice)
         } else {
             DrifterEnsemble::default()
         };
+        if let Some(ref lag) = cfg.lagrangian {
+            if lag.enabled {
+                drifters.configure_lagrangian(lag);
+            }
+        }
 
         let diag = DiagnosticsBuffers::new(&grid);
         let mut rhs = RhsDiagnosticsBuffers::new_disabled();
@@ -186,6 +193,10 @@ impl ShelEngine {
             .water_quality
             .as_ref()
             .and_then(|wq| water_quality::WaterQualityState::new(wq, &grid));
+        let sediments = cfg
+            .sediments
+            .as_ref()
+            .and_then(|sed| sediments::SedimentState::new(sed, &grid));
         let nt = grid.nt();
         let mut engine = Self {
             cfg,
@@ -207,6 +218,7 @@ impl ShelEngine {
             two_layer,
             flux_boxes,
             water_quality,
+            sediments,
             f32_scratch: vec![0.0; nt],
         };
         engine.compute_diagnostics();
@@ -313,6 +325,24 @@ impl ShelEngine {
         self.water_quality.as_ref()
     }
 
+    pub fn sediment_state(&self) -> Option<&sediments::SedimentState> {
+        self.sediments.as_ref()
+    }
+
+    pub fn sediment_telemetry(&self) -> Option<sediments::SedimentTelemetry> {
+        let sed = self.sediments.as_ref()?;
+        let mt_mask: &[u8] = if self.cfg.wetting_drying.enabled {
+            &self.ws.wet_t
+        } else {
+            &self.grid.mask_t
+        };
+        Some(sed.compute_telemetry(self.sim_time, &self.h, mt_mask, &self.grid))
+    }
+
+    pub fn lagrangian_telemetry(&self) -> drifters::LagrangianTelemetry {
+        self.drifters.compute_telemetry()
+    }
+
     pub fn water_quality_telemetry(&self) -> Option<water_quality::WaterQualityTelemetry> {
         let wq = self.water_quality.as_ref()?;
         let wq_cfg = self.cfg.water_quality.as_ref()?;
@@ -384,17 +414,62 @@ impl ShelEngine {
                 } else {
                     &self.grid.mask_t
                 };
-                self.drifters.advance_rk4(
-                    self.cfg.time.dt,
-                    &self.u,
-                    &self.v,
-                    &self.diag.okubo_weiss,
-                    wet_slice,
-                    &self.grid,
-                );
+                if let Some(ref lag) = self.cfg.lagrangian {
+                    if lag.enabled {
+                        let t_mid = (self.sim_time - 0.5 * self.cfg.time.dt).max(0.0);
+                        let wind_uv = if let Some(ref atm) = self.cfg.atmosphere_series {
+                            if atmosphere::has_wind_series(atm) {
+                                atmosphere::sample_wind_ms(atm, t_mid)
+                            } else if self.cfg.physics.wind.enabled {
+                                (self.cfg.physics.wind.u_wind, self.cfg.physics.wind.v_wind)
+                            } else {
+                                (lag.wind_u_ms, lag.wind_v_ms)
+                            }
+                        } else if self.cfg.physics.wind.enabled {
+                            (self.cfg.physics.wind.u_wind, self.cfg.physics.wind.v_wind)
+                        } else {
+                            (lag.wind_u_ms, lag.wind_v_ms)
+                        };
+                        let water_temp_c = self
+                            .water_quality
+                            .as_ref()
+                            .and_then(|wq| wq.mt.fields[water_quality::WQ_TEMP].first().copied())
+                            .unwrap_or(f64::NAN);
+                        self.drifters.advance_lagrangian(
+                            self.cfg.time.dt,
+                            &self.u,
+                            &self.v,
+                            &self.h,
+                            &self.diag.okubo_weiss,
+                            wet_slice,
+                            wind_uv,
+                            water_temp_c,
+                            lag,
+                            &self.grid,
+                        );
+                    } else {
+                        self.drifters.advance_rk4(
+                            self.cfg.time.dt,
+                            &self.u,
+                            &self.v,
+                            &self.diag.okubo_weiss,
+                            wet_slice,
+                            &self.grid,
+                        );
+                    }
+                } else {
+                    self.drifters.advance_rk4(
+                        self.cfg.time.dt,
+                        &self.u,
+                        &self.v,
+                        &self.diag.okubo_weiss,
+                        wet_slice,
+                        &self.grid,
+                    );
+                }
             }
 
-            if let Some(ref mut wq) = self.water_quality {
+            if self.water_quality.is_some() || self.sediments.is_some() {
                 let (mt_mask, mu_mask, mv_mask): (&[u8], &[u8], &[u8]) =
                     if self.cfg.wetting_drying.enabled {
                         (&self.ws.wet_t[..], &self.ws.wet_u[..], &self.ws.wet_v[..])
@@ -405,18 +480,47 @@ impl ShelEngine {
                             &self.grid.mask_v[..],
                         )
                     };
-                wq.step(
-                    &self.h,
-                    &self.u,
-                    &self.v,
-                    mt_mask,
-                    mu_mask,
-                    mv_mask,
-                    &self.grid,
-                    &self.cfg,
-                    self.sim_time,
-                    self.cfg.time.dt,
-                );
+                let couple_spm = self
+                    .cfg
+                    .sediments
+                    .as_ref()
+                    .map(|s| s.enabled && s.benthic_coupling)
+                    .unwrap_or(false);
+                if let Some(ref mut wq) = self.water_quality {
+                    let spm_opt = if couple_spm {
+                        self.sediments.as_ref().map(|s| &s.spm[..])
+                    } else {
+                        None
+                    };
+                    wq.step(
+                        &self.h,
+                        &self.u,
+                        &self.v,
+                        mt_mask,
+                        mu_mask,
+                        mv_mask,
+                        spm_opt,
+                        &self.grid,
+                        &self.cfg,
+                        self.sim_time,
+                        self.cfg.time.dt,
+                    );
+                }
+                if let Some(ref mut sed) = self.sediments {
+                    sed.step(
+                        &self.h,
+                        &self.u,
+                        &self.v,
+                        mt_mask,
+                        mu_mask,
+                        mv_mask,
+                        &self.grid,
+                        &self.cfg,
+                        self.water_quality.as_mut(),
+                        self.sim_time,
+                        self.cfg.time.dt,
+                    );
+                }
             }
         }
         true
@@ -694,6 +798,7 @@ impl ShelEngine {
             + self.two_layer.as_ref().map(|tl| tl.heap_bytes()).unwrap_or(0)
             + self.flux_boxes.as_ref().map(|fb| fb.heap_bytes()).unwrap_or(0)
             + self.water_quality.as_ref().map(|wq| wq.heap_bytes()).unwrap_or(0)
+            + self.sediments.as_ref().map(|s| s.heap_bytes()).unwrap_or(0)
     }
 
     /// Pack visualization field into internal `f32` scratch buffer for zero-copy Worker view.
@@ -745,6 +850,16 @@ impl ShelEngine {
                     .water_quality
                     .as_ref()
                     .map(|wq| wq.copy_field_f32(field_id, &mut self.f32_scratch))
+                    .unwrap_or(false);
+                if !ok {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            80..=84 => {
+                let ok = self
+                    .sediments
+                    .as_ref()
+                    .map(|s| s.copy_field_f32(field_id, &mut self.f32_scratch))
                     .unwrap_or(false);
                 if !ok {
                     self.f32_scratch.fill(0.0);
@@ -875,6 +990,19 @@ impl ShelEngine {
             Some(tel) => serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string()),
             None => "null".to_string(),
         }
+    }
+
+    /// Wave 7 (`CONTRACTS_V3`): Cohesive sediment conservation, bed mass, shear & SOD telemetry JSON.
+    pub fn sediment_telemetry_json(&self) -> String {
+        match self.sediment_telemetry() {
+            Some(tel) => serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string()),
+            None => "null".to_string(),
+        }
+    }
+
+    /// Wave 7 (`CONTRACTS_V3`): Lagrangian particle ensemble & oil-weathering telemetry JSON.
+    pub fn lagrangian_telemetry_json(&self) -> String {
+        serde_json::to_string(&self.lagrangian_telemetry()).unwrap_or_else(|_| "{}".to_string())
     }
 }
 

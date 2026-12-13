@@ -1561,6 +1561,57 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-fv-godunov-hll', 'algo-biharmonic-viscosity', 'algo-leapfrog-asselin', 'var-froude'],
   },
+  {
+    id: 'algo-cohesive-sediments',
+    category: 'algorithm',
+    title: 'Cohesive Sediments (Krone–Partheniades) & Benthic Coupling',
+    symbolLatex: String.raw`C,\ M_b,\ \tau_b`,
+    staggerLocation: 'T',
+    units: String.raw`\text{kg/m}^3,\ \text{kg/m}^2,\ \text{Pa}`,
+    summary:
+      'Conservative 2D Suspended Particulate Matter (SPM) transport coupled to an active bed reservoir via Krone (1962) analytical exponential deposition, supply-limited Partheniades (1965) erosion, Beer–Lambert turbidity feedback, and benthic SOD/nutrient fluxes.',
+    equationsLatex: [
+      String.raw`\tau_b = \rho_0 C_d |\mathbf{u}|^2, \qquad \Delta M_{\mathrm{dep}} = H C\left(1 - e^{-w_s p_d \Delta t / H}\right), \quad p_d = \max\!\left(0,\, 1 - \frac{\tau_b}{\tau_{cd}}\right)`,
+      String.raw`\Delta M_{\mathrm{ero}} = \min\!\left(M_b,\ M_E\,\max\!\left(0,\,\frac{\tau_b}{\tau_{ce}} - 1\right)\Delta t\right), \qquad \frac{\partial M_b}{\partial t} = D - E`,
+      String.raw`\mathrm{SOD} = \mathrm{SOD}_{20}\,\theta^{T-20}\,\frac{\mathrm{DO}}{\mathrm{DO} + K_{s,\mathrm{O}_2}}, \qquad F_{\mathrm{PO}_4} = F_{\mathrm{PO}_4,20}\,\theta^{T-20}\left(1 + (m_{\mathrm{anox}} - 1)(1 - f_{\mathrm{oxic}})\right)`,
+    ],
+    numericalNotes: [
+      'Integrating Krone deposition analytically via (1 - exp(-ws * pd * dt / H)) guarantees C >= 0 even in thin wetting/drying cells and preserves exact water + bed mass closure to <= 1e-15.',
+      'Local SPM concentration (mg/L = 1000 * kg/m^3) feeds directly into WaterQualityState Beer–Lambert light attenuation k_e.',
+      'Packed WebGL fields 80..=84 expose spm, bed_mass, tau_bed, erosion_flux, and benthic_sod.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/sediments.rs',
+      'src/wasm-engine/src/water_quality.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-tvd-mc-tracer', 'algo-wetting-drying', 'bc-closed-noslip-freeslip'],
+  },
+  {
+    id: 'algo-lagrangian-oil',
+    category: 'algorithm',
+    title: '3D Lagrangian Random Walk, Beaching & Oil Weathering',
+    symbolLatex: String.raw`K_h,\ K_v,\ T_{90},\ Y_w`,
+    staggerLocation: 'scalar',
+    units: String.raw`\text{m}^2/\text{s},\ \text{s},\ \text{dimensionless}`,
+    summary:
+      'MOHID-Lagrangian & ModuleOil_0D parity on top of staggered C-grid RK4: deterministic SplitMix64 + Box–Muller 3D turbulent dispersion, windage leeway, coastline beaching/resuspension, first-order T90 decay, and Fingas/Mackay oil evaporation, emulsification, and wind-wave dispersion.',
+    equationsLatex: [
+      String.raw`\Delta x = \sqrt{2 K_h \Delta t}\,\xi_x, \qquad \Delta z = w_b \Delta t + \sqrt{2 K_v \Delta t}\,\xi_z, \qquad z \in [-H, 0]\ (\text{reflective})`,
+      String.raw`m^{n+1} = m^n \exp\!\left(-\frac{\ln 10}{T_{90}}\,\Delta t\right), \qquad \frac{\mathrm{d}Y_w}{\mathrm{d}t} = K_e (U_w + 1)^2 \left(1 - \frac{Y_w}{Y_{\max}}\right)`,
+    ],
+    numericalNotes: [
+      'Uses zero-dependency deterministic SplitMix64 + Box–Muller Gaussian draws so native Rust and compiled WASM produce reproducible dispersion statistics converging to <dx^2> = 2 Kh t.',
+      'Exact exponential integration of T90 mass decay and Mackay emulsification prevents overshoots at large semi-implicit ADI time steps.',
+      'Beached particles remain immobilized along land cells until local depth and tidal/wave energy exceed resuspension thresholds.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/drifters.rs',
+      'src/wasm-engine/src/lib.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-rk4-drifters', 'algo-cohesive-sediments', 'algo-wetting-drying'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1641,6 +1692,11 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'noslip-wall-stress': 'recipe-noslip-wall-shear',
   'rk4-drifters': 'algo-rk4-drifters',
   'dispersion': 'algo-spectral-dispersion',
+  'cohesive-sediments': 'algo-cohesive-sediments',
+  'krone-partheniades': 'algo-cohesive-sediments',
+  'benthic-sod': 'algo-cohesive-sediments',
+  'lagrangian-oil': 'algo-lagrangian-oil',
+  'oil-weathering': 'algo-lagrangian-oil',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */
