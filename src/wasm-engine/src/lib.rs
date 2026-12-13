@@ -11,6 +11,7 @@ pub mod adi;
 pub mod atmosphere;
 pub mod config;
 pub mod continuity;
+pub mod csr3d;
 pub mod diagnostics;
 pub mod discharges;
 pub mod drifters;
@@ -18,6 +19,7 @@ pub mod flux_boxes;
 pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
+pub mod hydro3d;
 pub mod ic;
 pub mod live_perturb;
 pub mod momentum;
@@ -72,6 +74,7 @@ pub struct ShelEngine {
     flux_boxes: Option<flux_boxes::FluxBoxesState>,
     water_quality: Option<water_quality::WaterQualityState>,
     sediments: Option<sediments::SedimentState>,
+    hydro3d: Option<hydro3d::Hydro3DState>,
     f32_scratch: Vec<f32>,
 }
 
@@ -197,6 +200,7 @@ impl ShelEngine {
             .sediments
             .as_ref()
             .and_then(|sed| sediments::SedimentState::new(sed, &grid));
+        let hydro3d = hydro3d::Hydro3DState::new(&cfg, &grid, &d, &eta, &u, &v);
         let nt = grid.nt();
         let mut engine = Self {
             cfg,
@@ -219,6 +223,7 @@ impl ShelEngine {
             flux_boxes,
             water_quality,
             sediments,
+            hydro3d,
             f32_scratch: vec![0.0; nt],
         };
         engine.compute_diagnostics();
@@ -341,6 +346,25 @@ impl ShelEngine {
 
     pub fn lagrangian_telemetry(&self) -> drifters::LagrangianTelemetry {
         self.drifters.compute_telemetry()
+    }
+
+    pub fn hydro3d_state(&self) -> Option<&hydro3d::Hydro3DState> {
+        self.hydro3d.as_ref()
+    }
+
+    pub fn hydro3d_state_mut(&mut self) -> Option<&mut hydro3d::Hydro3DState> {
+        self.hydro3d.as_mut()
+    }
+
+    pub fn hydro3d_telemetry(&self) -> Option<hydro3d::Hydro3DTelemetry> {
+        self.hydro3d
+            .as_ref()
+            .map(|h3| h3.compute_telemetry(&self.eta, &self.h, &self.grid, &self.cfg, self.sim_time))
+    }
+
+    pub fn hydro3d_column_profile(&mut self, iy: usize, ix: usize) -> Option<hydro3d::Hydro3DColumnProfile> {
+        let h3 = self.hydro3d.as_mut()?;
+        Some(h3.column_profile(iy, ix, &self.eta, &self.h, &self.grid))
     }
 
     pub fn water_quality_telemetry(&self) -> Option<water_quality::WaterQualityTelemetry> {
@@ -521,6 +545,19 @@ impl ShelEngine {
                         self.cfg.time.dt,
                     );
                 }
+            }
+
+            if let Some(ref mut h3) = self.hydro3d {
+                h3.step(
+                    &self.eta,
+                    &self.h,
+                    &self.u,
+                    &self.v,
+                    &self.grid,
+                    &self.cfg,
+                    self.sim_time,
+                    self.cfg.time.dt,
+                );
             }
         }
         true
@@ -799,6 +836,7 @@ impl ShelEngine {
             + self.flux_boxes.as_ref().map(|fb| fb.heap_bytes()).unwrap_or(0)
             + self.water_quality.as_ref().map(|wq| wq.heap_bytes()).unwrap_or(0)
             + self.sediments.as_ref().map(|s| s.heap_bytes()).unwrap_or(0)
+            + self.hydro3d.as_ref().map(|h3| h3.heap_bytes()).unwrap_or(0)
     }
 
     /// Pack visualization field into internal `f32` scratch buffer for zero-copy Worker view.
@@ -860,6 +898,16 @@ impl ShelEngine {
                     .sediments
                     .as_ref()
                     .map(|s| s.copy_field_f32(field_id, &mut self.f32_scratch))
+                    .unwrap_or(false);
+                if !ok {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            90..=97 => {
+                let ok = self
+                    .hydro3d
+                    .as_ref()
+                    .map(|h3| h3.pack_field_f32(field_id, &self.grid, &mut self.f32_scratch))
                     .unwrap_or(false);
                 if !ok {
                     self.f32_scratch.fill(0.0);
@@ -1003,6 +1051,22 @@ impl ShelEngine {
     /// Wave 7 (`CONTRACTS_V3`): Lagrangian particle ensemble & oil-weathering telemetry JSON.
     pub fn lagrangian_telemetry_json(&self) -> String {
         serde_json::to_string(&self.lagrangian_telemetry()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Wave 8 (`CONTRACTS_V3` Stage 2): 3D hydrostatic CSR & mixed-precision telemetry JSON (`"null"` when disabled).
+    pub fn hydro3d_telemetry_json(&self) -> String {
+        match self.hydro3d_telemetry() {
+            Some(tel) => serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string()),
+            None => "null".to_string(),
+        }
+    }
+
+    /// Wave 8 (`CONTRACTS_V3` Stage 2): Vertical 3D column profile JSON at `(iy, ix)` (`"null"` when disabled).
+    pub fn hydro3d_column_profile_json(&mut self, iy: usize, ix: usize) -> String {
+        match self.hydro3d_column_profile(iy, ix) {
+            Some(prof) => serde_json::to_string(&prof).unwrap_or_else(|_| "{}".to_string()),
+            None => "null".to_string(),
+        }
     }
 }
 

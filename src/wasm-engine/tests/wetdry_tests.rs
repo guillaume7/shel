@@ -155,6 +155,7 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     }
 }
 
@@ -381,6 +382,7 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     };
 
     let mut eng = ShelEngine::from_config(cfg);

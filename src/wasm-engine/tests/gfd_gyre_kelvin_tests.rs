@@ -150,6 +150,7 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     }
 }
 

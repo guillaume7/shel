@@ -209,6 +209,22 @@
     </div>
   </section>
 
+  <section id="s9">
+    <h2>9. Full 3D Hydrostatic, CSR Active-Water Packing &amp; Mixed Precision</h2>
+    <p>
+      <code>csr3d.rs</code> and <code>hydro3d.rs</code> solve the mode-split 3D hydrostatic primitive equations using column-first CSR active-water packing (<code>sigma</code>, <code>cartesian</code>, <code>sigma_top</code>) monomorphized over <code>Core3D&lt;f32&gt;</code> (<code>mixed_f64_f32</code>) and <code>Core3D&lt;f64&gt;</code> (<code>strict_f64</code>):
+    </p>
+    $$\frac{\partial \mathbf{u}}{\partial t} + f\hat{\mathbf{k}}\times\mathbf{u} = -g\nabla_H\eta - \frac{g}{\rho_0}\nabla_H\!\int_z^{\eta}\rho'(T,S)\,dz' + \frac{\partial}{\partial z}\!\left(\nu_V\frac{\partial \mathbf{u}}{\partial z}\right), \qquad \frac{\partial w}{\partial z} = -\nabla_H\cdot\mathbf{u}.$$
+    <p>
+      Vertical mixing supports <code>constant</code>, Pacanowski–Philander (1981) ($\nu_V = \nu_{V,0} + \nu_{\max}(1+5\,\mathrm{Ri})^{-2}$), and Patankar-positive GOTM $k\text{–}\varepsilon$ / MY2.5 closures, with UNESCO-1983 / TEOS-10 density anomaly $\rho' = \rho - \rho_0$ and `+simd128` on <code>wasm32</code>.
+    </p>
+    <div class="recipe">
+      <strong class="label">Secret Recipe (<code>csr3d.rs</code>, <code>hydro3d.rs</code>)</strong>
+      1. Keep $\eta, H, \Delta z_k$, SPD 1D implicit Thomas pivots, EOS, and global conservation integrals strictly <code>f64</code> while storing bulk 3D fields and $\rho'$ in <code>f32</code>: achieves $L_{2,\text{rel}} \approx 10^{-6}$ vs <code>strict_f64</code> and fits a <code>512×512×30</code> coastal shelf inside ~180 MB of <code>wasm32</code> RAM.<br/>
+      2. Symplectic Forward–Backward Coriolis eliminates operator-splitting drag in steady-state Ekman spirals.
+    </div>
+  </section>
+
   <h2>Summary Reference Table</h2>
   <table>
     <thead>
@@ -223,6 +239,7 @@
       <tr><td>Active Geostrophic Inflow + RK4 Drifters</td><td><code>forcing_presets.rs</code>, <code>drifters.rs</code></td><td>Sustained jets, gyres &amp; Lagrangian trapping</td><td>Passive Flather jet collapse; $2\Delta t$ pulse split</td></tr>
       <tr><td>Two-Layer (2.5D) Baroclinic RK2</td><td><code>two_layer.rs</code></td><td>Pycnocline Kelvin waves &amp; shear</td><td>Barotropic $c_0$ CFL &amp; layer outcropping</td></tr>
       <tr><td>Krone–Partheniades + Benthic + Oil RW</td><td><code>sediments.rs</code>, <code>drifters.rs</code></td><td>Estuarine turbidity, SOD &amp; oil spills</td><td>Thin-cell Euler $C &lt; 0$ &amp; non-conserving bed erosion</td></tr>
+      <tr><td>3D Hydrostatic CSR + Mixed <code>Core3D&lt;B&gt;</code></td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, fronts &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM on dense 3D &amp; absolute $\rho$ <code>f32</code> cancellation</td></tr>
     </tbody>
   </table>
 </body>

@@ -142,6 +142,7 @@ export function parseScenarioJson(raw) {
     ...(parsed.waterQuality ? { waterQuality: parsed.waterQuality } : {}),
     ...(parsed.sediments ? { sediments: parsed.sediments } : {}),
     ...(parsed.lagrangian ? { lagrangian: parsed.lagrangian } : {}),
+    ...(parsed.stage2 ? { stage2: parsed.stage2 } : {}),
   };
 
   return { ok: true, scenario: merged };

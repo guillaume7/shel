@@ -353,6 +353,45 @@ export interface ScenarioConfigV3Extensions {
   sediments?: SedimentConfigV3;
   /** Wave 7: 3D turbulent random walk, beaching/resuspension, decay & oil weathering */
   lagrangian?: LagrangianConfigV3;
+  /** Wave 8 (Stage 2): Full 3D hydrostatic CSR active-water packing & mixed precision */
+  stage2?: Stage2ConfigV3;
+}
+
+export interface Stage2ConfigV3 {
+  enabled: boolean;
+  precisionMode?: 'mixed_f64_f32' | 'strict_f64';
+  csrActiveWaterPacking?: boolean;
+  verticalGrid?: {
+    kind?: 'cartesian' | 'sigma' | 'sigma_top';
+    domainDepthM?: number;
+    layers?: number[];
+    nz?: number;
+    removeLandBottomLayers?: boolean;
+  };
+  verticalMixing?: {
+    scheme?: 'constant' | 'pacanowski_philander' | 'gotm_keps' | 'gotm_my25';
+    nuV0?: number;
+    nuVMax?: number;
+    kvBg?: number;
+    implicitThomasVertical?: boolean;
+  };
+  baroclinic3D?: {
+    enabled: boolean;
+    eos?: 'unesco_1983' | 'teos10';
+    coareHeatFlux?: boolean;
+    surfaceHeatFluxWM2?: number;
+    initialTempC?: number;
+    initialSaltPsu?: number;
+    tempStratDeltaC?: number;
+    saltStratDeltaPsu?: number;
+    tempXGradCPerM?: number;
+    saltXGradPsuPerM?: number;
+    horizontalDiffusivityK?: number;
+    advectionEnabled?: boolean;
+  };
+  barotropicCoupling?: boolean;
+  horizontalViscosityNu?: number;
+  momentumAdvection3d?: boolean;
 }
 
 export interface ScenarioConfigV2Extensions {

@@ -144,6 +144,7 @@ fn make_base_config(
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     }
 }
 

@@ -143,7 +143,8 @@ export interface Stage2ConfigV3 {
 
 ### Precision Boundary Invariants (`Core3D<B: BulkFloat>`)
 * **Always `f64`:** 2D free-surface $\eta$, total depth $H$, bathymetry $d$, barotropic transports $(U, V)$, ADI & vertical Thomas tridiagonal pivots/accumulators, $\Delta z_k$, and global/box conservation integrals (volume, salt, heat, tracer mass, KE/APE/TE).
-* **Monomorphized Bulk `B = f32` in `'mixed_f64_f32'` (`f64` in `'strict_f64'`):** Packed CSR 3D $u_{3D}, v_{3D}, w_{3D}, T, S$, **density anomaly $\rho' = \rho - \rho_0$** (never absolute $\rho \approx 1025\text{ kg/m}^3$), $\nu_V, K_V$, and tracers $C_1\dots C_M$.
+* **Monomorphized Bulk `B = f32` in `'mixed_f64_f32'` (`f64` in `'strict_f64'`):** Packed CSR 3D $u_{3D}, v_{3D}, w_{3D}, T, S$, **density anomaly $\rho' = \rho - \rho_0$** (never absolute $\rho \approx 1025\text{ kg/m}^3$), $\nu_V, K_V$, and optional two-equation turbulence $(k, \varepsilon)$.
+* **Packed WebGL Field IDs (`90..=97`):** `90=u_surface`, `91=v_surface`, `92=u_bottom`, `93=v_bottom`, `94=w_mid`, `95=temp_surface`, `96=salt_surface`, `97=rho_prime_surface`.
 
 ---
 
@@ -151,9 +152,11 @@ export interface Stage2ConfigV3 {
 
 | Method | Signature | Purpose |
 |---|---|---|
-| `memory_bytes_estimate` | `pub fn memory_bytes_estimate(&self) -> usize` | Sums allocated heap buffer capacities (`Vec::capacity() * size_of::<T>()`) across `Grid`, state fields, `SolverWorkspace`, `DiagnosticsBuffers`, `RhsDiagnosticsBuffers`, `DrifterEnsemble`, `TwoLayerState`, `FluxBoxesState`, and `WaterQualityState` for headless CI memory regression gates. |
+| `memory_bytes_estimate` | `pub fn memory_bytes_estimate(&self) -> usize` | Sums allocated heap buffer capacities (`Vec::capacity() * size_of::<T>()`) across `Grid`, state fields, `SolverWorkspace`, `DiagnosticsBuffers`, `RhsDiagnosticsBuffers`, `DrifterEnsemble`, `TwoLayerState`, `FluxBoxesState`, `WaterQualityState`, `SedimentState`, and `Hydro3DState` for headless CI memory regression gates. |
 | `flux_boxes_telemetry_json` | `pub fn flux_boxes_telemetry_json(&self) -> String` | Returns online C-grid closed-polygon box volumes, mean surface elevations, tracer masses, net boundary inflows, and pairwise inter-box volume & tracer fluxes as JSON (`boxes: []`, `interfaces: []` when disabled). |
 | `mooring_probes_json` | `pub fn mooring_probes_json(&self) -> String` | Batch-samples all configured `mooringProbes` (`name`, `ix`, `iy`, `time`, `eta`, `h`, `u`, `v`, `speed`, `pv`, `tracer`, `wet`) as a JSON array (`"[]"` when empty). |
 | `water_quality_telemetry_json` | `pub fn water_quality_telemetry_json(&self) -> String` | Returns global pelagic N/P mass integrals (`totalNitrogenKg`, `totalPhosphorusKg`) and volume-weighted mean/min state across all 14 `WaterQuality` species (`"null"` when disabled). |
 | `sediment_telemetry_json` | `pub fn sediment_telemetry_json(&self) -> String` | Returns total water/bed/combined cohesive sediment mass [kg], mean/max SPM, mean bed mass, mean/max $\tau_b$, and net erosion flux (`"null"` when disabled). |
 | `lagrangian_telemetry_json` | `pub fn lagrangian_telemetry_json(&self) -> String` | Returns particle counts (`alive`, `beached`, `exited`), remaining mass [kg], mean oil evaporation & emulsification $Y_w$, and ensemble position mean/variance (`varX`, `varY`, `meanZ`). |
+| `hydro3d_telemetry_json` | `pub fn hydro3d_telemetry_json(&self) -> String` | Returns 3D CSR active-cell counts, fill ratio, precision mode, surface/bottom speeds, max $|w|$, max $\nu_V$, global `f64` volume/salt/heat integrals, and `heapBytes3d` (`"null"` when disabled). |
+| `hydro3d_column_profile_json` | `pub fn hydro3d_column_profile_json(&mut self, iy: usize, ix: usize) -> String` | Returns the full vertical column profile (`zMidM`, `dzM`, `uMs`, `vMs`, `wMs`, `tempC`, `saltPsu`, `rhoPrimeKgM3`, `nuVM2s`, `kVM2s`) at `(iy, ix)` (`"null"` when disabled). |

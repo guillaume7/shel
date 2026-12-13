@@ -59,6 +59,9 @@ pub struct ScenarioConfig {
     pub sediments: Option<SedimentConfig>,
     #[serde(default)]
     pub lagrangian: Option<LagrangianConfig>,
+    // ---- Additive CONTRACTS_V3 optional section (Wave 8 — Stage 2 Full 3D Hydrostatic) ----
+    #[serde(default)]
+    pub stage2: Option<Stage2Config>,
 }
 
 /// Wave 5B: Individual tidal harmonic constituent (amplitude [m], phase lag [deg], omega [rad/s]).
@@ -1160,6 +1163,216 @@ pub struct ProbeSample {
     pub pv: f64,
     pub tracer: f64,
     pub wet: bool,
+}
+
+/// Wave 8 (Epic E8.0 — Stage 2): 3D Vertical Coordinate Grid configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerticalGridConfig {
+    /// `"sigma"` (terrain-following, default), `"cartesian"` (Z-level), or `"sigma_top"` (hybrid).
+    #[serde(default = "default_vgrid_kind")]
+    pub kind: String,
+    /// Reference domain depth [m] used for Cartesian layer thickness scaling.
+    #[serde(default = "default_vgrid_depth")]
+    pub domain_depth_m: f64,
+    /// Explicit layer thicknesses [m] (cartesian) or fractions (sigma), bottom-to-top.
+    /// If empty, generates `nz` uniform layers.
+    #[serde(default)]
+    pub layers: Vec<f64>,
+    /// Fallback uniform layer count when `layers` is empty (default 10).
+    #[serde(default = "default_vgrid_nz")]
+    pub nz: usize,
+    /// Skip below-seabed rock layers in CSR active-water packing (default true).
+    #[serde(default = "default_true_flag")]
+    pub remove_land_bottom_layers: bool,
+}
+
+impl Default for VerticalGridConfig {
+    fn default() -> Self {
+        Self {
+            kind: default_vgrid_kind(),
+            domain_depth_m: default_vgrid_depth(),
+            layers: Vec::new(),
+            nz: default_vgrid_nz(),
+            remove_land_bottom_layers: true,
+        }
+    }
+}
+
+fn default_vgrid_kind() -> String {
+    "sigma".to_string()
+}
+fn default_vgrid_depth() -> f64 {
+    100.0
+}
+fn default_vgrid_nz() -> usize {
+    10
+}
+
+/// Wave 8 (Epic E8.0 — Stage 2): 3D Vertical Turbulence & Mixing Closure configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerticalMixingConfig {
+    /// `"constant"`, `"pacanowski_philander"`, `"gotm_keps"`, or `"gotm_my25"`.
+    #[serde(default = "default_vmix_scheme")]
+    pub scheme: String,
+    /// Background vertical eddy viscosity `nu_v0` [m^2/s] (default 1e-4).
+    #[serde(default = "default_nu_v0")]
+    pub nu_v0: f64,
+    /// Maximum vertical eddy viscosity `nu_v_max` [m^2/s] (default 5e-2).
+    #[serde(default = "default_nu_v_max")]
+    pub nu_v_max: f64,
+    /// Background vertical scalar diffusivity `kv_bg` [m^2/s] (default 1e-5).
+    #[serde(default = "default_kv_bg")]
+    pub kv_bg: f64,
+    /// Use unconditional 1D `f64` Thomas implicit vertical diffusion (default true).
+    #[serde(default = "default_true_flag")]
+    pub implicit_thomas_vertical: bool,
+}
+
+impl Default for VerticalMixingConfig {
+    fn default() -> Self {
+        Self {
+            scheme: default_vmix_scheme(),
+            nu_v0: default_nu_v0(),
+            nu_v_max: default_nu_v_max(),
+            kv_bg: default_kv_bg(),
+            implicit_thomas_vertical: true,
+        }
+    }
+}
+
+fn default_vmix_scheme() -> String {
+    "pacanowski_philander".to_string()
+}
+fn default_nu_v0() -> f64 {
+    1.0e-4
+}
+fn default_nu_v_max() -> f64 {
+    5.0e-2
+}
+fn default_kv_bg() -> f64 {
+    1.0e-5
+}
+
+/// Wave 8 (Epic E8.0 — Stage 2): 3D Baroclinic Temperature/Salinity & EOS configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Baroclinic3DConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Equation of state: `"unesco_1983"` (default) or `"teos10"`.
+    #[serde(default = "default_eos_kind")]
+    pub eos: String,
+    /// Optional bulk COARE surface heat flux exchange (default false).
+    #[serde(default)]
+    pub coare_heat_flux: bool,
+    /// Net downward surface heat flux `Q_net` [W/m^2] (positive warms surface).
+    #[serde(default)]
+    pub surface_heat_flux_w_m2: f64,
+    /// Reference/initial mean temperature [°C] (default 15.0).
+    #[serde(default = "default_init_temp_3d")]
+    pub initial_temp_c: f64,
+    /// Reference/initial mean salinity [psu] (default 35.0).
+    #[serde(default = "default_init_salt_3d")]
+    pub initial_salt_psu: f64,
+    /// Surface-minus-bottom vertical stratification ΔT [°C] (positive = stable warm surface).
+    #[serde(default)]
+    pub temp_strat_delta_c: f64,
+    /// Surface-minus-bottom vertical stratification ΔS [psu] (negative = stable fresh surface).
+    #[serde(default)]
+    pub salt_strat_delta_psu: f64,
+    /// Optional horizontal x-gradient dT/dx [°C/m] for baroclinic front/lock-exchange initialization.
+    #[serde(default)]
+    pub temp_x_grad_c_per_m: f64,
+    /// Optional horizontal x-gradient dS/dx [psu/m].
+    #[serde(default)]
+    pub salt_x_grad_psu_per_m: f64,
+    /// Optional horizontal 3D scalar eddy diffusivity [m^2/s].
+    #[serde(default)]
+    pub horizontal_diffusivity_k: f64,
+    /// Enable 3D horizontal+vertical advection of T and S (default true).
+    #[serde(default = "default_true_flag")]
+    pub advection_enabled: bool,
+}
+
+impl Default for Baroclinic3DConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            eos: default_eos_kind(),
+            coare_heat_flux: false,
+            surface_heat_flux_w_m2: 0.0,
+            initial_temp_c: default_init_temp_3d(),
+            initial_salt_psu: default_init_salt_3d(),
+            temp_strat_delta_c: 0.0,
+            salt_strat_delta_psu: 0.0,
+            temp_x_grad_c_per_m: 0.0,
+            salt_x_grad_psu_per_m: 0.0,
+            horizontal_diffusivity_k: 0.0,
+            advection_enabled: true,
+        }
+    }
+}
+
+fn default_eos_kind() -> String {
+    "unesco_1983".to_string()
+}
+fn default_init_temp_3d() -> f64 {
+    15.0
+}
+fn default_init_salt_3d() -> f64 {
+    35.0
+}
+
+/// Wave 8 (Epic E8.0 — Stage 2): Full 3D Hydrostatic, CSR Active-Water Packing & Mixed-Precision Engine.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stage2Config {
+    #[serde(default)]
+    pub enabled: bool,
+    /// `"mixed_f64_f32"` (default: 2x less 3D RAM, exact f64 conservation/Thomas) or `"strict_f64"`.
+    #[serde(default = "default_stage2_precision")]
+    pub precision_mode: String,
+    /// Pack active water columns in CSR column-first order skipping land/rock (default true).
+    #[serde(default = "default_true_flag")]
+    pub csr_active_water_packing: bool,
+    #[serde(default)]
+    pub vertical_grid: VerticalGridConfig,
+    #[serde(default)]
+    pub vertical_mixing: VerticalMixingConfig,
+    #[serde(default, rename = "baroclinic3D", alias = "baroclinic3d")]
+    pub baroclinic_3d: Option<Baroclinic3DConfig>,
+    /// Couple depth-averaged 3D velocity to 2D barotropic mode via exact transport projection (default true).
+    /// Set false for pure 1D water-column benchmarks (e.g. open-ocean Ekman spiral).
+    #[serde(default = "default_true_flag")]
+    pub barotropic_coupling: bool,
+    /// Optional horizontal 3D momentum viscosity [m^2/s] (default 0.0).
+    #[serde(default)]
+    pub horizontal_viscosity_nu: f64,
+    /// Enable 3D horizontal momentum advection (default false for clean linear Ekman/diffusion parity).
+    #[serde(default)]
+    pub momentum_advection_3d: bool,
+}
+
+impl Default for Stage2Config {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            precision_mode: default_stage2_precision(),
+            csr_active_water_packing: true,
+            vertical_grid: VerticalGridConfig::default(),
+            vertical_mixing: VerticalMixingConfig::default(),
+            baroclinic_3d: None,
+            barotropic_coupling: true,
+            horizontal_viscosity_nu: 0.0,
+            momentum_advection_3d: false,
+        }
+    }
+}
+
+fn default_stage2_precision() -> String {
+    "mixed_f64_f32".to_string()
 }
 
 impl SideBoundaryConfig {

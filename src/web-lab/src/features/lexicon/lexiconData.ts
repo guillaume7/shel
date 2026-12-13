@@ -1612,6 +1612,54 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-rk4-drifters', 'algo-cohesive-sediments', 'algo-wetting-drying'],
   },
+  {
+    id: 'algo-hydro3d-csr',
+    category: 'algorithm',
+    title: '3D Hydrostatic CSR Packing & Mixed-Precision Core3D<B>',
+    symbolLatex: String.raw`\rho' = \rho(T,S) - \rho_0,\ \Delta z_k`,
+    staggerLocation: 'T',
+    units: String.raw`\text{kg/m}^3,\ \text{m}`,
+    summary:
+      'Mode-split 3D hydrostatic primitive equations on a column-first CSR active-water mesh (sigma, Cartesian, sigma_top) monomorphized over f32 (mixed_f64_f32) and f64 (strict_f64) with exact f64 free-surface, Thomas vertical solves, and conservation integrals.',
+    equationsLatex: [
+      String.raw`\frac{\partial \mathbf{u}}{\partial t} + f\hat{\mathbf{k}}\times\mathbf{u} = -g\nabla_H\eta - \frac{g}{\rho_0}\nabla_H\!\int_z^{\eta}\rho'(T,S)\,dz' + \frac{\partial}{\partial z}\!\left(\nu_V\frac{\partial \mathbf{u}}{\partial z}\right)`,
+      String.raw`\frac{\partial w}{\partial z} = -\left(\frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}\right), \qquad \frac{1}{H}\sum_{k=0}^{n_z-1} u_k\,\Delta z_k = U_{\mathrm{2D}}`,
+    ],
+    numericalNotes: [
+      'Column-first CSR indexing (col_offset, col_nz, col_k_bot) skips land columns and below-seabed Cartesian rock layers so a 512x512x30 coastal shelf fits inside ~180 MB of wasm32 linear memory.',
+      'Storing density anomaly rho\' = rho - rho0 in f32 preserves ~3 extra digits compared to absolute density ~1025 kg/m^3, keeping mixed_f64_f32 within L2_rel ~ 1e-6 of strict_f64.',
+      'Packed WebGL fields 90..=97 expose surface/bottom velocity, mid-depth w, surface T/S, and surface rho\'.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/csr3d.rs',
+      'src/wasm-engine/src/hydro3d.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['eq-two-layer-baroclinic', 'algo-ekman-vertical-mixing'],
+  },
+  {
+    id: 'algo-ekman-vertical-mixing',
+    category: 'algorithm',
+    title: 'Ekman Spiral, 1D Implicit Thomas Diffusion & Vertical Closures',
+    symbolLatex: String.raw`D_E,\ \nu_V,\ K_V,\ \mathrm{Ri}`,
+    staggerLocation: 'T',
+    units: String.raw`\text{m},\ \text{m}^2/\text{s}`,
+    summary:
+      'Unconditionally stable SPD finite-volume 1D implicit Thomas vertical diffusion in f64 coupled with symplectic Forward–Backward Coriolis and Pacanowski–Philander (1981) or GOTM k-epsilon / MY2.5 turbulent closures.',
+    equationsLatex: [
+      String.raw`u(z) + i v(z) = \frac{\tau_x / \rho_0}{\sqrt{i f \nu_V}}\,\exp\!\left((1 + i)\frac{z}{D_E}\right), \qquad D_E = \sqrt{\frac{2\nu_V}{|f|}}`,
+      String.raw`\nu_V = \nu_{V,0} + \frac{\nu_{V,\max}}{(1 + 5\,\mathrm{Ri})^2}, \qquad \mathrm{Ri} = \frac{N^2}{S^2 + \epsilon} = \frac{-(g/\rho_0)\,\partial\rho'/\partial z}{(\partial u/\partial z)^2 + (\partial v/\partial z)^2 + \epsilon}`,
+    ],
+    numericalNotes: [
+      'Finite-volume SPD tridiagonal assembly (dz_k * (phi^{n+1} - phi^n) = dt * (F_{k+1/2} - F_{k-1/2})) is unconditionally stable for arbitrary dt and conserves column integrals to machine epsilon.',
+      'Symplectic Forward–Backward Coriolis cancels dt identically at steady state, recovering the exact -45 deg Northern Hemisphere Ekman surface deflection and V_E = -tau_x / (rho0 * f) transport.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-hydro3d-csr', 'var-f-beta'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1697,6 +1745,10 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'benthic-sod': 'algo-cohesive-sediments',
   'lagrangian-oil': 'algo-lagrangian-oil',
   'oil-weathering': 'algo-lagrangian-oil',
+  'hydro3d': 'algo-hydro3d-csr',
+  'csr3d': 'algo-hydro3d-csr',
+  'ekman': 'algo-ekman-vertical-mixing',
+  'pacanowski-philander': 'algo-ekman-vertical-mixing',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

@@ -303,6 +303,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     }
 }
 

@@ -194,3 +194,20 @@ with vertical reflection $z \in [-H, 0]$, coastline beaching/tidal resuspension,
 - **Evaporation:** Fingas logarithmic distillate loss $F_e(t)$ scaled by API gravity and SST.
 - **Emulsification (mousse):** $\mathrm{d}Y_w/\mathrm{d}t = K_e (U_w + 1)^2 (1 - Y_w / Y_{\max})$ integrated via exact exponential relaxation to guarantee $0 \le Y_w \le Y_{\max}$.
 - **Vertical dispersion:** Wind-wave entrainment proportional to $U_w^2$ removing slick mass exponentially.
+
+---
+
+## 9. Full 3D Hydrostatic Equations, CSR Packing & Mixed-Precision `Core3D<B>`
+
+To capture 3D Ekman spirals, estuarine gravitational circulation, and stratified coastal shelves inside browser `wasm32` RAM budgets (`< 250 MB` at `512×512×30`), `csr3d.rs` and `hydro3d.rs` implement a mode-split hydrostatic 3D engine:
+
+$$\frac{\partial \mathbf{u}}{\partial t} + f\hat{\mathbf{k}}\times\mathbf{u} = -g\nabla_H\eta - \frac{1}{\rho_0}\nabla_H\!\left(g\int_z^{\eta} \rho'\,dz'\right) + \frac{\partial}{\partial z}\!\left(\nu_V \frac{\partial \mathbf{u}}{\partial z}\right), \qquad \frac{\partial w}{\partial z} = -\nabla_H\cdot\mathbf{u},$$
+
+$$\rho'(T, S) = \rho_{\text{EOS}}(T, S, 0) - \rho_0, \qquad \frac{\partial T}{\partial t} = \frac{\partial}{\partial z}\!\left(K_V \frac{\partial T}{\partial z}\right), \qquad \frac{\partial S}{\partial t} = \frac{\partial}{\partial z}\!\left(K_V \frac{\partial S}{\partial z}\right).$$
+
+Vertical turbulence closures include constant $\nu_V$, **Pacanowski–Philander (1981)** ($\nu_V = \nu_{V,0} + \nu_{\max}(1 + 5\,\mathrm{Ri})^{-2}$, $K_V = K_{V,b} + \nu_V(1 + 5\,\mathrm{Ri})^{-1}$), and compact two-equation **GOTM $k\text{–}\varepsilon$ / Mellor–Yamada 2.5** with Patankar positivity updates.
+
+> **Secret Recipes (`csr3d.rs`, `hydro3d.rs`):**
+> 1. **Column-first CSR active-water packing:** Active water cells are stored contiguously in $z$ (`k = 0` seabed to `k = nz - 1` surface) indexed by `(col_offset: u32, col_nz: u16, col_k_bot: u16)`, skipping both land columns and below-seabed Cartesian rock layers (`~0.33` fill on coastal shelves) with **zero 3D `dz` arrays**.
+> 2. **Mixed-precision boundary (`Core3D<f32>` vs `Core3D<f64>`):** Bulk 3D fields store `f32` **anomalies** ($\rho' = \rho - \rho_0$ instead of $\rho \approx 1025$), while $\eta, H, \Delta z_k$, EOS polynomials, SPD finite-volume 1D implicit vertical Thomas solves, barotropic mode-split projections, and global volume/salt/heat integrals stay strictly `f64` — giving $L_{2,\text{rel}} \sim 10^{-6}$ against `strict_f64` and volume conservation $\le 10^{-13}$ at half the RAM.
+> 3. **Symplectic Forward–Backward Coriolis:** Updating $u^* = u^n + \Delta t\,f v^n$ before U-diffusion and $v^* = v^n - \Delta t\,f u^{n+1}$ before V-diffusion makes $\Delta t$ cancel identically at steady state, recovering the analytical Ekman (1905) spiral ($-45^\circ$ surface deflection, $V_E = -\tau_x / (\rho_0 f)$) with zero operator-splitting drag.

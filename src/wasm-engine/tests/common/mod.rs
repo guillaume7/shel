@@ -199,5 +199,6 @@ pub fn minimal_basin_config(
         water_quality: None,
         sediments: None,
         lagrangian: None,
+        stage2: None,
     }
 }

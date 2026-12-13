@@ -1,0 +1,577 @@
+//! Wave 8 (Epic E8.0 — Stage 2): 4-Tier Headless Verification Suite for
+//! Full 3D Hydrostatic, CSR Active-Water Packing & Mixed Precision (`Core3D<B: BulkFloat>`).
+//!
+//! Covers every Epic E8.0 headless gate:
+//! 1. 1D vertical implicit Thomas diffusion: analytical Gaussian match, convergence & exact `<= 1e-14` conservation.
+//! 2. Analytical Ekman (1905) spiral: full vertical profile `(u(z), v(z))`, `-45°` surface angle, and Ekman transport.
+//! 3. `mixed_f64_f32` vs `strict_f64` baroclinic equivalence (`L2_rel <= 1e-5`) & exact volume drift (`<= 1e-13`).
+//! 4. `512x512x30` coastal 3D CSR packing & memory budget (`< 250 MB` total engine heap).
+//! 5. Turbulence closures (`pacanowski_philander`, `gotm_keps`, `gotm_my25`) & UNESCO-1983 / TEOS-10 EOS.
+//! 6. Barotropic/baroclinic mode-split depth-averaged velocity consistency & 3D continuity `w`.
+//! 7. Zero-cost disabled guard, packed WebGL fields `90..=97`, and JSON telemetry/column profiles.
+
+mod common;
+
+use common::{assert_all_finite, assert_mass_conserved, l2_rel, minimal_basin_config, total_water_volume};
+use shel_wasm_engine::config::{Baroclinic3DConfig, Stage2Config, VerticalGridConfig, VerticalMixingConfig};
+use shel_wasm_engine::hydro3d::{
+    eos_density_anomaly_kg_m3, solve_vertical_diffusion_column_f64, Hydro3DState,
+};
+use shel_wasm_engine::ShelEngine;
+
+#[test]
+fn stage2_1d_vertical_diffusion_gaussian_match_and_conservation() {
+    let h_tot = 60.0_f64;
+    let kv = 0.02_f64;
+    let z0 = -30.0_f64;
+    let t0 = 200.0_f64;
+    let t_run = 600.0_f64;
+    let t1 = t0 + t_run;
+
+    let run_case = |nz: usize, n_steps: usize| -> (f64, f64) {
+        let dz_val = h_tot / (nz as f64);
+        let dz = vec![dz_val; nz];
+        let diff_face = vec![kv; nz];
+        let mut phi = vec![0.0_f64; nz];
+        let mut z_mid = vec![0.0_f64; nz];
+        let norm0 = (4.0 * std::f64::consts::PI * kv * t0).sqrt();
+        for k in 0..nz {
+            z_mid[k] = -h_tot + ((k as f64) + 0.5) * dz_val;
+            let d = z_mid[k] - z0;
+            phi[k] = (-d * d / (4.0 * kv * t0)).exp() / norm0;
+        }
+        let m0: f64 = phi.iter().zip(dz.iter()).map(|(&p, &d)| p * d).sum();
+
+        let mut lower = vec![0.0; nz];
+        let mut diag = vec![0.0; nz];
+        let mut upper = vec![0.0; nz];
+        let mut rhs = vec![0.0; nz];
+        let mut c_prime = vec![0.0; nz];
+        let mut d_prime = vec![0.0; nz];
+
+        let dt = t_run / (n_steps as f64);
+        for _ in 0..n_steps {
+            solve_vertical_diffusion_column_f64(
+                &mut phi,
+                &dz,
+                &diff_face,
+                nz,
+                dt,
+                0.0,
+                0.0,
+                0.0,
+                &mut lower,
+                &mut diag,
+                &mut upper,
+                &mut rhs,
+                &mut c_prime,
+                &mut d_prime,
+            );
+        }
+        let m1: f64 = phi.iter().zip(dz.iter()).map(|(&p, &d)| p * d).sum();
+        let mass_rel = (m1 - m0).abs() / m0;
+
+        let norm1 = (4.0 * std::f64::consts::PI * kv * t1).sqrt();
+        let exact: Vec<f64> = z_mid
+            .iter()
+            .map(|&z| {
+                let d = z - z0;
+                (-d * d / (4.0 * kv * t1)).exp() / norm1
+            })
+            .collect();
+        (l2_rel(&phi, &exact), mass_rel)
+    };
+
+    let (err_coarse, mass_c) = run_case(60, 150);
+    let (err_fine, mass_f) = run_case(120, 600);
+
+    assert!(
+        mass_c <= 1.0e-13 && mass_f <= 1.0e-13,
+        "1D implicit Thomas diffusion mass conservation violated: coarse={mass_c:.3e}, fine={mass_f:.3e}"
+    );
+    assert!(
+        err_fine < 0.01,
+        "1D vertical diffusion Gaussian L2_rel too large: fine={err_fine:.4e}"
+    );
+    assert!(
+        err_fine < err_coarse * 0.45,
+        "Expected clear convergence under refinement: coarse={err_coarse:.4e}, fine={err_fine:.4e}"
+    );
+}
+
+#[test]
+fn stage2_ekman_spiral_analytical_match() {
+    // Open-ocean Northern Hemisphere Ekman layer (H = 140 m ~ 5 * D_E, D_E = sqrt(2*nu/f) = 28.28 m)
+    let f0 = 1.0e-4_f64;
+    let nu_v = 0.04_f64;
+    let d_ekman = (2.0 * nu_v / f0).sqrt(); // 28.284 m
+    let h_depth = 140.0_f64;
+    let u_wind = 10.0_f64;
+
+    let mut cfg = minimal_basin_config(4, 4, 2000.0, 2000.0, 300.0, 4500, h_depth, "semi_implicit_adi");
+    cfg.physics.coriolis.enabled = true;
+    cfg.physics.coriolis.mode = "f_plane".to_string();
+    cfg.physics.coriolis.f0 = f0;
+    cfg.physics.wind.enabled = true;
+    cfg.physics.wind.u_wind = u_wind;
+    cfg.physics.wind.v_wind = 0.0;
+    // Deep-bed linear drag (at z = -5*D_E where Ekman spiral ~ e^-5 = 0.0067) damps
+    // the undamped barotropic inertial oscillation cleanly (~7 e-foldings over 4500 steps).
+    cfg.physics.bottom_friction.scheme = "linear".to_string();
+    cfg.physics.bottom_friction.linear_drag_r = 0.05;
+
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.precision_mode = "strict_f64".to_string();
+    s2.barotropic_coupling = false; // Pure open-ocean 1D Ekman column (no horizontal PG)
+    s2.vertical_grid = VerticalGridConfig {
+        kind: "sigma".to_string(),
+        domain_depth_m: h_depth,
+        layers: Vec::new(),
+        nz: 70,
+        remove_land_bottom_layers: true,
+    };
+    s2.vertical_mixing = VerticalMixingConfig {
+        scheme: "constant".to_string(),
+        nu_v0: nu_v,
+        nu_v_max: nu_v,
+        kv_bg: nu_v,
+        implicit_thomas_vertical: true,
+    };
+    cfg.stage2 = Some(s2);
+
+    // Exact kinematic wind stress (tau_x / rho0 [m^2/s^2]) used by SHEL's compute_wind_stress
+    let rho0 = cfg.physics.rho0;
+    let (tau_kin_x, _) = shel_wasm_engine::momentum::compute_wind_stress(
+        cfg.physics.wind.u_wind,
+        cfg.physics.wind.v_wind,
+        rho0,
+        cfg.physics.wind.rho_air,
+        &cfg.physics.wind.scheme,
+    );
+    let v0_ana = tau_kin_x / (f0 * nu_v).sqrt();
+
+    let mut eng = ShelEngine::from_config(cfg);
+    // Integrate ~21 inertial periods (1,350,000 s = 4500 steps @ 300 s -> ~7 viscous e-foldings)
+    assert!(eng.step_n(4500));
+
+    let prof = eng.hydro3d_column_profile(2, 2).expect("3D profile should exist");
+    assert_eq!(prof.nz, 70);
+
+    let mut u_ana = Vec::with_capacity(prof.nz);
+    let mut v_ana = Vec::with_capacity(prof.nz);
+    let mut u_trans = 0.0_f64;
+    let mut v_trans = 0.0_f64;
+    for k in 0..prof.nz {
+        let z = prof.z_mid_m[k]; // <= 0
+        let arg = z / d_ekman - std::f64::consts::FRAC_PI_4;
+        let decay = (z / d_ekman).exp();
+        u_ana.push(v0_ana * decay * arg.cos());
+        v_ana.push(v0_ana * decay * arg.sin());
+        u_trans += prof.u_ms[k] * prof.dz_m[k];
+        v_trans += prof.v_ms[k] * prof.dz_m[k];
+    }
+
+    let u_err = l2_rel(&prof.u_ms, &u_ana);
+    let v_err = l2_rel(&prof.v_ms, &v_ana);
+    assert!(
+        u_err < 0.03 && v_err < 0.03,
+        "Ekman spiral profile mismatch: u_err={u_err:.4e}, v_err={v_err:.4e}"
+    );
+
+    // Surface current direction: ~ -45 deg (45 deg to the right of eastward wind in NH)
+    let u_surf = *prof.u_ms.last().unwrap();
+    let v_surf = *prof.v_ms.last().unwrap();
+    let angle_deg = v_surf.atan2(u_surf).to_degrees();
+    assert!(
+        (angle_deg + 45.0).abs() < 3.0,
+        "Ekman surface angle should be near -45 deg (SE), got {angle_deg:.2} deg"
+    );
+
+    // Depth-integrated Ekman transport: U_E ~ 0, V_E = -(tau_x / rho0) / f0
+    let ve_exact = -tau_kin_x / f0;
+    let ve_rel = (v_trans - ve_exact).abs() / ve_exact.abs();
+    assert!(
+        ve_rel < 0.02 && u_trans.abs() < 0.03 * ve_exact.abs(),
+        "Ekman transport mismatch: U_E={u_trans:.5}, V_E={v_trans:.5}, exact V_E={ve_exact:.5} (rel={ve_rel:.4e})"
+    );
+}
+
+#[test]
+fn stage2_mixed_f64_f32_vs_strict_f64_equivalence_and_conservation() {
+    let build_cfg = |precision: &str| {
+        let mut cfg = minimal_basin_config(16, 12, 1000.0, 1000.0, 30.0, 80, 40.0, "semi_implicit_adi");
+        cfg.physics.coriolis.enabled = true;
+        cfg.physics.coriolis.f0 = 1.0e-4;
+        cfg.physics.wind.enabled = true;
+        cfg.physics.wind.u_wind = 6.0;
+        cfg.physics.bottom_friction.scheme = "quadratic_loglaw".to_string();
+
+        let mut s2 = Stage2Config::default();
+        s2.enabled = true;
+        s2.precision_mode = precision.to_string();
+        s2.vertical_grid = VerticalGridConfig {
+            kind: "sigma".to_string(),
+            domain_depth_m: 40.0,
+            layers: Vec::new(),
+            nz: 12,
+            remove_land_bottom_layers: true,
+        };
+        s2.vertical_mixing = VerticalMixingConfig {
+            scheme: "pacanowski_philander".to_string(),
+            nu_v0: 1.0e-4,
+            nu_v_max: 2.0e-2,
+            kv_bg: 1.0e-5,
+            implicit_thomas_vertical: true,
+        };
+        s2.baroclinic_3d = Some(Baroclinic3DConfig {
+            enabled: true,
+            eos: "unesco_1983".to_string(),
+            coare_heat_flux: false,
+            surface_heat_flux_w_m2: 0.0,
+            initial_temp_c: 16.0,
+            initial_salt_psu: 35.0,
+            temp_strat_delta_c: 4.0,
+            salt_strat_delta_psu: -1.0,
+            temp_x_grad_c_per_m: 1.5e-4, // Baroclinic front driving vertical shear
+            salt_x_grad_psu_per_m: 0.0,
+            horizontal_diffusivity_k: 0.0,
+            advection_enabled: true,
+        });
+        cfg.stage2 = Some(s2);
+        cfg
+    };
+
+    let mut eng_mix = ShelEngine::from_config(build_cfg("mixed_f64_f32"));
+    let mut eng_f64 = ShelEngine::from_config(build_cfg("strict_f64"));
+
+    let v0_mix = total_water_volume(eng_mix.h_slice(), eng_mix.mask_t_slice(), 1000.0, 1000.0);
+    let v0_f64 = total_water_volume(eng_f64.h_slice(), eng_f64.mask_t_slice(), 1000.0, 1000.0);
+    let t0_f64 = eng_f64.hydro3d_telemetry().unwrap();
+    let t0_mix = eng_mix.hydro3d_telemetry().unwrap();
+
+    // Mixed precision must use strictly less 3D heap than strict_f64
+    assert!(
+        t0_mix.heap_bytes_3d < (t0_f64.heap_bytes_3d * 65) / 100,
+        "mixed_f64_f32 should save ~40-50% 3D RAM: mix={} B, f64={} B",
+        t0_mix.heap_bytes_3d,
+        t0_f64.heap_bytes_3d
+    );
+
+    assert!(eng_mix.step_n(60));
+    assert!(eng_f64.step_n(60));
+
+    // Exact closed-basin volume conservation <= 1e-13 in BOTH modes
+    let v1_mix = total_water_volume(eng_mix.h_slice(), eng_mix.mask_t_slice(), 1000.0, 1000.0);
+    let v1_f64 = total_water_volume(eng_f64.h_slice(), eng_f64.mask_t_slice(), 1000.0, 1000.0);
+    assert_mass_conserved(v0_mix, v1_mix, 1.0e-13);
+    assert_mass_conserved(v0_f64, v1_f64, 1.0e-13);
+
+    // Compare full 3D fields between mixed_f64_f32 and strict_f64
+    let (u_m, v_m, temp_m, salt_m, rp_m) = match eng_mix.hydro3d_state().unwrap() {
+        Hydro3DState::MixedF32(c) => (
+            c.u.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+            c.v.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+            c.temp.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+            c.salt.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+            c.rho_prime.iter().map(|&x| x as f64).collect::<Vec<_>>(),
+        ),
+        _ => panic!("Expected MixedF32"),
+    };
+    let (u_d, v_d, temp_d, salt_d, rp_d) = match eng_f64.hydro3d_state().unwrap() {
+        Hydro3DState::StrictF64(c) => (
+            c.u.clone(),
+            c.v.clone(),
+            c.temp.clone(),
+            c.salt.clone(),
+            c.rho_prime.clone(),
+        ),
+        _ => panic!("Expected StrictF64"),
+    };
+
+    assert_all_finite(&u_m, "u_mixed");
+    assert_all_finite(&v_m, "v_mixed");
+    assert_all_finite(&temp_m, "temp_mixed");
+    assert_all_finite(&salt_m, "salt_mixed");
+    assert_all_finite(&rp_m, "rho_prime_mixed");
+
+    let l2_u = l2_rel(&u_m, &u_d);
+    let l2_v = l2_rel(&v_m, &v_d);
+    let l2_t = l2_rel(&temp_m, &temp_d);
+    let l2_s = l2_rel(&salt_m, &salt_d);
+    let l2_rp = l2_rel(&rp_m, &rp_d);
+
+    assert!(
+        l2_u <= 1.0e-5 && l2_v <= 1.0e-5 && l2_t <= 1.0e-5 && l2_s <= 1.0e-5 && l2_rp <= 1.0e-5,
+        "mixed_f64_f32 vs strict_f64 L2_rel exceeded 1e-5: u={l2_u:.3e}, v={l2_v:.3e}, T={l2_t:.3e}, S={l2_s:.3e}, rho'={l2_rp:.3e}"
+    );
+
+    // Check baroclinic vertical shear was actually generated by the horizontal front + wind
+    let prof = eng_f64.hydro3d_column_profile(6, 8).unwrap();
+    let shear = (prof.u_ms[prof.nz - 1] - prof.u_ms[0]).abs();
+    assert!(shear > 1.0e-3, "Expected nonzero baroclinic+wind vertical shear, got {shear:.3e}");
+
+    // Global salt conservation in strict_f64
+    let t1_f64 = eng_f64.hydro3d_telemetry().unwrap();
+    let salt_rel_f64 = (t1_f64.total_salt_mass_kg - t0_f64.total_salt_mass_kg).abs()
+        / t0_f64.total_salt_mass_kg;
+    assert!(
+        salt_rel_f64 <= 1.0e-12,
+        "strict_f64 global salt conservation drift too large: {salt_rel_f64:.3e}"
+    );
+}
+
+#[test]
+fn stage2_csr_coastal_512x512x30_memory_budget_under_250mb() {
+    // Realistic 512x512x30 coastal shelf domain: ~40% landmass + continental shelf slope (5m -> 120m)
+    let nx = 512usize;
+    let ny = 512usize;
+    let mut custom_depth = vec![-99.0_f64; nx * ny];
+    for j in 0..ny {
+        let yf = (j as f64) / (ny as f64);
+        // Meandering coastline around x ~ 0.35..0.45 * nx
+        let coast_x = 0.38 + 0.06 * (2.0 * std::f64::consts::PI * yf * 2.0).sin();
+        for i in 0..nx {
+            let xf = (i as f64) / (nx as f64);
+            if xf > coast_x {
+                let shelf_frac = ((xf - coast_x) / (1.0 - coast_x)).clamp(0.0, 1.0);
+                custom_depth[j * nx + i] = 5.0 + 115.0 * shelf_frac;
+            }
+        }
+    }
+
+    let mut cfg = minimal_basin_config(nx, ny, 250.0, 250.0, 30.0, 2, 100.0, "semi_implicit_adi");
+    cfg.bathymetry.preset = "custom".to_string();
+    cfg.bathymetry.custom_depth = Some(custom_depth);
+    cfg.physics.wind.enabled = true;
+    cfg.physics.wind.u_wind = 5.0;
+
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.precision_mode = "mixed_f64_f32".to_string();
+    s2.csr_active_water_packing = true;
+    s2.vertical_grid = VerticalGridConfig {
+        kind: "cartesian".to_string(),
+        domain_depth_m: 120.0,
+        layers: Vec::new(),
+        nz: 30,
+        remove_land_bottom_layers: true,
+    };
+    s2.vertical_mixing = VerticalMixingConfig {
+        scheme: "pacanowski_philander".to_string(),
+        nu_v0: 1.0e-4,
+        nu_v_max: 2.0e-2,
+        kv_bg: 1.0e-5,
+        implicit_thomas_vertical: true,
+    };
+    s2.baroclinic_3d = Some(Baroclinic3DConfig {
+        enabled: true,
+        eos: "unesco_1983".to_string(),
+        ..Baroclinic3DConfig::default()
+    });
+    cfg.stage2 = Some(s2);
+
+    let mut eng = ShelEngine::from_config(cfg);
+    let tel = eng.hydro3d_telemetry().unwrap();
+    let total_bytes = eng.memory_bytes_estimate();
+    let total_mb = (total_bytes as f64) / (1024.0 * 1024.0);
+
+    assert_eq!(tel.nz_max, 30);
+    assert_eq!(tel.dense_t_cells, 512 * 512 * 30);
+    assert!(
+        tel.csr_fill_ratio < 0.50,
+        "CSR should skip coastal land & below-seabed rock layers: fill={:.3}",
+        tel.csr_fill_ratio
+    );
+    assert!(
+        total_mb < 250.0,
+        "512x512x30 coastal 3D exceeded 250 MB budget: {total_mb:.2} MB (3D heap = {:.2} MB, active_t = {})",
+        (tel.heap_bytes_3d as f64) / (1024.0 * 1024.0),
+        tel.total_active_t_cells
+    );
+
+    // Step once to prove full 512x512x30 execution is clean and finite
+    assert!(eng.step_n(1));
+    let tel1 = eng.hydro3d_telemetry().unwrap();
+    assert!(tel1.mean_surface_speed_ms.is_finite() && tel1.mean_surface_speed_ms > 0.0);
+}
+
+#[test]
+fn stage2_turbulence_closures_pp_keps_my25_and_eos_teos10() {
+    // 1. EOS sanity: UNESCO-1983 & TEOS-10 at 15 C, 35 psu -> ~1025.97 kg/m^3
+    let rp_unesco = eos_density_anomaly_kg_m3(15.0, 35.0, 1000.0, "unesco_1983");
+    let rp_teos = eos_density_anomaly_kg_m3(15.0, 35.0, 1000.0, "teos10");
+    assert!(
+        (rp_unesco - 25.97).abs() < 0.05,
+        "UNESCO-1983 sigma-t at (15C, 35psu) mismatch: {rp_unesco:.4}"
+    );
+    assert!(
+        (rp_teos - 26.10).abs() < 0.15,
+        "TEOS-10 sigma-t at (15C, 35psu) mismatch: {rp_teos:.4}"
+    );
+    // Warmer & fresher water must be lighter
+    assert!(eos_density_anomaly_kg_m3(22.0, 35.0, 1000.0, "unesco_1983") < rp_unesco);
+    assert!(eos_density_anomaly_kg_m3(15.0, 30.0, 1000.0, "unesco_1983") < rp_unesco);
+
+    // 2. Compare unstratified vs strongly stratified mixing across all 3 turbulence closures
+    for scheme in ["pacanowski_philander", "gotm_keps", "gotm_my25"] {
+        let run_closure = |strat_dt: f64| -> f64 {
+            let mut cfg = minimal_basin_config(6, 6, 1000.0, 1000.0, 30.0, 40, 30.0, "semi_implicit_adi");
+            cfg.physics.wind.enabled = true;
+            cfg.physics.wind.u_wind = 10.0;
+            let mut s2 = Stage2Config::default();
+            s2.enabled = true;
+            s2.vertical_grid.nz = 10;
+            s2.vertical_mixing = VerticalMixingConfig {
+                scheme: scheme.to_string(),
+                nu_v0: 1.0e-4,
+                nu_v_max: 2.0e-2,
+                kv_bg: 1.0e-5,
+                implicit_thomas_vertical: true,
+            };
+            s2.baroclinic_3d = Some(Baroclinic3DConfig {
+                enabled: true,
+                eos: "teos10".to_string(),
+                initial_temp_c: 15.0,
+                initial_salt_psu: 35.0,
+                temp_strat_delta_c: strat_dt,
+                ..Baroclinic3DConfig::default()
+            });
+            cfg.stage2 = Some(s2);
+            let mut eng = ShelEngine::from_config(cfg);
+            assert!(eng.step_n(30));
+            let prof = eng.hydro3d_column_profile(3, 3).unwrap();
+            for &nu in &prof.nu_v_m2s {
+                assert!(nu.is_finite() && nu >= 1.0e-4 - 1e-7 && nu <= 2.0e-2 + 1e-7);
+            }
+            prof.nu_v_m2s[prof.nz / 2]
+        };
+
+        let nu_unstrat = run_closure(0.0);
+        let nu_strat = run_closure(12.0);
+        assert!(
+            nu_strat < nu_unstrat,
+            "Stable stratification should damp vertical eddy viscosity for {scheme}: unstrat={nu_unstrat:.4e}, strat={nu_strat:.4e}"
+        );
+    }
+}
+
+#[test]
+fn stage2_mode_split_transport_consistency_and_continuity_w() {
+    let mut cfg = minimal_basin_config(12, 8, 500.0, 500.0, 20.0, 50, 25.0, "semi_implicit_adi");
+    cfg.physics.wind.enabled = true;
+    cfg.physics.wind.u_wind = 12.0;
+    cfg.physics.bottom_friction.scheme = "quadratic_loglaw".to_string();
+
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.precision_mode = "strict_f64".to_string();
+    s2.barotropic_coupling = true;
+    s2.vertical_grid.nz = 10;
+    s2.vertical_mixing.scheme = "constant".to_string();
+    s2.vertical_mixing.nu_v0 = 5.0e-3;
+    cfg.stage2 = Some(s2);
+
+    let mut eng = ShelEngine::from_config(cfg);
+    assert!(eng.step_n(40));
+
+    // Check exact depth-averaged 3D velocity matches 2D barotropic U across interior U-faces
+    let nx = eng.nx();
+    let ny = eng.ny();
+    let u2d = eng.u_slice().to_vec();
+    let eta = eng.eta_slice().to_vec();
+    let h = eng.h_slice().to_vec();
+    let core = match eng.hydro3d_state().unwrap() {
+        Hydro3DState::StrictF64(c) => c,
+        _ => panic!("Expected StrictF64"),
+    };
+    let mut dz = vec![0.0; 10];
+    let mut zm = vec![0.0; 10];
+    let mut max_diff = 0.0_f64;
+    for j in 0..ny {
+        for i in 1..nx {
+            let iu = j * (nx + 1) + i;
+            let nz = core.csr.u_col_nz[iu] as usize;
+            if nz == 0 {
+                continue;
+            }
+            let off = core.csr.u_col_offset[iu] as usize;
+            let kb = core.csr.u_col_k_bot[iu] as usize;
+            let it_l = j * nx + (i - 1);
+            let it_r = j * nx + i;
+            let h_u = 0.5 * (h[it_l] + h[it_r]);
+            let eta_u = 0.5 * (eta[it_l] + eta[it_r]);
+            core.csr.column_dz_and_z(h_u, eta_u, nz, kb, &mut dz, &mut zm);
+            let u_bar_3d: f64 = (0..nz).map(|k| core.u[off + k] * dz[k]).sum::<f64>() / h_u;
+            let diff = (u_bar_3d - u2d[iu]).abs();
+            if diff > max_diff {
+                max_diff = diff;
+            }
+        }
+    }
+    assert!(
+        max_diff <= 1.0e-13,
+        "Mode-split 3D depth-average deviated from 2D barotropic U: max_diff={max_diff:.3e}"
+    );
+
+    // Wind setup in a closed basin creates surface downwind drift + bottom return flow -> nonzero upwelling/downwelling w
+    let tel = eng.hydro3d_telemetry().unwrap();
+    assert!(
+        tel.max_abs_w_ms > 1.0e-6,
+        "Expected nonzero wind-driven vertical circulation w near end walls, got {:.3e}",
+        tel.max_abs_w_ms
+    );
+}
+
+#[test]
+fn stage2_end_to_end_pack_fields_90_97_profile_and_zero_cost_disabled() {
+    // 1. Disabled guard
+    let cfg_off = minimal_basin_config(8, 6, 500.0, 500.0, 20.0, 5, 20.0, "semi_implicit_adi");
+    let mut eng_off = ShelEngine::from_config(cfg_off.clone());
+    assert!(eng_off.hydro3d_state().is_none());
+    assert_eq!(eng_off.hydro3d_telemetry_json(), "null");
+    assert_eq!(eng_off.hydro3d_column_profile_json(2, 2), "null");
+    let mem_off = eng_off.memory_bytes_estimate();
+
+    // 2. Enabled Stage 2 + packed fields 90..=97 + JSON telemetry + column profile
+    let mut cfg_on = cfg_off;
+    cfg_on.physics.wind.enabled = true;
+    cfg_on.physics.wind.u_wind = 8.0;
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.vertical_grid.nz = 8;
+    s2.baroclinic_3d = Some(Baroclinic3DConfig {
+        enabled: true,
+        initial_temp_c: 18.0,
+        initial_salt_psu: 34.5,
+        temp_strat_delta_c: 3.0,
+        coare_heat_flux: true,
+        surface_heat_flux_w_m2: 200.0,
+        ..Baroclinic3DConfig::default()
+    });
+    cfg_on.stage2 = Some(s2);
+
+    let mut eng_on = ShelEngine::from_config(cfg_on);
+    assert!(eng_on.memory_bytes_estimate() > mem_off);
+    assert!(eng_on.step_n(10));
+
+    let tel_json = eng_on.hydro3d_telemetry_json();
+    let tel_v: serde_json::Value = serde_json::from_str(&tel_json).expect("Valid hydro3d telemetry JSON");
+    assert_eq!(tel_v["precisionMode"].as_str(), Some("mixed_f64_f32"));
+    assert_eq!(tel_v["nzMax"].as_u64(), Some(8));
+    assert!(tel_v["meanSurfaceTempC"].as_f64().unwrap() > 18.0);
+
+    let prof_json = eng_on.hydro3d_column_profile_json(3, 4);
+    let prof_v: serde_json::Value = serde_json::from_str(&prof_json).expect("Valid column profile JSON");
+    assert_eq!(prof_v["nz"].as_u64(), Some(8));
+
+    let len = eng_on.field_f32_len();
+    assert_eq!(len, 8 * 6);
+    for fid in 90..=97 {
+        let ptr = eng_on.pack_field_f32(fid);
+        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+        for &val in slice {
+            assert!(val.is_finite(), "Non-finite value in packed 3D field {fid}");
+        }
+    }
+}
