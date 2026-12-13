@@ -1,4 +1,17 @@
-import { createDefaultScenario, createDefaultSide, type ScenarioConfig } from '../../contracts';
+import {
+  createDefaultScenario,
+  createDefaultSide,
+  type IntegratorKind,
+  type ScenarioConfig,
+} from '../../contracts';
+
+const VALID_INTEGRATORS: readonly IntegratorKind[] = [
+  'leapfrog_asselin',
+  'rk2_heun',
+  'fv_rusanov',
+  'fv_hll',
+  'semi_implicit_adi',
+];
 
 export type ParseScenarioResult =
   | { ok: true; scenario: ScenarioConfig }
@@ -74,9 +87,8 @@ export function parseScenarioJson(raw: string): ParseScenarioResult {
       dt: time.dt,
       numSteps: typeof time.numSteps === 'number' && time.numSteps > 0 ? Math.round(time.numSteps) : base.time.numSteps,
       asselinNu: typeof time.asselinNu === 'number' ? time.asselinNu : base.time.asselinNu,
-      integrator: time.integrator === 'rk2_heun' || time.integrator === 'leapfrog_asselin_matlab_start'
-        || time.integrator === 'fv_hll' || time.integrator === 'fv_rusanov'
-        ? time.integrator
+      integrator: VALID_INTEGRATORS.includes(time.integrator as IntegratorKind)
+        ? (time.integrator as IntegratorKind)
         : 'leapfrog_asselin',
     },
     physics: {
@@ -124,6 +136,34 @@ export function parseScenarioJson(raw: string): ParseScenarioResult {
         ? { advectionScheme: tracer.advectionScheme }
         : {}),
     },
+    ...(obj.finiteVolume ? { finiteVolume: obj.finiteVolume as ScenarioConfig['finiteVolume'] } : {}),
+    ...(obj.rhsDiagnostics ? { rhsDiagnostics: obj.rhsDiagnostics as ScenarioConfig['rhsDiagnostics'] } : {}),
+    ...(obj.windPattern ? { windPattern: obj.windPattern as ScenarioConfig['windPattern'] } : {}),
+    ...(obj.backgroundInflow
+      ? { backgroundInflow: obj.backgroundInflow as ScenarioConfig['backgroundInflow'] }
+      : {}),
+    ...(obj.bathymetryMeta ? { bathymetryMeta: obj.bathymetryMeta as ScenarioConfig['bathymetryMeta'] } : {}),
+    ...(obj.drifters ? { drifters: obj.drifters as ScenarioConfig['drifters'] } : {}),
+    ...(Array.isArray(obj.dyeEmitters) ? { dyeEmitters: obj.dyeEmitters as ScenarioConfig['dyeEmitters'] } : {}),
+    ...(obj.twoLayer ? { twoLayer: obj.twoLayer as ScenarioConfig['twoLayer'] } : {}),
+    ...(typeof obj.epochStartIso === 'string' ? { epochStartIso: obj.epochStartIso } : {}),
+    ...(obj.tidalForcing ? { tidalForcing: obj.tidalForcing as ScenarioConfig['tidalForcing'] } : {}),
+    ...(obj.atmosphereSeries
+      ? { atmosphereSeries: obj.atmosphereSeries as ScenarioConfig['atmosphereSeries'] }
+      : {}),
+    ...(Array.isArray(obj.riverDischarges)
+      ? { riverDischarges: obj.riverDischarges as ScenarioConfig['riverDischarges'] }
+      : {}),
+    ...(Array.isArray(obj.fluxBoxes) ? { fluxBoxes: obj.fluxBoxes as ScenarioConfig['fluxBoxes'] } : {}),
+    ...(Array.isArray(obj.mooringProbes)
+      ? { mooringProbes: obj.mooringProbes as ScenarioConfig['mooringProbes'] }
+      : {}),
+    ...(obj.mohidImportReport
+      ? { mohidImportReport: obj.mohidImportReport as ScenarioConfig['mohidImportReport'] }
+      : {}),
+    ...(obj.waterQuality
+      ? { waterQuality: obj.waterQuality as ScenarioConfig['waterQuality'] }
+      : {}),
   };
 
   return { ok: true, scenario: merged };

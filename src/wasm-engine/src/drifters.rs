@@ -301,6 +301,11 @@ impl DrifterEnsemble {
         self.drifters.len()
     }
 
+    /// Approximate heap bytes owned by the drifter ensemble.
+    pub fn heap_bytes(&self) -> usize {
+        self.drifters.capacity() * std::mem::size_of::<DrifterPoint>()
+    }
+
     /// Number of currently active (alive) drifters inside wet cells.
     pub fn alive_count(&self) -> usize {
         self.drifters.iter().filter(|d| d.alive).count()

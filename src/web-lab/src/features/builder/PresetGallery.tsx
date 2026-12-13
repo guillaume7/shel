@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, Download, Link2, Sparkles, Upload, X } from 'lucide-react';
+import { Check, Copy, Download, FileArchive, Link2, Sparkles, Upload, X } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
+import { MohidImporterPanel } from '../mohid-import';
 import {
   decodeScenarioFromUrlToken,
   encodeScenarioToUrlToken,
@@ -35,6 +36,7 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [mohidImportOpen, setMohidImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [copiedKey, setCopiedKey] = useState<'json' | 'url' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,6 +201,14 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
             </button>
             <button
               type="button"
+              onClick={() => setMohidImportOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
+            >
+              <FileArchive className="h-3.5 w-3.5 text-amber-400" />
+              Import MOHID .zip
+            </button>
+            <button
+              type="button"
               onClick={() => setImportOpen((v) => !v)}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
             >
@@ -242,6 +252,18 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
         {errorMsg && (
           <div className="mt-2 rounded border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[11px] text-rose-300">
             {errorMsg}
+          </div>
+        )}
+
+        {mohidImportOpen && (
+          <div className="mt-3 border-t border-slate-800 pt-2.5">
+            <MohidImporterPanel
+              scenario={scenario}
+              onApplyScenario={(next) => {
+                onSelectScenario(next);
+                flashStatus(`Imported MOHID scenario: ${next.name}`);
+              }}
+            />
           </div>
         )}
 

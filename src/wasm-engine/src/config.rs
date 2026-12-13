@@ -38,6 +38,316 @@ pub struct ScenarioConfig {
     pub dye_emitters: Vec<DyeEmitterConfig>,
     #[serde(default)]
     pub two_layer: Option<TwoLayerConfig>,
+    // ---- Additive CONTRACTS_V3 optional sections (Wave 5B, 100% backwards-compatible) ----
+    #[serde(default)]
+    pub epoch_start_iso: Option<String>,
+    #[serde(default)]
+    pub tidal_forcing: Option<TidalBoundaryForcingConfig>,
+    #[serde(default)]
+    pub atmosphere_series: Option<AtmosphereSeriesConfig>,
+    #[serde(default)]
+    pub river_discharges: Vec<RiverDischargeConfig>,
+    #[serde(default)]
+    pub flux_boxes: Vec<FluxBoxPolygonConfig>,
+    #[serde(default)]
+    pub mooring_probes: Vec<MooringProbeConfig>,
+    // ---- Additive CONTRACTS_V3 optional sections (Wave 6, 100% backwards-compatible) ----
+    #[serde(default)]
+    pub water_quality: Option<WaterQualityConfig>,
+}
+
+/// Wave 5B: Individual tidal harmonic constituent (amplitude [m], phase lag [deg], omega [rad/s]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TidalConstituentConfig {
+    pub name: String,
+    #[serde(default)]
+    pub amplitude_m: f64,
+    #[serde(default)]
+    pub phase_deg: f64,
+    #[serde(default)]
+    pub omega_rad_s: f64,
+}
+
+/// Wave 5B: Open-boundary tidal elevation forcing (multi-harmonic or piecewise-linear time series).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TidalBoundaryForcingConfig {
+    #[serde(default = "default_tidal_mode")]
+    pub mode: String, // "harmonics" | "timeseries"
+    #[serde(default)]
+    pub ref_level_m: f64,
+    #[serde(default)]
+    pub constituents: Vec<TidalConstituentConfig>,
+    #[serde(default)]
+    pub series_times_sec: Vec<f64>,
+    #[serde(default)]
+    pub series_eta_m: Vec<f64>,
+    #[serde(default)]
+    pub edges: Vec<String>, // "north" | "south" | "east" | "west"
+}
+
+fn default_tidal_mode() -> String {
+    "harmonics".to_string()
+}
+
+/// Wave 5B: Point river inflow or intake discharge with optional slow-start ramp and tracer concentration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiverDischargeConfig {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub ix: usize,
+    pub iy: usize,
+    #[serde(default)]
+    pub slow_start_sec: f64,
+    #[serde(default)]
+    pub is_outflow: bool,
+    #[serde(default)]
+    pub times_sec: Vec<f64>,
+    #[serde(default, rename = "flowM3S")]
+    pub flow_m3_s: Vec<f64>,
+    #[serde(default)]
+    pub tracer_conc: Option<Vec<f64>>,
+    #[serde(default)]
+    pub wq_loads: Option<HashMap<String, f64>>,
+}
+
+/// Wave 5B: Time-varying atmospheric wind and barometric pressure forcing with optional inverted barometer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtmosphereSeriesConfig {
+    #[serde(default)]
+    pub times_sec: Vec<f64>,
+    #[serde(default)]
+    pub u_wind_ms: Vec<f64>,
+    #[serde(default)]
+    pub v_wind_ms: Vec<f64>,
+    #[serde(default)]
+    pub pressure_pa: Option<Vec<f64>>,
+    #[serde(default)]
+    pub inverted_barometer: bool,
+    #[serde(default = "default_ref_pressure_pa")]
+    pub ref_pressure_pa: f64,
+}
+
+fn default_ref_pressure_pa() -> f64 {
+    101325.0
+}
+
+/// Wave 5B: Closed-polygon flux box for online C-grid inter-box volume and tracer transports.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FluxBoxPolygonConfig {
+    pub id: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, rename = "verticesXY")]
+    pub vertices_xy: Vec<[f64; 2]>,
+}
+
+/// Wave 5B: Fixed T-cell mooring probe for batch time-series sampling.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MooringProbeConfig {
+    #[serde(default)]
+    pub name: String,
+    pub ix: usize,
+    pub iy: usize,
+}
+
+/// Wave 6: Initial concentrations for 14 pelagic water-quality species (coastal defaults).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct WaterQualityInitialConfig {
+    pub salinity: f64,
+    pub temperature: f64,
+    pub oxygen: f64,
+    pub bod: f64,
+    pub nh4: f64,
+    pub no2: f64,
+    pub no3: f64,
+    pub pon: f64,
+    pub don: f64,
+    pub po4: f64,
+    pub pop: f64,
+    pub dop: f64,
+    pub phyto: f64,
+    pub zoo: f64,
+    pub custom_fields: Option<HashMap<String, Vec<f64>>>,
+}
+
+impl Default for WaterQualityInitialConfig {
+    fn default() -> Self {
+        Self {
+            salinity: 35.0,
+            temperature: 18.0,
+            oxygen: 8.0,
+            bod: 1.5,
+            nh4: 0.05,
+            no2: 0.01,
+            no3: 0.20,
+            pon: 0.05,
+            don: 0.10,
+            po4: 0.03,
+            pop: 0.01,
+            dop: 0.01,
+            phyto: 0.15,
+            zoo: 0.03,
+            custom_fields: None,
+        }
+    }
+}
+
+/// Wave 6 (`ModuleWaterQuality`): 14-species coupled pelagic biogeochemistry + Beer–Lambert light + Weiss/Banks O2.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct WaterQualityConfig {
+    pub enabled: bool,
+    pub diffusivity_k: f64,
+    pub advection_scheme: String,
+    pub transport_enabled: bool,
+    // Light & air-sea forcing
+    pub surface_irradiance_w_m2: f64,
+    pub diurnal_light: bool,
+    pub ke_background: f64,
+    pub ke_phyto: f64,
+    pub ke_spm: f64,
+    pub spm_mg_l: f64,
+    pub reaeration_enabled: bool,
+    pub reaeration_ka_day: Option<f64>,
+    pub wind_speed_ms: f64,
+    // Phytoplankton (MOHID WaterQuality_1.dat defaults)
+    pub phyto_grow_max: f64,
+    pub phyto_resp_endog: f64,
+    pub phyto_photoresp: f64,
+    pub phyto_excretion: f64,
+    pub phyto_mort_max: f64,
+    pub phyto_mort_ks: f64,
+    pub phyto_n_ks: f64,
+    pub phyto_p_ks: f64,
+    pub phyto_i_opt: f64,
+    pub phyto_t_opt_min: f64,
+    pub phyto_t_opt_max: f64,
+    pub phyto_t_min: f64,
+    pub phyto_t_max: f64,
+    pub phyto_nc_ratio: f64,
+    pub phyto_pc_ratio: f64,
+    pub phyto_sol_excr_frac: f64,
+    pub phyto_don_excr_frac: f64,
+    // Zooplankton
+    pub zoo_grow_max: f64,
+    pub zoo_ing_max: f64,
+    pub zoo_assim_eff: f64,
+    pub zoo_prey_ks: f64,
+    pub zoo_prey_min: f64,
+    pub zoo_resp_ref: f64,
+    pub zoo_mort_rate: f64,
+    pub zoo_nc_ratio: f64,
+    pub zoo_pc_ratio: f64,
+    pub zoo_sol_excr_frac: f64,
+    pub zoo_don_excr_frac: f64,
+    // Nitrogen, Phosphorus, BOD & Oxygen
+    pub nitri_k1_ref: f64,
+    pub nitri_k2_ref: f64,
+    pub nitri_theta: f64,
+    pub nitri_o2_ks: f64,
+    pub denit_ref: f64,
+    pub denit_theta: f64,
+    pub denit_o2_ks: f64,
+    pub denit_enabled: bool,
+    pub pon_decomp_ref: f64,
+    pub pon_theta: f64,
+    pub don_min_ref: f64,
+    pub don_theta: f64,
+    pub pop_decomp_ref: f64,
+    pub pop_theta: f64,
+    pub dop_min_ref: f64,
+    pub dop_theta: f64,
+    pub bod_ref: f64,
+    pub bod_theta: f64,
+    pub bod_o2_ks: f64,
+    pub oc_ratio: f64,
+    pub nit1_on_ratio: f64,
+    pub nit2_on_ratio: f64,
+    pub min_oxygen: f64,
+    pub initial: WaterQualityInitialConfig,
+}
+
+impl Default for WaterQualityConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            diffusivity_k: 10.0,
+            advection_scheme: "tvd_mc".to_string(),
+            transport_enabled: true,
+            surface_irradiance_w_m2: 250.0,
+            diurnal_light: false,
+            ke_background: 0.2,
+            ke_phyto: 0.04,
+            ke_spm: 0.0,
+            spm_mg_l: 0.0,
+            reaeration_enabled: true,
+            reaeration_ka_day: None,
+            wind_speed_ms: 3.0,
+            phyto_grow_max: 2.0,
+            phyto_resp_endog: 0.0175,
+            phyto_photoresp: 0.125,
+            phyto_excretion: 0.07,
+            phyto_mort_max: 0.02,
+            phyto_mort_ks: 0.3,
+            phyto_n_ks: 0.014,
+            phyto_p_ks: 0.001,
+            phyto_i_opt: 121.0,
+            phyto_t_opt_min: 10.0,
+            phyto_t_opt_max: 25.0,
+            phyto_t_min: 5.0,
+            phyto_t_max: 35.0,
+            phyto_nc_ratio: 0.18,
+            phyto_pc_ratio: 0.024,
+            phyto_sol_excr_frac: 0.4,
+            phyto_don_excr_frac: 0.5,
+            zoo_grow_max: 0.3,
+            zoo_ing_max: 0.5,
+            zoo_assim_eff: 0.6,
+            zoo_prey_ks: 0.3,
+            zoo_prey_min: 0.0045,
+            zoo_resp_ref: 0.02,
+            zoo_mort_rate: 0.0077,
+            zoo_nc_ratio: 0.15,
+            zoo_pc_ratio: 0.024,
+            zoo_sol_excr_frac: 0.4,
+            zoo_don_excr_frac: 0.5,
+            nitri_k1_ref: 0.06,
+            nitri_k2_ref: 0.12,
+            nitri_theta: 1.08,
+            nitri_o2_ks: 2.0,
+            denit_ref: 0.125,
+            denit_theta: 1.046,
+            denit_o2_ks: 0.1,
+            denit_enabled: true,
+            pon_decomp_ref: 0.1,
+            pon_theta: 1.02,
+            don_min_ref: 0.05,
+            don_theta: 1.02,
+            pop_decomp_ref: 0.2,
+            pop_theta: 1.08,
+            dop_min_ref: 0.05,
+            dop_theta: 1.064,
+            bod_ref: 0.18,
+            bod_theta: 1.047,
+            bod_o2_ks: 0.5,
+            oc_ratio: 2.67,
+            nit1_on_ratio: 3.43,
+            nit2_on_ratio: 1.14,
+            min_oxygen: 1.0e-5,
+            initial: WaterQualityInitialConfig::default(),
+        }
+    }
 }
 
 /// A3: Finite-volume Godunov reconstruction & well-balancing configuration.
@@ -313,9 +623,9 @@ pub struct ViscosityConfig {
     pub nu: f64,
     #[serde(default = "default_visc_scheme")]
     pub scheme: String, // "laplacian_matlab" | "biharmonic"
-    /// When `true`, solid coastal/island faces (`mask == 0`) apply physical Dirichlet `u_wall = 0`
-    /// tangential wall shear stress using the local wet depth `H_wet > 0` instead of zeroing wall
-    /// stress. Defaults to `false` for 100% backwards-compatible 2010 MATLAB parity.
+    /// When `true`, enforce physical no-slip tangential wall shear stress (`u_wall = 0`)
+    /// across masked solid walls instead of MATLAB's zero-stress `mu[nb]` masking.
+    /// Defaults to `false` when omitted so legacy Octave golden fixtures stay bit-exact.
     #[serde(default)]
     pub noslip_wall_stress: bool,
 }
@@ -514,18 +824,18 @@ pub struct TracerConfig {
     /// with instantaneous velocities) so live interactive runs continuously transport and mix dye.
     #[serde(default)]
     pub adaptive_dttr: bool,
-    /// Passive tracer advection scheme: `"tvd_mc"` (2nd-order MUSCL-TVD with Monotonized Central
-    /// limiter + SSP-RK2, default) or `"upwind_first"` (legacy 1st-order upwind).
-    #[serde(default = "default_tracer_advection_scheme")]
+    /// Interactive per-`dt` tracer advection scheme: `"tvd_mc"` (2nd-order MUSCL-TVD with
+    /// Monotonized Central limiter + SSP-RK2, default) or `"upwind_first"` (legacy 1st-order upwind).
+    #[serde(default = "default_tracer_adv_scheme")]
     pub advection_scheme: String,
-}
-
-fn default_tracer_advection_scheme() -> String {
-    "tvd_mc".to_string()
 }
 
 fn default_tracer_preset() -> String {
     "cylinder".to_string()
+}
+
+fn default_tracer_adv_scheme() -> String {
+    "tvd_mc".to_string()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

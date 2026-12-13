@@ -130,6 +130,19 @@ export function computeStabilityMetrics(
         if (h < hMinWet) hMinWet = h;
       }
     }
+  } else if (Array.isArray(scenario.bathymetry.customDepth) && scenario.bathymetry.customDepth.length > 0) {
+    const customD = scenario.bathymetry.customDepth;
+    const customE = Array.isArray(scenario.initialElevation.customEta) ? scenario.initialElevation.customEta : null;
+    for (let k = 0; k < customD.length; k++) {
+      const d = customD[k];
+      const e = customE && customE.length === customD.length ? customE[k] : 0;
+      const h = d + e;
+      const wet = scenario.wettingDrying.enabled ? h > hDry : d > 0;
+      if (wet) {
+        if (h > hMax) hMax = h;
+        if (h < hMinWet) hMinWet = h;
+      }
+    }
   } else {
     const fallbackDepth = Math.max(
       scenario.bathymetry.params.depth0 ?? 0,
@@ -163,8 +176,9 @@ export function computeStabilityMetrics(
   const inertialPeriodHours = absF > 1e-12 ? (2 * Math.PI) / absF / 3600 : null;
 
   // 2D Leapfrog stability: c_max * dt * sqrt(1/dx^2 + 1/dy^2) <= 1 (target <= 0.45 * 1D CFL)
-  // Leapfrog explicit diffusion: 4 * nu * dt / minGrid^2 <= 0.5 -> viscNumber <= 0.125 (target 0.08)
-  const targetCfl1D = integrator === 'rk2_heun' ? 0.5 : 0.4;
+  // Semi-implicit ADI removes the gravity-wave CFL barrier (recommended CFL <= 6..12)
+  const isAdi = integrator === 'semi_implicit_adi';
+  const targetCfl1D = isAdi ? 6.0 : integrator === 'rk2_heun' ? 0.5 : 0.4;
   let safeDtRaw = cMax > 0 ? (targetCfl1D * minGrid) / cMax : dt;
   if (viscosity.enabled && viscosity.nu > 0) {
     const dtVisc =
@@ -179,7 +193,17 @@ export function computeStabilityMetrics(
   if (hMax <= 0) {
     warnings.push('No wet water cells found (H_max <= 0). Lower seabed or raise water surface.');
   }
-  if (cfl2d > 0.95 || cfl > 0.7) {
+  if (isAdi) {
+    if (cfl > 20.0) {
+      warnings.push(
+        `ADI gravity-wave CFL (${cfl.toFixed(2)}) is very high (> 20); phase accuracy or explicit advection may degrade. Suggested dt = ${suggestedSafeDt} s.`
+      );
+    } else if (cfl > 12.0) {
+      warnings.push(
+        `ADI gravity-wave CFL (${cfl.toFixed(2)}) exceeds 12; verify barotropic phase accuracy.`
+      );
+    }
+  } else if (cfl2d > 0.95 || cfl > 0.7) {
     warnings.push(
       `Gravity-wave CFL (${cfl.toFixed(3)}, 2D ${cfl2d.toFixed(3)}) exceeds stable Leapfrog limit. Click "Suggest Safe Δt".`
     );
@@ -200,9 +224,18 @@ export function computeStabilityMetrics(
   }
 
   let status: StabilityStatus = 'safe';
-  if (hMax <= 0 || cfl > 0.7 || cfl2d > 0.95 || (viscosity.enabled && viscNumber > 0.25)) {
+  if (
+    hMax <= 0 ||
+    (!isAdi && (cfl > 0.7 || cfl2d > 0.95)) ||
+    (isAdi && cfl > 20.0) ||
+    (viscosity.enabled && viscNumber > 0.25)
+  ) {
     status = 'danger';
-  } else if (cfl > 0.5 || cfl2d > 0.7 || (viscosity.enabled && viscNumber > 0.125)) {
+  } else if (
+    (!isAdi && (cfl > 0.5 || cfl2d > 0.7)) ||
+    (isAdi && cfl > 12.0) ||
+    (viscosity.enabled && viscNumber > 0.125)
+  ) {
     status = 'caution';
   }
 

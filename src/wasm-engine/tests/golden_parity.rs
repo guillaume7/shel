@@ -294,6 +294,13 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
         drifters: None,
         dye_emitters: Vec::new(),
         two_layer: None,
+        epoch_start_iso: None,
+        tidal_forcing: None,
+        atmosphere_series: None,
+        river_discharges: Vec::new(),
+        flux_boxes: Vec::new(),
+        mooring_probes: Vec::new(),
+        water_quality: None,
     }
 }
 

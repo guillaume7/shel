@@ -817,11 +817,24 @@ pub fn run_gfd_step_with_forcing(
     let mut phys_no_wind = cfg.physics.clone();
     phys_no_wind.wind.enabled = false;
 
+    let (lap_u, lap_v): (&mut [f64], &mut [f64]) =
+        if phys_no_wind.viscosity.enabled
+            && phys_no_wind.viscosity.nu != 0.0
+            && phys_no_wind.viscosity.scheme.eq_ignore_ascii_case("biharmonic")
+        {
+            let bw = ws
+                .biharm_ws
+                .get_or_insert_with(|| crate::stepper::BiharmonicWorkspace::new(grid));
+            (&mut bw.lap_u, &mut bw.lap_v)
+        } else {
+            (&mut [], &mut [])
+        };
+
     compute_momentum_rhs(
         &mut ws.rhs_u,
         &mut ws.rhs_v,
-        &mut ws.lap_u,
-        &mut ws.lap_v,
+        lap_u,
+        lap_v,
         eta,
         h,
         u,

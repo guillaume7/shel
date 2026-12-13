@@ -36,6 +36,16 @@
 - [Geostrophic Equilibrium](swe-part3.md#geostrophic-equilibrium)
 - [Applying the Okubo-Weiss Scalar to Assess the Open-Boundary Condition](swe-part3.md#applying-the-okubo-weiss-scalar-to-assess-the-open-boundary-condition)
 
+### [Part 4: Numerical Extensions & Secret Recipes (2010–2026)](swe-part4-extensions.md)
+- [Biharmonic Hyperviscosity & True No-Slip Wall Shear Stress](swe-part4-extensions.md#1-biharmonic-hyperviscosity--true-no-slip-wall-shear-stress)
+- [2nd-Order MUSCL-TVD Passive Tracer Advection (MC Limiter + SSP-RK2)](swe-part4-extensions.md#2-2nd-order-muscl-tvd-passive-tracer-advection-mc-limiter--ssp-rk2)
+- [Mass-Conserving Wetting & Drying (ROMS / Uchiyama Thin-Film)](swe-part4-extensions.md#3-mass-conserving-wetting--drying-roms--uchiyama-thin-film)
+- [Shock-Capturing Finite-Volume SWE (`fv_hll`, `fv_rusanov`)](swe-part4-extensions.md#4-shock-capturing-finite-volume-swe-fv_hll-fv_rusanov)
+- [Exact 6-Term Momentum RHS Balance & Spectral Dispersion](swe-part4-extensions.md#5-exact-6-term-momentum-rhs-balance--spectral-dispersion)
+- [Advanced OBCs, β-Plane Gyres, Live Perturbations & RK4 Drifters](swe-part4-extensions.md#6-advanced-obcs-β-plane-gyres-live-perturbations--rk4-drifters)
+- [Two-Layer (2.5D) Baroclinic Shallow-Water Equations](swe-part4-extensions.md#7-two-layer-25d-baroclinic-shallow-water-equations)
+- [Standalone HTML Print Edition (KaTeX)](../html/swe-numerical-extensions.html)
+
 ### [Conclusions and Bibliography](swe-references.md)
 - [Conclusions](swe-references.md#conclusions)
 - [References](swe-references.md#references)

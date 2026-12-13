@@ -2,6 +2,7 @@
 //!
 //! Matches MATLAB `ComputeLeapfrog.m` & Python `ModelRunner._advance_timestep` to machine precision.
 
+use crate::adi::{step_semi_implicit_adi, AdiWorkspace};
 use crate::config::ScenarioConfig;
 use crate::continuity::compute_continuity_rhs;
 use crate::forcing_presets::{
@@ -12,11 +13,88 @@ use crate::fv_riemann::{step_fv_riemann, FvFluxScheme, FvWorkspace};
 use crate::grid::Grid;
 use crate::live_perturb::{apply_dye_emitters, MovingCyclone};
 use crate::momentum::{compute_momentum_rhs, compute_wind_stress, step_velocities_conservative};
-use crate::obc::{apply_eta_bc_per_side, apply_momentum_bc_per_side, apply_sponge_layers};
+use crate::obc::{
+    apply_eta_bc_per_side_for_cfg, apply_momentum_bc_per_side_for_cfg,
+    apply_sponge_layers_for_cfg,
+};
 use crate::tracer::{compute_tracer_ft, compute_tracer_step_dt, update_running_velocity_average};
 use crate::wetdry::{
     compute_continuity_rhs_wetdry, compute_wet_masks, enforce_dry_face_velocities,
 };
+
+/// Lazy-allocated biharmonic hyperviscosity scratch buffers.
+#[derive(Debug, Clone)]
+pub struct BiharmonicWorkspace {
+    pub lap_u: Vec<f64>,
+    pub lap_v: Vec<f64>,
+}
+
+impl BiharmonicWorkspace {
+    pub fn new(grid: &Grid) -> Self {
+        Self {
+            lap_u: vec![0.0; grid.nu()],
+            lap_v: vec![0.0; grid.nv()],
+        }
+    }
+
+    pub fn heap_bytes(&self) -> usize {
+        (self.lap_u.capacity() + self.lap_v.capacity()) * std::mem::size_of::<f64>()
+    }
+}
+
+/// Lazy-allocated RK2/Heun predictor buffers.
+#[derive(Debug, Clone)]
+pub struct Rk2Workspace {
+    pub rk_eta: Vec<f64>,
+    pub rk_h: Vec<f64>,
+    pub rk_u: Vec<f64>,
+    pub rk_v: Vec<f64>,
+}
+
+impl Rk2Workspace {
+    pub fn new(grid: &Grid) -> Self {
+        Self {
+            rk_eta: vec![0.0; grid.nt()],
+            rk_h: vec![0.0; grid.nt()],
+            rk_u: vec![0.0; grid.nu()],
+            rk_v: vec![0.0; grid.nv()],
+        }
+    }
+
+    pub fn heap_bytes(&self) -> usize {
+        (self.rk_eta.capacity() + self.rk_h.capacity() + self.rk_u.capacity() + self.rk_v.capacity())
+            * std::mem::size_of::<f64>()
+    }
+}
+
+/// Lazy-allocated passive tracer advection/averaging workspace.
+#[derive(Debug, Clone)]
+pub struct TracerWorkspace {
+    pub u_avg: Vec<f64>,
+    pub v_avg: Vec<f64>,
+    pub tr_stage: Vec<f64>,
+    pub tr_rhs: Vec<f64>,
+}
+
+impl TracerWorkspace {
+    pub fn new(grid: &Grid, u0: &[f64], v0: &[f64]) -> Self {
+        let nt = grid.nt();
+        Self {
+            u_avg: u0.to_vec(),
+            v_avg: v0.to_vec(),
+            tr_stage: vec![0.0; nt],
+            tr_rhs: vec![0.0; nt],
+        }
+    }
+
+    pub fn heap_bytes(&self) -> usize {
+        (self.u_avg.capacity()
+            + self.v_avg.capacity()
+            + self.tr_stage.capacity()
+            + self.tr_rhs.capacity())
+            * std::mem::size_of::<f64>()
+    }
+}
 
 /// Pre-allocated solver scratch & multi-level state buffers (zero allocations per step).
 #[derive(Debug, Clone)]
@@ -34,10 +112,6 @@ pub struct SolverWorkspace {
     pub rhs_u: Vec<f64>,
     pub rhs_v: Vec<f64>,
 
-    // Biharmonic scratch
-    pub lap_u: Vec<f64>,
-    pub lap_v: Vec<f64>,
-
     // Wet-dry & tracer flux scratch
     pub flux_u: Vec<f64>,
     pub flux_v: Vec<f64>,
@@ -46,21 +120,14 @@ pub struct SolverWorkspace {
     pub wet_u: Vec<u8>,
     pub wet_v: Vec<u8>,
 
-    // Tracer running average & RHS
-    pub u_avg: Vec<f64>,
-    pub v_avg: Vec<f64>,
-    pub tr_stage: Vec<f64>,
-    pub tr_rhs: Vec<f64>,
     pub tracer_next_time: f64,
 
-    // RK2 predictor stage buffers
-    pub rk_eta: Vec<f64>,
-    pub rk_h: Vec<f64>,
-    pub rk_u: Vec<f64>,
-    pub rk_v: Vec<f64>,
-
-    // A3: Lazy-allocated Finite-Volume Godunov workspace (zero overhead for Leapfrog/RK2)
+    // Lazy-allocated feature workspaces (zero RAM when disabled)
+    pub biharm_ws: Option<BiharmonicWorkspace>,
+    pub tracer_ws: Option<TracerWorkspace>,
+    pub rk_ws: Option<Rk2Workspace>,
     pub fv_ws: Option<FvWorkspace>,
+    pub adi_ws: Option<AdiWorkspace>,
 }
 
 impl SolverWorkspace {
@@ -87,25 +154,78 @@ impl SolverWorkspace {
             rhs_eta: vec![0.0; nt],
             rhs_u: vec![0.0; nu],
             rhs_v: vec![0.0; nv],
-            lap_u: vec![0.0; nu],
-            lap_v: vec![0.0; nv],
             flux_u: vec![0.0; nu],
             flux_v: vec![0.0; nv],
             drain_scale: vec![1.0; nt],
             wet_t: grid.mask_t.clone(),
             wet_u: grid.mask_u.clone(),
             wet_v: grid.mask_v.clone(),
-            u_avg: u0.to_vec(),
-            v_avg: v0.to_vec(),
-            tr_stage: vec![0.0; nt],
-            tr_rhs: vec![0.0; nt],
             tracer_next_time: 2.0 * dt,
-            rk_eta: vec![0.0; nt],
-            rk_h: vec![0.0; nt],
-            rk_u: vec![0.0; nu],
-            rk_v: vec![0.0; nv],
+            biharm_ws: None,
+            tracer_ws: None,
+            rk_ws: None,
             fv_ws: None,
+            adi_ws: None,
         }
+    }
+
+    /// Construct workspace with lazy sub-workspaces pre-allocated only for active config features.
+    pub fn new_for_config(
+        grid: &Grid,
+        eta0: &[f64],
+        h0: &[f64],
+        u0: &[f64],
+        v0: &[f64],
+        cfg: &ScenarioConfig,
+    ) -> Self {
+        let mut ws = Self::new(grid, eta0, h0, u0, v0, cfg.time.dt);
+        if cfg.physics.viscosity.enabled
+            && cfg.physics.viscosity.nu != 0.0
+            && cfg.physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic")
+        {
+            ws.biharm_ws = Some(BiharmonicWorkspace::new(grid));
+        }
+        if cfg.tracer.enabled {
+            ws.tracer_ws = Some(TracerWorkspace::new(grid, u0, v0));
+        }
+        if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
+            ws.rk_ws = Some(Rk2Workspace::new(grid));
+        } else if cfg.time.integrator.eq_ignore_ascii_case("semi_implicit_adi") {
+            ws.adi_ws = Some(AdiWorkspace::new(grid));
+        } else if cfg.time.integrator.eq_ignore_ascii_case("fv_hll")
+            || cfg.time.integrator.eq_ignore_ascii_case("fv_rusanov")
+        {
+            ws.fv_ws = Some(FvWorkspace::new(grid));
+        }
+        ws
+    }
+
+    /// Approximate heap bytes owned by `SolverWorkspace` (including active lazy sub-workspaces).
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        let f64_bytes = (self.eta_old.capacity()
+            + self.eta_new.capacity()
+            + self.h_old.capacity()
+            + self.h_new.capacity()
+            + self.u_old.capacity()
+            + self.u_new.capacity()
+            + self.v_old.capacity()
+            + self.v_new.capacity()
+            + self.rhs_eta.capacity()
+            + self.rhs_u.capacity()
+            + self.rhs_v.capacity()
+            + self.flux_u.capacity()
+            + self.flux_v.capacity()
+            + self.drain_scale.capacity())
+            * size_of::<f64>();
+        let u8_bytes = (self.wet_t.capacity() + self.wet_u.capacity() + self.wet_v.capacity())
+            * size_of::<u8>();
+        let lazy_bytes = self.biharm_ws.as_ref().map(|w| w.heap_bytes()).unwrap_or(0)
+            + self.tracer_ws.as_ref().map(|w| w.heap_bytes()).unwrap_or(0)
+            + self.rk_ws.as_ref().map(|w| w.heap_bytes()).unwrap_or(0)
+            + self.fv_ws.as_ref().map(|w| w.heap_bytes()).unwrap_or(0)
+            + self.adi_ws.as_ref().map(|w| w.heap_bytes()).unwrap_or(0);
+        f64_bytes + u8_bytes + lazy_bytes
     }
 
     /// Sync multi-level history buffers when external initial fields are loaded.
@@ -118,8 +238,10 @@ impl SolverWorkspace {
         self.u_new.copy_from_slice(u);
         self.v_old.copy_from_slice(v);
         self.v_new.copy_from_slice(v);
-        self.u_avg.copy_from_slice(u);
-        self.v_avg.copy_from_slice(v);
+        if let Some(ref mut tw) = self.tracer_ws {
+            tw.u_avg.copy_from_slice(u);
+            tw.v_avg.copy_from_slice(v);
+        }
         self.tracer_next_time = 2.0 * dt;
         if let Some(fv) = self.fv_ws.as_mut() {
             fv.reset();
@@ -194,6 +316,51 @@ pub fn step_once_with_cyclone(
         if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Rusanov) {
             return false;
         }
+    } else if cfg.time.integrator.eq_ignore_ascii_case("semi_implicit_adi") {
+        let mut adi_ws = ws.adi_ws.take().unwrap_or_else(|| AdiWorkspace::new(grid));
+        let mut biharm_ws = if cfg.physics.viscosity.enabled
+            && cfg.physics.viscosity.nu != 0.0
+            && cfg.physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic")
+        {
+            Some(ws.biharm_ws.take().unwrap_or_else(|| BiharmonicWorkspace::new(grid)))
+        } else {
+            None
+        };
+        let (lu_opt, lv_opt) = match biharm_ws.as_mut() {
+            Some(bw) => (Some(bw.lap_u.as_mut_slice()), Some(bw.lap_v.as_mut_slice())),
+            None => (None, None),
+        };
+        let ok = step_semi_implicit_adi(
+            eta,
+            h,
+            u,
+            v,
+            d,
+            &mut adi_ws,
+            &mut ws.rhs_u,
+            &mut ws.rhs_v,
+            lu_opt,
+            lv_opt,
+            &mut ws.wet_t,
+            &mut ws.wet_u,
+            &mut ws.wet_v,
+            grid,
+            cfg,
+            dt,
+            t_next,
+            cyc_ref,
+        );
+        ws.adi_ws = Some(adi_ws);
+        if let Some(bw) = biharm_ws {
+            ws.biharm_ws = Some(bw);
+        }
+        if !ok {
+            return false;
+        }
+        ws.eta_old.copy_from_slice(eta);
+        ws.h_old.copy_from_slice(h);
+        ws.u_old.copy_from_slice(u);
+        ws.v_old.copy_from_slice(v);
     } else if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
         advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
     } else {
@@ -211,6 +378,10 @@ pub fn step_once_with_cyclone(
     // - Legacy MATLAB `adaptive_dttr: true`: exact `model_runner.py:135-136` adaptive cadence + `(u_avg, v_avg)`
     // - Interactive default `adaptive_dttr: false`: smooth per-`dt` conservative advection-diffusion with instantaneous `(u, v)`
     if cfg.tracer.enabled {
+        let mut tw = ws
+            .tracer_ws
+            .take()
+            .unwrap_or_else(|| TracerWorkspace::new(grid, u, v));
         let (mt, mu, mv) = if cfg.wetting_drying.enabled {
             compute_wet_masks(
                 &mut ws.wet_t,
@@ -230,18 +401,28 @@ pub fn step_once_with_cyclone(
         if !cfg.dye_emitters.is_empty() {
             apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
         }
+        if !cfg.river_discharges.is_empty() {
+            crate::discharges::apply_discharge_tracer_mixing(
+                tracer,
+                h,
+                grid,
+                &cfg.river_discharges,
+                *sim_time - 0.5 * dt,
+                dt,
+            );
+        }
 
         if cfg.tracer.adaptive_dttr {
             if *sim_time >= ws.tracer_next_time {
                 let use_avg = cfg.boundary_conditions.is_matlab_mode();
                 let (u_tr, v_tr) = if use_avg {
-                    (&ws.u_avg[..], &ws.v_avg[..])
+                    (&tw.u_avg[..], &tw.v_avg[..])
                 } else {
                     (&u[..], &v[..])
                 };
                 let dttr = compute_tracer_ft(
                     tracer,
-                    &mut ws.tr_rhs,
+                    &mut tw.tr_rhs,
                     &mut ws.flux_u,
                     &mut ws.flux_v,
                     h,
@@ -260,8 +441,8 @@ pub fn step_once_with_cyclone(
         } else {
             compute_tracer_step_dt(
                 tracer,
-                &mut ws.tr_stage,
-                &mut ws.tr_rhs,
+                &mut tw.tr_stage,
+                &mut tw.tr_rhs,
                 &mut ws.flux_u,
                 &mut ws.flux_v,
                 h,
@@ -281,10 +462,13 @@ pub fn step_once_with_cyclone(
         if !cfg.dye_emitters.is_empty() {
             apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
         }
+        ws.tracer_ws = Some(tw);
     }
 
     // Running time-averaged velocity (updated AFTER tracer step, matching model_runner.py)
-    update_running_velocity_average(&mut ws.u_avg, &mut ws.v_avg, u, v, *step_count);
+    if let Some(ref mut tw) = ws.tracer_ws {
+        update_running_velocity_average(&mut tw.u_avg, &mut tw.v_avg, u, v, *step_count);
+    }
 
     // Check numerical stability (no NaN / Inf)
     eta.iter().all(|x| x.is_finite())
@@ -292,8 +476,9 @@ pub fn step_once_with_cyclone(
         && v.iter().all(|x| x.is_finite())
 }
 
-/// Apply Wave 4 spatial wind stress (`B1`) and active moving Holland cyclone forcing (`B3`)
-/// onto momentum RHS buffers without altering canonical v1 uniform-wind parity.
+/// Apply Wave 4 spatial wind stress (`B1`), Wave 5B time-varying wind (`atmosphere_series`),
+/// and active moving Holland cyclone forcing (`B3`) onto momentum RHS buffers
+/// without altering canonical v1 uniform-wind parity.
 #[allow(clippy::too_many_arguments)]
 fn apply_wave4_momentum_forcing(
     rhs_u: &mut [f64],
@@ -303,16 +488,19 @@ fn apply_wave4_momentum_forcing(
     face_mask_v: &[u8],
     grid: &Grid,
     cfg: &ScenarioConfig,
+    t_eval: f64,
     cyclone: Option<&MovingCyclone>,
 ) {
     let ny = grid.ny;
     let nx = grid.nx;
 
     // 1. Spatial wind pattern (B1: single_gyre_cosine, double_gyre_sinusoidal, zonal_channel_jet)
+    let mut replaced_with_spatial = false;
     if cfg.physics.wind.enabled {
         if let Some(ref wp) = cfg.wind_pattern {
             let kind = wp.kind.to_ascii_lowercase();
             if !kind.is_empty() && kind != "uniform" {
+                replaced_with_spatial = true;
                 // Remove any uniform wind added by `compute_momentum_rhs` before applying spatial curl
                 let (unif_u, unif_v) = compute_wind_stress(
                     cfg.physics.wind.u_wind,
@@ -336,6 +524,45 @@ fn apply_wave4_momentum_forcing(
                         let m = face_mask_v[iv] as f64;
                         if m != 0.0 {
                             rhs_v[iv] += m * (wind_stress_v_at(j, i, grid, cfg) - unif_v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 1b. Wave 5B time-varying atmospheric wind series (if present and no spatial curl active)
+    if !replaced_with_spatial {
+        if let Some((atm_u, atm_v)) = crate::atmosphere::compute_series_wind_stress(cfg, t_eval) {
+            let (base_u, base_v) = if cfg.physics.wind.enabled {
+                compute_wind_stress(
+                    cfg.physics.wind.u_wind,
+                    cfg.physics.wind.v_wind,
+                    cfg.physics.rho0,
+                    cfg.physics.wind.rho_air,
+                    &cfg.physics.wind.scheme,
+                )
+            } else {
+                (0.0, 0.0)
+            };
+            let du = atm_u - base_u;
+            let dv = atm_v - base_v;
+            if du != 0.0 {
+                for j in 0..ny {
+                    for i in 1..nx {
+                        let iu = grid.idx_u(j, i);
+                        if face_mask_u[iu] != 0 {
+                            rhs_u[iu] += du;
+                        }
+                    }
+                }
+            }
+            if dv != 0.0 {
+                for j in 1..ny {
+                    for i in 0..nx {
+                        let iv = grid.idx_v(j, i);
+                        if face_mask_v[iv] != 0 {
+                            rhs_v[iv] += dv;
                         }
                     }
                 }
@@ -466,6 +693,14 @@ fn advance_leapfrog_asselin(
             &cfg.boundary_conditions,
         );
     }
+    if !cfg.river_discharges.is_empty() {
+        crate::discharges::add_discharge_continuity_rhs(
+            &mut ws.rhs_eta,
+            grid,
+            &cfg.river_discharges,
+            t_next - dt,
+        );
+    }
 
     for k in 0..nt {
         let e_new = ws.eta_old[k] + step_span * ws.rhs_eta[k];
@@ -480,23 +715,40 @@ fn advance_leapfrog_asselin(
         (&grid.mask_u[..], &grid.mask_v[..])
     };
 
-    compute_momentum_rhs(
-        &mut ws.rhs_u,
-        &mut ws.rhs_v,
-        &mut ws.lap_u,
-        &mut ws.lap_v,
-        eta,
-        h,
-        u,
-        v,
-        &ws.h_old,
-        &ws.u_old,
-        &ws.v_old,
-        fmu,
-        fmv,
-        grid,
-        &cfg.physics,
-    );
+    let mut biharm_ws = if cfg.physics.viscosity.enabled
+        && cfg.physics.viscosity.nu != 0.0
+        && cfg.physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic")
+    {
+        Some(ws.biharm_ws.take().unwrap_or_else(|| BiharmonicWorkspace::new(grid)))
+    } else {
+        None
+    };
+    {
+        let (lap_u, lap_v): (&mut [f64], &mut [f64]) = match biharm_ws.as_mut() {
+            Some(bw) => (&mut bw.lap_u, &mut bw.lap_v),
+            None => (&mut [], &mut []),
+        };
+        compute_momentum_rhs(
+            &mut ws.rhs_u,
+            &mut ws.rhs_v,
+            lap_u,
+            lap_v,
+            eta,
+            h,
+            u,
+            v,
+            &ws.h_old,
+            &ws.u_old,
+            &ws.v_old,
+            fmu,
+            fmv,
+            grid,
+            &cfg.physics,
+        );
+    }
+    if let Some(bw) = biharm_ws {
+        ws.biharm_ws = Some(bw);
+    }
     apply_wave4_momentum_forcing(
         &mut ws.rhs_u,
         &mut ws.rhs_v,
@@ -505,6 +757,7 @@ fn advance_leapfrog_asselin(
         fmv,
         grid,
         cfg,
+        t_next - dt,
         cyclone,
     );
 
@@ -531,12 +784,12 @@ fn advance_leapfrog_asselin(
 
     // 3. Per-side BCs in exact MATLAB ComputeOB_U order:
     //    (a) eta BC -> (b) refresh H_new = eta_new + d (unmasked) -> (c) momentum BC -> (d) sponge
-    apply_eta_bc_per_side(
+    apply_eta_bc_per_side_for_cfg(
         &mut ws.eta_new,
         &ws.eta_old,
         &ws.h_old,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         step_span,
         t_next,
@@ -544,7 +797,7 @@ fn advance_leapfrog_asselin(
     for k in 0..nt {
         ws.h_new[k] = ws.eta_new[k] + d[k];
     }
-    apply_momentum_bc_per_side(
+    apply_momentum_bc_per_side_for_cfg(
         &mut ws.u_new,
         &mut ws.v_new,
         &ws.u_old,
@@ -553,17 +806,17 @@ fn advance_leapfrog_asselin(
         &ws.h_old,
         &ws.h_new,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         step_span,
         t_next,
     );
-    apply_sponge_layers(
+    apply_sponge_layers_for_cfg(
         &mut ws.eta_new,
         &mut ws.u_new,
         &mut ws.v_new,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         t_next,
     );
     for k in 0..nt {
@@ -641,6 +894,15 @@ fn advance_rk2_heun(
     let nt = grid.nt();
     let nu_len = grid.nu();
     let nv_len = grid.nv();
+    let mut rk = ws.rk_ws.take().unwrap_or_else(|| Rk2Workspace::new(grid));
+    let mut biharm_ws = if cfg.physics.viscosity.enabled
+        && cfg.physics.viscosity.nu != 0.0
+        && cfg.physics.viscosity.scheme.eq_ignore_ascii_case("biharmonic")
+    {
+        Some(ws.biharm_ws.take().unwrap_or_else(|| BiharmonicWorkspace::new(grid)))
+    } else {
+        None
+    };
 
     // ---------------- Stage 1: Euler predictor (state_n -> rk_state) ----------------
     if wd_on {
@@ -673,9 +935,17 @@ fn advance_rk2_heun(
     } else {
         compute_continuity_rhs(&mut ws.rhs_eta, h, u, v, grid, &cfg.boundary_conditions);
     }
+    if !cfg.river_discharges.is_empty() {
+        crate::discharges::add_discharge_continuity_rhs(
+            &mut ws.rhs_eta,
+            grid,
+            &cfg.river_discharges,
+            t_next - dt,
+        );
+    }
     for k in 0..nt {
-        ws.rk_eta[k] = eta[k] + dt * ws.rhs_eta[k];
-        ws.rk_h[k] = ws.rk_eta[k] + d[k];
+        rk.rk_eta[k] = eta[k] + dt * ws.rhs_eta[k];
+        rk.rk_h[k] = rk.rk_eta[k] + d[k];
     }
 
     let (fmu1, fmv1): (&[u8], &[u8]) = if wd_on {
@@ -683,23 +953,29 @@ fn advance_rk2_heun(
     } else {
         (&grid.mask_u[..], &grid.mask_v[..])
     };
-    compute_momentum_rhs(
-        &mut ws.rhs_u,
-        &mut ws.rhs_v,
-        &mut ws.lap_u,
-        &mut ws.lap_v,
-        eta,
-        h,
-        u,
-        v,
-        h,
-        u,
-        v,
-        fmu1,
-        fmv1,
-        grid,
-        &cfg.physics,
-    );
+    {
+        let (lap_u, lap_v): (&mut [f64], &mut [f64]) = match biharm_ws.as_mut() {
+            Some(bw) => (&mut bw.lap_u, &mut bw.lap_v),
+            None => (&mut [], &mut []),
+        };
+        compute_momentum_rhs(
+            &mut ws.rhs_u,
+            &mut ws.rhs_v,
+            lap_u,
+            lap_v,
+            eta,
+            h,
+            u,
+            v,
+            h,
+            u,
+            v,
+            fmu1,
+            fmv1,
+            grid,
+            &cfg.physics,
+        );
+    }
     apply_wave4_momentum_forcing(
         &mut ws.rhs_u,
         &mut ws.rhs_v,
@@ -708,11 +984,12 @@ fn advance_rk2_heun(
         fmv1,
         grid,
         cfg,
+        t_next - dt,
         cyclone,
     );
     step_velocities_conservative(
-        &mut ws.rk_u,
-        &mut ws.rk_v,
+        &mut rk.rk_u,
+        &mut rk.rk_v,
         u,
         v,
         u,
@@ -720,7 +997,7 @@ fn advance_rk2_heun(
         &ws.rhs_u,
         &ws.rhs_v,
         h,
-        &ws.rk_h,
+        &rk.rk_h,
         fmu1,
         fmv1,
         dt,
@@ -730,49 +1007,49 @@ fn advance_rk2_heun(
         cfg.wetting_drying.drag_ramp_depth,
         cfg.wetting_drying.h_min,
     );
-    apply_eta_bc_per_side(
-        &mut ws.rk_eta,
+    apply_eta_bc_per_side_for_cfg(
+        &mut rk.rk_eta,
         eta,
         h,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         dt,
         t_next,
     );
     for k in 0..nt {
-        ws.rk_h[k] = ws.rk_eta[k] + d[k];
+        rk.rk_h[k] = rk.rk_eta[k] + d[k];
     }
-    apply_momentum_bc_per_side(
-        &mut ws.rk_u,
-        &mut ws.rk_v,
+    apply_momentum_bc_per_side_for_cfg(
+        &mut rk.rk_u,
+        &mut rk.rk_v,
         u,
         v,
-        &ws.rk_eta,
+        &rk.rk_eta,
         h,
-        &ws.rk_h,
+        &rk.rk_h,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         dt,
         t_next,
     );
-    apply_sponge_layers(
-        &mut ws.rk_eta,
-        &mut ws.rk_u,
-        &mut ws.rk_v,
+    apply_sponge_layers_for_cfg(
+        &mut rk.rk_eta,
+        &mut rk.rk_u,
+        &mut rk.rk_v,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         t_next,
     );
     for k in 0..nt {
-        ws.rk_h[k] = ws.rk_eta[k] + d[k];
+        rk.rk_h[k] = rk.rk_eta[k] + d[k];
     }
     apply_wave4_obcs(
-        &mut ws.rk_eta,
-        &mut ws.rk_u,
-        &mut ws.rk_v,
-        &mut ws.rk_h,
+        &mut rk.rk_eta,
+        &mut rk.rk_u,
+        &mut rk.rk_v,
+        &mut rk.rk_h,
         d,
         grid,
         cfg,
@@ -782,16 +1059,16 @@ fn advance_rk2_heun(
             &mut ws.wet_t,
             &mut ws.wet_u,
             &mut ws.wet_v,
-            &ws.rk_eta,
-            &ws.rk_h,
+            &rk.rk_eta,
+            &rk.rk_h,
             d,
             grid,
             &cfg.wetting_drying,
         );
         enforce_dry_face_velocities(
-            &mut ws.rk_u,
-            &mut ws.rk_v,
-            &ws.rk_h,
+            &mut rk.rk_u,
+            &mut rk.rk_v,
+            &rk.rk_h,
             &ws.wet_u,
             &ws.wet_v,
             grid,
@@ -806,10 +1083,10 @@ fn advance_rk2_heun(
             &mut ws.flux_u,
             &mut ws.flux_v,
             &mut ws.drain_scale,
-            &ws.rk_h,
-            &ws.rk_h,
-            &ws.rk_u,
-            &ws.rk_v,
+            &rk.rk_h,
+            &rk.rk_h,
+            &rk.rk_u,
+            &rk.rk_v,
             &ws.wet_u,
             &ws.wet_v,
             grid,
@@ -820,15 +1097,23 @@ fn advance_rk2_heun(
     } else {
         compute_continuity_rhs(
             &mut ws.rhs_eta,
-            &ws.rk_h,
-            &ws.rk_u,
-            &ws.rk_v,
+            &rk.rk_h,
+            &rk.rk_u,
+            &rk.rk_v,
             grid,
             &cfg.boundary_conditions,
         );
     }
+    if !cfg.river_discharges.is_empty() {
+        crate::discharges::add_discharge_continuity_rhs(
+            &mut ws.rhs_eta,
+            grid,
+            &cfg.river_discharges,
+            t_next,
+        );
+    }
     for k in 0..nt {
-        ws.eta_new[k] = ws.rk_eta[k] + dt * ws.rhs_eta[k];
+        ws.eta_new[k] = rk.rk_eta[k] + dt * ws.rhs_eta[k];
         ws.h_new[k] = ws.eta_new[k] + d[k];
     }
 
@@ -837,43 +1122,50 @@ fn advance_rk2_heun(
     } else {
         (&grid.mask_u[..], &grid.mask_v[..])
     };
-    compute_momentum_rhs(
-        &mut ws.rhs_u,
-        &mut ws.rhs_v,
-        &mut ws.lap_u,
-        &mut ws.lap_v,
-        &ws.rk_eta,
-        &ws.rk_h,
-        &ws.rk_u,
-        &ws.rk_v,
-        &ws.rk_h,
-        &ws.rk_u,
-        &ws.rk_v,
-        fmu2,
-        fmv2,
-        grid,
-        &cfg.physics,
-    );
+    {
+        let (lap_u, lap_v): (&mut [f64], &mut [f64]) = match biharm_ws.as_mut() {
+            Some(bw) => (&mut bw.lap_u, &mut bw.lap_v),
+            None => (&mut [], &mut []),
+        };
+        compute_momentum_rhs(
+            &mut ws.rhs_u,
+            &mut ws.rhs_v,
+            lap_u,
+            lap_v,
+            &rk.rk_eta,
+            &rk.rk_h,
+            &rk.rk_u,
+            &rk.rk_v,
+            &rk.rk_h,
+            &rk.rk_u,
+            &rk.rk_v,
+            fmu2,
+            fmv2,
+            grid,
+            &cfg.physics,
+        );
+    }
     apply_wave4_momentum_forcing(
         &mut ws.rhs_u,
         &mut ws.rhs_v,
-        &ws.rk_h,
+        &rk.rk_h,
         fmu2,
         fmv2,
         grid,
         cfg,
+        t_next,
         cyclone,
     );
     step_velocities_conservative(
         &mut ws.u_new,
         &mut ws.v_new,
-        &ws.rk_u,
-        &ws.rk_v,
-        &ws.rk_u,
-        &ws.rk_v,
+        &rk.rk_u,
+        &rk.rk_v,
+        &rk.rk_u,
+        &rk.rk_v,
         &ws.rhs_u,
         &ws.rhs_v,
-        &ws.rk_h,
+        &rk.rk_h,
         &ws.h_new,
         fmu2,
         fmv2,
@@ -884,12 +1176,12 @@ fn advance_rk2_heun(
         cfg.wetting_drying.drag_ramp_depth,
         cfg.wetting_drying.h_min,
     );
-    apply_eta_bc_per_side(
+    apply_eta_bc_per_side_for_cfg(
         &mut ws.eta_new,
-        &ws.rk_eta,
-        &ws.rk_h,
+        &rk.rk_eta,
+        &rk.rk_h,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         dt,
         t_next,
@@ -897,26 +1189,26 @@ fn advance_rk2_heun(
     for k in 0..nt {
         ws.h_new[k] = ws.eta_new[k] + d[k];
     }
-    apply_momentum_bc_per_side(
+    apply_momentum_bc_per_side_for_cfg(
         &mut ws.u_new,
         &mut ws.v_new,
-        &ws.rk_u,
-        &ws.rk_v,
+        &rk.rk_u,
+        &rk.rk_v,
         &ws.eta_new,
-        &ws.rk_h,
+        &rk.rk_h,
         &ws.h_new,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         cfg.physics.gravity,
         dt,
         t_next,
     );
-    apply_sponge_layers(
+    apply_sponge_layers_for_cfg(
         &mut ws.eta_new,
         &mut ws.u_new,
         &mut ws.v_new,
         grid,
-        &cfg.boundary_conditions,
+        cfg,
         t_next,
     );
     apply_wave4_obcs(
@@ -967,4 +1259,8 @@ fn advance_rk2_heun(
     ws.h_old.copy_from_slice(h);
     ws.u_old.copy_from_slice(u);
     ws.v_old.copy_from_slice(v);
+    ws.rk_ws = Some(rk);
+    if let Some(bw) = biharm_ws {
+        ws.biharm_ws = Some(bw);
+    }
 }

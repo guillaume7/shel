@@ -141,6 +141,13 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
         drifters: None,
         dye_emitters: Vec::new(),
         two_layer: None,
+        epoch_start_iso: None,
+        tidal_forcing: None,
+        atmosphere_series: None,
+        river_discharges: Vec::new(),
+        flux_boxes: Vec::new(),
+        mooring_probes: Vec::new(),
+        water_quality: None,
     }
 }
 

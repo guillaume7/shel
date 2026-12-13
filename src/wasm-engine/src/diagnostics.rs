@@ -45,6 +45,25 @@ impl DiagnosticsBuffers {
             telemetry: ScalarTelemetry::default(),
         }
     }
+
+    /// Approximate heap bytes owned by diagnostics buffers.
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        (self.curl_w.capacity()
+            + self.shearrate_w.capacity()
+            + self.q_w.capacity()
+            + self.curl_t.capacity()
+            + self.shearrate_t.capacity()
+            + self.strechrate_t.capacity()
+            + self.divergence_t.capacity()
+            + self.okubo_weiss.capacity()
+            + self.pv_t.capacity()
+            + self.u_t.capacity()
+            + self.v_t.capacity()
+            + self.speed_t.capacity())
+            * size_of::<f64>()
+            + self.wet_mask.capacity() * size_of::<u8>()
+    }
 }
 
 #[inline]

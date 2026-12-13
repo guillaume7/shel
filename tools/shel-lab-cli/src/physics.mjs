@@ -139,7 +139,8 @@ export function computeStabilityMetrics(scenario, depthField, etaField) {
       ? (uChar * minGrid) / viscosity.nu
       : null;
 
-  const targetCfl1D = integrator === 'rk2_heun' ? 0.5 : 0.4;
+  const isAdi = integrator === 'semi_implicit_adi';
+  const targetCfl1D = isAdi ? 6.0 : integrator === 'rk2_heun' ? 0.5 : 0.4;
   let safeDtRaw = cMax > 0 ? (targetCfl1D * minGrid) / cMax : dt;
   if (viscosity?.enabled && viscosity.nu > 0) {
     const dtVisc =
@@ -154,7 +155,15 @@ export function computeStabilityMetrics(scenario, depthField, etaField) {
   if (hMax <= 0) {
     warnings.push('No wet water cells found (H_max <= 0). Lower seabed or raise water surface.');
   }
-  if (cfl2d > 0.95 || cfl > 0.7) {
+  if (isAdi) {
+    if (cfl > 20.0) {
+      warnings.push(
+        `ADI gravity-wave CFL (${cfl.toFixed(2)}) exceeds 20. Suggested safe dt = ${suggestedSafeDt} s.`,
+      );
+    } else if (cfl > 12.0) {
+      warnings.push(`ADI gravity-wave CFL (${cfl.toFixed(2)}) exceeds 12; check barotropic phase accuracy.`);
+    }
+  } else if (cfl2d > 0.95 || cfl > 0.7) {
     warnings.push(
       `Gravity-wave CFL (${cfl.toFixed(3)}, 2D ${cfl2d.toFixed(3)}) exceeds stable Leapfrog limit. Suggested safe dt = ${suggestedSafeDt} s.`,
     );
@@ -180,9 +189,18 @@ export function computeStabilityMetrics(scenario, depthField, etaField) {
   }
 
   let status = 'safe';
-  if (hMax <= 0 || cfl > 0.7 || cfl2d > 0.95 || (viscosity?.enabled && viscNumber > 0.25)) {
+  if (
+    hMax <= 0 ||
+    (!isAdi && (cfl > 0.7 || cfl2d > 0.95)) ||
+    (isAdi && cfl > 20.0) ||
+    (viscosity?.enabled && viscNumber > 0.25)
+  ) {
     status = 'danger';
-  } else if (cfl > 0.5 || cfl2d > 0.7 || (viscosity?.enabled && viscNumber > 0.125)) {
+  } else if (
+    (!isAdi && (cfl > 0.5 || cfl2d > 0.7)) ||
+    (isAdi && cfl > 12.0) ||
+    (viscosity?.enabled && viscNumber > 0.125)
+  ) {
     status = 'caution';
   }
 
@@ -205,7 +223,7 @@ export function computeStabilityMetrics(scenario, depthField, etaField) {
     Pe_num: peNum,
     suggestedSafeDt,
     status,
-    unstable: cfl >= 1.0 || cfl2d >= 1.0 || status === 'danger',
+    unstable: hMax <= 0 || status === 'danger' || (!isAdi && (cfl >= 1.0 || cfl2d >= 1.0)),
     warnings,
   };
 }
