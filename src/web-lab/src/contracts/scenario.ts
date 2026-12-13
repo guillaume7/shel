@@ -16,10 +16,16 @@ export type BoundaryKind =
 
 export type BoundaryKindV2 = BoundaryKind;
 
-export type IntegratorKind = 'leapfrog_asselin' | 'rk2_heun' | 'fv_rusanov' | 'fv_hll';
+export type IntegratorKind =
+  | 'leapfrog_asselin'
+  | 'rk2_heun'
+  | 'fv_rusanov'
+  | 'fv_hll'
+  | 'semi_implicit_adi';
 export type CoriolisMode = 'f_plane' | 'beta_plane';
 export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
 export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first';
+export type TracerAdvectionScheme = 'tvd_mc' | 'upwind_first';
 export type BottomFrictionScheme = 'none' | 'linear' | 'loglaw_matlab';
 export type WindScheme = 'matlab_piecewise' | 'constant_cd';
 export type WindPattern =
@@ -52,7 +58,7 @@ export type ElevationPreset =
 
 export interface ImportedBathymetryMeta {
   sourceName: string;
-  format: 'esri_asc' | 'geotiff' | 'png_heightmap' | 'csv' | 'bundled_tile';
+  format: 'esri_asc' | 'geotiff' | 'png_heightmap' | 'csv' | 'bundled_tile' | 'mohid_griddata_2d';
   lonMinDeg?: number;
   lonMaxDeg?: number;
   latMinDeg?: number;
@@ -123,6 +129,171 @@ export interface TwoLayerConfig {
   interfaceSigma: number;
 }
 
+export interface TidalConstituent {
+  name: string;
+  amplitudeM: number;
+  phaseDeg: number;
+  omegaRadS: number;
+}
+
+export interface TidalBoundaryForcingV3 {
+  mode: 'harmonics' | 'timeseries';
+  refLevelM: number;
+  constituents?: TidalConstituent[];
+  seriesTimesSec?: number[];
+  seriesEtaM?: number[];
+  edges: ('north' | 'south' | 'east' | 'west')[];
+}
+
+export interface RiverDischargeV3 {
+  id: string;
+  name: string;
+  ix: number;
+  iy: number;
+  slowStartSec: number;
+  isOutflow: boolean;
+  timesSec: number[];
+  flowM3S: number[];
+  tracerConc?: number[];
+  wqLoads?: Record<string, number>;
+}
+
+export interface AtmosphereSeriesV3 {
+  timesSec: number[];
+  uWindMs: number[];
+  vWindMs: number[];
+  pressurePa?: number[];
+  invertedBarometer: boolean;
+  refPressurePa: number;
+}
+
+export interface FluxBoxPolygonV3 {
+  id: number;
+  name: string;
+  verticesXY: [number, number][];
+}
+
+export interface MooringProbeV3 {
+  name: string;
+  ix: number;
+  iy: number;
+}
+
+export interface MohidImportReport {
+  bundleName: string;
+  selectedLevel: string;
+  stageMode: '2d_barotropic' | '3d_stage2_deferred';
+  mapped: string[];
+  approximated: string[];
+  deferredStage2: string[];
+  warnings: string[];
+}
+
+export interface WaterQualityInitialV3 {
+  salinity?: number;
+  temperature?: number;
+  oxygen?: number;
+  bod?: number;
+  nh4?: number;
+  no2?: number;
+  no3?: number;
+  pon?: number;
+  don?: number;
+  po4?: number;
+  pop?: number;
+  dop?: number;
+  phyto?: number;
+  zoo?: number;
+  customFields?: Record<string, number[]>;
+}
+
+export interface WaterQualityConfigV3 {
+  enabled: boolean;
+  diffusivityK?: number;
+  advectionScheme?: 'tvd_mc' | 'upwind_first';
+  transportEnabled?: boolean;
+  surfaceIrradianceWM2?: number;
+  diurnalLight?: boolean;
+  keBackground?: number;
+  kePhyto?: number;
+  keSpm?: number;
+  spmMgL?: number;
+  reaerationEnabled?: boolean;
+  reaerationKaDay?: number;
+  windSpeedMs?: number;
+  phytoGrowMax?: number;
+  phytoRespEndog?: number;
+  phytoPhotoresp?: number;
+  phytoExcretion?: number;
+  phytoMortMax?: number;
+  phytoMortKs?: number;
+  phytoNKs?: number;
+  phytoPKs?: number;
+  phytoIOpt?: number;
+  phytoTOptMin?: number;
+  phytoTOptMax?: number;
+  phytoTMin?: number;
+  phytoTMax?: number;
+  phytoNcRatio?: number;
+  phytoPcRatio?: number;
+  phytoSolExcrFrac?: number;
+  phytoDonExcrFrac?: number;
+  zooGrowMax?: number;
+  zooIngMax?: number;
+  zooAssimEff?: number;
+  zooPreyKs?: number;
+  zooPreyMin?: number;
+  zooRespRef?: number;
+  zooMortRate?: number;
+  zooNcRatio?: number;
+  zooPcRatio?: number;
+  zooSolExcrFrac?: number;
+  zooDonExcrFrac?: number;
+  nitriK1Ref?: number;
+  nitriK2Ref?: number;
+  nitriTheta?: number;
+  nitriO2Ks?: number;
+  denitRef?: number;
+  denitTheta?: number;
+  denitO2Ks?: number;
+  denitEnabled?: boolean;
+  ponDecompRef?: number;
+  ponTheta?: number;
+  donMinRef?: number;
+  donTheta?: number;
+  popDecompRef?: number;
+  popTheta?: number;
+  dopMinRef?: number;
+  dopTheta?: number;
+  bodRef?: number;
+  bodTheta?: number;
+  bodO2Ks?: number;
+  ocRatio?: number;
+  nit1OnRatio?: number;
+  nit2OnRatio?: number;
+  minOxygen?: number;
+  initial?: WaterQualityInitialV3;
+}
+
+export interface ScenarioConfigV3Extensions {
+  /** Wave 5B: ISO UTC reference epoch for MOHID time-series & harmonic alignment */
+  epochStartIso?: string;
+  /** Wave 5B: Multi-constituent harmonic or piecewise-linear open-boundary tidal forcing */
+  tidalForcing?: TidalBoundaryForcingV3;
+  /** Wave 5B: Time-varying meteorological wind + atmospheric pressure + inverted barometer */
+  atmosphereSeries?: AtmosphereSeriesV3;
+  /** Wave 5B: Point river inflows / intake outflows with slow-start ramp and tracer conc */
+  riverDischarges?: RiverDischargeV3[];
+  /** Wave 5B: Closed-polygon flux boxes for online C-grid inter-box volume & tracer fluxes */
+  fluxBoxes?: FluxBoxPolygonV3[];
+  /** Wave 5B: Named mooring probes for batch time-series sampling */
+  mooringProbes?: MooringProbeV3[];
+  /** Wave 5C: Structured audit report attached by the MOHID ZIP bundle importer */
+  mohidImportReport?: MohidImportReport;
+  /** Wave 6: Multi-tracer pelagic biogeochemistry (`ModuleWaterQuality` parity) */
+  waterQuality?: WaterQualityConfigV3;
+}
+
 export interface ScenarioConfigV2Extensions {
   /** A3: Finite-volume reconstruction & hydrostatic well-balancing options */
   finiteVolume?: FiniteVolumeConfig;
@@ -165,7 +336,7 @@ export interface SideBoundaryConfig {
   externalEta: ExternalEtaConfig;
 }
 
-export interface ScenarioConfig extends ScenarioConfigV2Extensions {
+export interface ScenarioConfig extends ScenarioConfigV2Extensions, ScenarioConfigV3Extensions {
   schemaVersion: 'shel-scenario/v1';
   id: string;
   name: string;
@@ -198,6 +369,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions {
       enabled: boolean;
       nu: number;
       scheme: ViscosityScheme;
+      /** Enforce physical Dirichlet u_wall = 0 shear stress on solid walls (default false for MATLAB parity). */
+      noslipWallStress?: boolean;
     };
     advection: {
       enabled: boolean;
@@ -255,6 +428,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions {
     customTracer?: number[];
     /** Opt-in legacy MATLAB adaptive `dttr` sub-stepping (default false = smooth every-step advection/mixing). */
     adaptiveDttr?: boolean;
+    /** Interactive per-step advection scheme: `'tvd_mc'` (2nd-order MUSCL-TVD + SSP-RK2, default) or `'upwind_first'`. */
+    advectionScheme?: TracerAdvectionScheme;
   };
 }
 

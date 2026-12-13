@@ -193,6 +193,10 @@ export async function runScenarioHeadless({
   let finalFields = {};
   let stepsCompleted = 0;
   let wallTimeMs = 0;
+  let memoryBytesEstimate = 0;
+  let fluxBoxesTelemetry = null;
+  let mooringProbes = null;
+  let waterQualityTelemetry = null;
 
   try {
     const nx = engine.nx();
@@ -246,6 +250,16 @@ export async function runScenarioHeadless({
       const copy = new Float32Array(len);
       copy.set(new Float32Array(wasm.memory.buffer, ptr, len));
       finalFields[fieldKey] = { nx, ny, data: copy };
+    }
+    memoryBytesEstimate = Number(engine.memory_bytes_estimate());
+    if (Array.isArray(scenario.fluxBoxes) && scenario.fluxBoxes.length > 0) {
+      fluxBoxesTelemetry = JSON.parse(engine.flux_boxes_telemetry_json());
+    }
+    if (Array.isArray(scenario.mooringProbes) && scenario.mooringProbes.length > 0) {
+      mooringProbes = JSON.parse(engine.mooring_probes_json());
+    }
+    if (scenario.waterQuality?.enabled) {
+      waterQualityTelemetry = JSON.parse(engine.water_quality_telemetry_json());
     }
   } finally {
     engine.free();
@@ -301,6 +315,12 @@ export async function runScenarioHeadless({
     const summaryPath = path.join(resolvedOut, 'summary.json');
     writtenFiles.push(summaryPath);
 
+    if (scenario.mohidImportReport) {
+      const reportPath = path.join(resolvedOut, 'mohid-import-report.json');
+      fs.writeFileSync(reportPath, `${JSON.stringify(scenario.mohidImportReport, null, 2)}\n`, 'utf8');
+      writtenFiles.push(reportPath);
+    }
+
     const summaryPayload = {
       schemaVersion: 'shel-run-summary/v1',
       scenarioId: scenario.id,
@@ -313,11 +333,16 @@ export async function runScenarioHeadless({
       unstable,
       wallTimeMs: Number(wallTimeMs.toFixed(2)),
       stepsPerSec: Number(stepsPerSec.toFixed(1)),
+      memoryBytesEstimate,
       stability,
       initialTelemetry,
       finalTelemetry,
       conservation,
       peaks,
+      ...(fluxBoxesTelemetry ? { fluxBoxesTelemetry } : {}),
+      ...(mooringProbes ? { mooringProbes } : {}),
+      ...(waterQualityTelemetry ? { waterQualityTelemetry } : {}),
+      ...(scenario.mohidImportReport ? { mohidImportReport: scenario.mohidImportReport } : {}),
       shareUrl: share.url,
       files: writtenFiles.map((f) => path.basename(f)),
     };
@@ -343,11 +368,16 @@ export async function runScenarioHeadless({
     unstable,
     wallTimeMs: Number(wallTimeMs.toFixed(2)),
     stepsPerSec: Number(stepsPerSec.toFixed(1)),
+    memoryBytesEstimate,
     stability,
     initialTelemetry,
     finalTelemetry,
     conservation,
     peaks,
+    ...(fluxBoxesTelemetry ? { fluxBoxesTelemetry } : {}),
+    ...(mooringProbes ? { mooringProbes } : {}),
+    ...(waterQualityTelemetry ? { waterQualityTelemetry } : {}),
+    ...(scenario.mohidImportReport ? { mohidImportReport: scenario.mohidImportReport } : {}),
     shareUrl: share.url,
     files: [],
   };

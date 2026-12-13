@@ -111,6 +111,35 @@ impl FvWorkspace {
         self.initialized = false;
     }
 
+    /// Approximate heap bytes owned by this finite-volume workspace.
+    pub fn heap_bytes(&self) -> usize {
+        let cap = self.h0.capacity()
+            + self.qx0.capacity()
+            + self.qy0.capacity()
+            + self.h1.capacity()
+            + self.qx1.capacity()
+            + self.qy1.capacity()
+            + self.h2.capacity()
+            + self.qx2.capacity()
+            + self.qy2.capacity()
+            + self.rhs_h.capacity()
+            + self.rhs_qx.capacity()
+            + self.rhs_qy.capacity()
+            + self.eta_c.capacity()
+            + self.zb_c.capacity()
+            + self.u_c.capacity()
+            + self.v_c.capacity()
+            + self.sx_h.capacity()
+            + self.sx_eta.capacity()
+            + self.sx_u.capacity()
+            + self.sx_v.capacity()
+            + self.sy_h.capacity()
+            + self.sy_eta.capacity()
+            + self.sy_u.capacity()
+            + self.sy_v.capacity();
+        cap * std::mem::size_of::<f64>()
+    }
+
     fn ensure_size(&mut self, grid: &Grid) {
         if self.nx == grid.nx && self.ny == grid.ny {
             return;

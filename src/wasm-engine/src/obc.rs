@@ -8,7 +8,7 @@
 
 use std::f64::consts::PI;
 
-use crate::config::{BoundaryConditionsConfig, ExternalEtaConfig, SideBoundaryConfig};
+use crate::config::{BoundaryConditionsConfig, ExternalEtaConfig, ScenarioConfig, SideBoundaryConfig};
 use crate::grid::Grid;
 
 #[inline]
@@ -19,8 +19,7 @@ fn eval_external_eta(ext: &ExternalEtaConfig, t_new: f64) -> f64 {
     ext.amplitude * (2.0 * PI * t_new / ext.period_sec + ext.phase_rad).sin()
 }
 
-/// Step 1 of OBC pipeline: update boundary `eta_np1` per side in MATLAB order
-/// (`south`, `north`, `west`, `east`).
+/// Step 1 of OBC pipeline (legacy v1/v2 wrapper): update boundary `eta_np1` per side.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_eta_bc_per_side(
     eta_np1: &mut [f64],
@@ -28,6 +27,46 @@ pub fn apply_eta_bc_per_side(
     h_old: &[f64],
     grid: &Grid,
     bc: &BoundaryConditionsConfig,
+    g: f64,
+    dt_step: f64,
+    t_new: f64,
+) {
+    apply_eta_bc_per_side_inner(eta_np1, eta_old, h_old, grid, bc, None, g, dt_step, t_new);
+}
+
+/// Step 1 of OBC pipeline with `CONTRACTS_V3` tidal harmonics/series & inverted barometer support.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_eta_bc_per_side_for_cfg(
+    eta_np1: &mut [f64],
+    eta_old: &[f64],
+    h_old: &[f64],
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+    g: f64,
+    dt_step: f64,
+    t_new: f64,
+) {
+    apply_eta_bc_per_side_inner(
+        eta_np1,
+        eta_old,
+        h_old,
+        grid,
+        &cfg.boundary_conditions,
+        Some(cfg),
+        g,
+        dt_step,
+        t_new,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_eta_bc_per_side_inner(
+    eta_np1: &mut [f64],
+    eta_old: &[f64],
+    h_old: &[f64],
+    grid: &Grid,
+    bc: &BoundaryConditionsConfig,
+    cfg_opt: Option<&ScenarioConfig>,
     g: f64,
     dt_step: f64,
     t_new: f64,
@@ -45,9 +84,15 @@ pub fn apply_eta_bc_per_side(
             continue;
         }
 
-        // Active tidal/external elevation forcing when enabled
-        if scfg.external_eta.enabled {
-            let eta_ext = eval_external_eta(&scfg.external_eta, t_new);
+        // Active tidal/external elevation or inverted barometer forcing when enabled
+        let (active_ext, eta_ext) = match cfg_opt {
+            Some(cfg) => crate::tidal_forcing::resolve_side_external_eta(cfg, side_name, t_new),
+            None => (
+                scfg.external_eta.enabled,
+                eval_external_eta(&scfg.external_eta, t_new),
+            ),
+        };
+        if active_ext {
             match side_name {
                 "west" => {
                     for j in 0..ny {
@@ -165,8 +210,7 @@ pub fn apply_eta_bc_per_side(
     }
 }
 
-/// Step 3 of OBC pipeline: update boundary momentum (`u_np1`, `v_np1`) per side
-/// using freshly updated `eta_np1` and `h_np1`.
+/// Step 3 of OBC pipeline (legacy v1/v2 wrapper): update boundary momentum (`u_np1`, `v_np1`) per side.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_momentum_bc_per_side(
     u_np1: &mut [f64],
@@ -178,6 +222,60 @@ pub fn apply_momentum_bc_per_side(
     h_np1: &[f64],
     grid: &Grid,
     bc: &BoundaryConditionsConfig,
+    g: f64,
+    dt_step: f64,
+    t_new: f64,
+) {
+    apply_momentum_bc_per_side_inner(
+        u_np1, v_np1, u_old, v_old, eta_np1, h_old, h_np1, grid, bc, None, g, dt_step, t_new,
+    );
+}
+
+/// Step 3 of OBC pipeline with `CONTRACTS_V3` tidal harmonics/series & inverted barometer support.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_momentum_bc_per_side_for_cfg(
+    u_np1: &mut [f64],
+    v_np1: &mut [f64],
+    u_old: &[f64],
+    v_old: &[f64],
+    eta_np1: &[f64],
+    h_old: &[f64],
+    h_np1: &[f64],
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+    g: f64,
+    dt_step: f64,
+    t_new: f64,
+) {
+    apply_momentum_bc_per_side_inner(
+        u_np1,
+        v_np1,
+        u_old,
+        v_old,
+        eta_np1,
+        h_old,
+        h_np1,
+        grid,
+        &cfg.boundary_conditions,
+        Some(cfg),
+        g,
+        dt_step,
+        t_new,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_momentum_bc_per_side_inner(
+    u_np1: &mut [f64],
+    v_np1: &mut [f64],
+    u_old: &[f64],
+    v_old: &[f64],
+    eta_np1: &[f64],
+    h_old: &[f64],
+    h_np1: &[f64],
+    grid: &Grid,
+    bc: &BoundaryConditionsConfig,
+    cfg_opt: Option<&ScenarioConfig>,
     g: f64,
     dt_step: f64,
     t_new: f64,
@@ -215,7 +313,7 @@ pub fn apply_momentum_bc_per_side(
             }
             "flather" | "gwe_flather" | "radiative_flather" => {
                 apply_flather_matlab(
-                    u_np1, v_np1, eta_np1, h_np1, grid, side_name, scfg, g, t_new,
+                    u_np1, v_np1, eta_np1, h_np1, grid, side_name, scfg, cfg_opt, g, t_new,
                 );
                 if scfg.tangential_radiation {
                     apply_tangential_radiation_matlab(
@@ -241,13 +339,45 @@ pub fn apply_momentum_bc_per_side(
     }
 }
 
-/// Step 4 of OBC pipeline: optional per-side cosine-tapered sponge relaxation layers.
+/// Step 4 of OBC pipeline (legacy v1/v2 wrapper): optional per-side cosine-tapered sponge relaxation layers.
 pub fn apply_sponge_layers(
     eta_np1: &mut [f64],
     u_np1: &mut [f64],
     v_np1: &mut [f64],
     grid: &Grid,
     bc: &BoundaryConditionsConfig,
+    t_new: f64,
+) {
+    apply_sponge_layers_inner(eta_np1, u_np1, v_np1, grid, bc, None, t_new);
+}
+
+/// Step 4 of OBC pipeline with `CONTRACTS_V3` tidal harmonics/series & inverted barometer support.
+pub fn apply_sponge_layers_for_cfg(
+    eta_np1: &mut [f64],
+    u_np1: &mut [f64],
+    v_np1: &mut [f64],
+    grid: &Grid,
+    cfg: &ScenarioConfig,
+    t_new: f64,
+) {
+    apply_sponge_layers_inner(
+        eta_np1,
+        u_np1,
+        v_np1,
+        grid,
+        &cfg.boundary_conditions,
+        Some(cfg),
+        t_new,
+    );
+}
+
+fn apply_sponge_layers_inner(
+    eta_np1: &mut [f64],
+    u_np1: &mut [f64],
+    v_np1: &mut [f64],
+    grid: &Grid,
+    bc: &BoundaryConditionsConfig,
+    cfg_opt: Option<&ScenarioConfig>,
     t_new: f64,
 ) {
     let ny = grid.ny;
@@ -265,10 +395,19 @@ pub fn apply_sponge_layers(
         }
         let width = scfg.sponge.width_cells;
         let gamma = scfg.sponge.gamma.clamp(0.0, 1.0);
-        let eta_target = if scfg.external_eta.enabled {
-            eval_external_eta(&scfg.external_eta, t_new)
-        } else {
-            0.0
+        let eta_target = match cfg_opt {
+            Some(cfg) => {
+                let (active, ext) =
+                    crate::tidal_forcing::resolve_side_external_eta(cfg, side_name, t_new);
+                if active { ext } else { 0.0 }
+            }
+            None => {
+                if scfg.external_eta.enabled {
+                    eval_external_eta(&scfg.external_eta, t_new)
+                } else {
+                    0.0
+                }
+            }
         };
         let is_open = scfg.is_open();
 
@@ -475,6 +614,7 @@ fn apply_flather_matlab(
     grid: &Grid,
     side: &str,
     scfg: &SideBoundaryConfig,
+    cfg_opt: Option<&ScenarioConfig>,
     g: f64,
     t_new: f64,
 ) {
@@ -485,11 +625,17 @@ fn apply_flather_matlab(
     } else {
         1.0
     };
-    let active = scfg.external_eta.enabled;
-    let eta_ext = if active {
-        eval_external_eta(&scfg.external_eta, t_new)
-    } else {
-        0.0
+    let (active, eta_ext) = match cfg_opt {
+        Some(cfg) => crate::tidal_forcing::resolve_side_external_eta(cfg, side, t_new),
+        None => {
+            let act = scfg.external_eta.enabled;
+            let ext = if act {
+                eval_external_eta(&scfg.external_eta, t_new)
+            } else {
+                0.0
+            };
+            (act, ext)
+        }
     };
 
     match side {

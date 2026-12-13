@@ -10,6 +10,7 @@ import { registerFvPresetPack } from '../features/fv-controls';
 import { registerRhsInspector } from '../features/rhs-inspector';
 import { registerGfdPresets } from '../features/presets-gfd';
 import { registerBathyImport } from '../features/bathy-import';
+import { registerMohidImport } from '../features/mohid-import';
 import { registerDriftersPerturb } from '../features/drifters-perturb';
 import { registerBaroclinic } from '../features/baroclinic';
 
@@ -28,4 +29,6 @@ export function registerWave3Extensions(): void {
   registerBathyImport(labExtensionRegistry);
   registerDriftersPerturb(labExtensionRegistry);
   registerBaroclinic(labExtensionRegistry);
+  // Wave 5C (Epic E5.2)
+  registerMohidImport(labExtensionRegistry);
 }

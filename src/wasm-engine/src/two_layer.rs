@@ -91,6 +91,41 @@ pub struct TwoLayerState {
 }
 
 impl TwoLayerState {
+    /// Approximate heap bytes owned by this two-layer baroclinic state.
+    pub fn heap_bytes(&self) -> usize {
+        let cap = self.h1.capacity()
+            + self.u1.capacity()
+            + self.v1.capacity()
+            + self.h2.capacity()
+            + self.u2.capacity()
+            + self.v2.capacity()
+            + self.h2_0.capacity()
+            + self.eta1.capacity()
+            + self.eta2.capacity()
+            + self.u2_t.capacity()
+            + self.v2_t.capacity()
+            + self.baroclinic_shear.capacity()
+            + self.pv_layer1.capacity()
+            + self.pv_layer2.capacity()
+            + self.h1_s.capacity()
+            + self.u1_s.capacity()
+            + self.v1_s.capacity()
+            + self.h2_s.capacity()
+            + self.u2_s.capacity()
+            + self.v2_s.capacity()
+            + self.dh1.capacity()
+            + self.du1.capacity()
+            + self.dv1.capacity()
+            + self.dh2.capacity()
+            + self.du2.capacity()
+            + self.dv2.capacity()
+            + self.eta1_scratch.capacity()
+            + self.eta2_scratch.capacity()
+            + self.curl_w_scratch.capacity()
+            + self.q_w_scratch.capacity();
+        cap * std::mem::size_of::<f64>()
+    }
+
     /// Construct and initialize the opt-in two-layer baroclinic state.
     ///
     /// Returns `None` with zero allocations whenever `cfg.two_layer` is absent or disabled.

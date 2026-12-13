@@ -372,6 +372,32 @@ export function InitialSurfaceKit({
               onChange={(v) => setTracerPatch({ diffusivityK: v })}
             />
 
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="flex items-center gap-1 text-slate-400">
+                Tracer Advection
+                <button
+                  type="button"
+                  onClick={() => onOpenLexicon('algo-tvd-mc-tracer')}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                  title="Inspect 2nd-Order MUSCL-TVD (MC + SSP-RK2) tracer scheme"
+                >
+                  <HelpCircle className="h-3 w-3" />
+                </button>
+              </span>
+              <select
+                value={tr.advectionScheme ?? 'tvd_mc'}
+                onChange={(e) =>
+                  setTracerPatch({
+                    advectionScheme: e.target.value as 'tvd_mc' | 'upwind_first',
+                  })
+                }
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+              >
+                <option value="tvd_mc">2nd-Order TVD-MC + SSP-RK2 (Sharp)</option>
+                <option value="upwind_first">1st-Order Upwind (Legacy MATLAB)</option>
+              </select>
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <RangeControl
                 label={tr.initPreset === 'stripe' ? 'Stripe Width' : 'Patch Radius'}

@@ -7,6 +7,14 @@ import { createDefaultScenario, createDefaultSide } from './presets.mjs';
 
 export const DEFAULT_SHARE_BASE_URL = 'https://guillaume7.github.io/shel/';
 
+const VALID_INTEGRATORS = new Set([
+  'leapfrog_asselin',
+  'rk2_heun',
+  'fv_rusanov',
+  'fv_hll',
+  'semi_implicit_adi',
+]);
+
 export function serializeScenarioJson(scenario) {
   return JSON.stringify(scenario, null, 2);
 }
@@ -70,7 +78,7 @@ export function parseScenarioJson(raw) {
       dt: time.dt,
       numSteps: typeof time.numSteps === 'number' && time.numSteps > 0 ? Math.round(time.numSteps) : base.time.numSteps,
       asselinNu: typeof time.asselinNu === 'number' ? time.asselinNu : base.time.asselinNu,
-      integrator: time.integrator === 'rk2_heun' ? 'rk2_heun' : 'leapfrog_asselin',
+      integrator: VALID_INTEGRATORS.has(time.integrator) ? time.integrator : 'leapfrog_asselin',
     },
     physics: {
       gravity: typeof physics.gravity === 'number' ? physics.gravity : base.physics.gravity,
@@ -112,7 +120,25 @@ export function parseScenarioJson(raw) {
       initPreset: tracer.initPreset ?? base.tracer.initPreset,
       params: { ...(tracer.params ?? {}) },
       ...(Array.isArray(tracer.customTracer) ? { customTracer: tracer.customTracer.map(Number) } : {}),
+      ...(typeof tracer.adaptiveDttr === 'boolean' ? { adaptiveDttr: tracer.adaptiveDttr } : {}),
+      ...(typeof tracer.advectionScheme === 'string' ? { advectionScheme: tracer.advectionScheme } : {}),
     },
+    ...(parsed.finiteVolume ? { finiteVolume: parsed.finiteVolume } : {}),
+    ...(parsed.rhsDiagnostics ? { rhsDiagnostics: parsed.rhsDiagnostics } : {}),
+    ...(parsed.windPattern ? { windPattern: parsed.windPattern } : {}),
+    ...(parsed.backgroundInflow ? { backgroundInflow: parsed.backgroundInflow } : {}),
+    ...(parsed.bathymetryMeta ? { bathymetryMeta: parsed.bathymetryMeta } : {}),
+    ...(parsed.drifters ? { drifters: parsed.drifters } : {}),
+    ...(Array.isArray(parsed.dyeEmitters) ? { dyeEmitters: parsed.dyeEmitters } : {}),
+    ...(parsed.twoLayer ? { twoLayer: parsed.twoLayer } : {}),
+    ...(typeof parsed.epochStartIso === 'string' ? { epochStartIso: parsed.epochStartIso } : {}),
+    ...(parsed.tidalForcing ? { tidalForcing: parsed.tidalForcing } : {}),
+    ...(parsed.atmosphereSeries ? { atmosphereSeries: parsed.atmosphereSeries } : {}),
+    ...(Array.isArray(parsed.riverDischarges) ? { riverDischarges: parsed.riverDischarges } : {}),
+    ...(Array.isArray(parsed.fluxBoxes) ? { fluxBoxes: parsed.fluxBoxes } : {}),
+    ...(Array.isArray(parsed.mooringProbes) ? { mooringProbes: parsed.mooringProbes } : {}),
+    ...(parsed.mohidImportReport ? { mohidImportReport: parsed.mohidImportReport } : {}),
+    ...(parsed.waterQuality ? { waterQuality: parsed.waterQuality } : {}),
   };
 
   return { ok: true, scenario: merged };

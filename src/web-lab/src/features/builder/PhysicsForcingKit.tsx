@@ -387,6 +387,29 @@ export function PhysicsForcingKit({
                   <option value="laplacian_matlab">Laplacian (SHEL MATLAB)</option>
                   <option value="biharmonic">Biharmonic (−∇⁴)</option>
                 </select>
+                <div className="flex items-center justify-between gap-1 pt-0.5">
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(viscosity.noslipWallStress)}
+                      onChange={(e) =>
+                        updatePhysics({
+                          viscosity: { ...viscosity, noslipWallStress: e.target.checked },
+                        })
+                      }
+                      className="h-3 w-3 accent-cyan-400"
+                    />
+                    <span>No-slip wall shear stress (island wakes)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLexicon('recipe-noslip-wall-shear')}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                    title="Inspect Secret Recipe #6: True No-Slip Wall Shear Stress"
+                  >
+                    <HelpCircle className="h-3 w-3" />
+                  </button>
+                </div>
               </>
             )}
           </div>

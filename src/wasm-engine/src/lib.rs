@@ -7,21 +7,28 @@
 //! - Method-builder extensions (RK2/Heun, 1st-order upwind momentum, biharmonic viscosity)
 //! - Frozen `#[wasm_bindgen]` ABI (`docs/wasm-lab/CONTRACTS.md`)
 
+pub mod adi;
+pub mod atmosphere;
 pub mod config;
 pub mod continuity;
 pub mod diagnostics;
+pub mod discharges;
 pub mod drifters;
+pub mod flux_boxes;
 pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
 pub mod ic;
 pub mod live_perturb;
 pub mod momentum;
+pub mod multi_tracer;
 pub mod obc;
 pub mod rhs_diagnostics;
 pub mod stepper;
+pub mod tidal_forcing;
 pub mod tracer;
 pub mod two_layer;
+pub mod water_quality;
 pub mod wetdry;
 
 use config::{ProbeSample, ScalarTelemetry, ScenarioConfig};
@@ -61,6 +68,8 @@ pub struct ShelEngine {
     cyclone: MovingCyclone,
     drifters: DrifterEnsemble,
     two_layer: Option<TwoLayerState>,
+    flux_boxes: Option<flux_boxes::FluxBoxesState>,
+    water_quality: Option<water_quality::WaterQualityState>,
     f32_scratch: Vec<f32>,
 }
 
@@ -115,7 +124,7 @@ impl ShelEngine {
         }
 
         let mut tracer = build_tracer(&cfg, &grid);
-        let mut ws = SolverWorkspace::new(&grid, &eta, &h, &u, &v, cfg.time.dt);
+        let mut ws = SolverWorkspace::new_for_config(&grid, &eta, &h, &u, &v, &cfg);
 
         if cfg.wetting_drying.enabled {
             wetdry::compute_wet_masks(
@@ -172,6 +181,11 @@ impl ShelEngine {
         {
             rhs.set_enabled(true, &grid);
         }
+        let flux_boxes = flux_boxes::FluxBoxesState::new(&cfg.flux_boxes, &grid);
+        let water_quality = cfg
+            .water_quality
+            .as_ref()
+            .and_then(|wq| water_quality::WaterQualityState::new(wq, &grid));
         let nt = grid.nt();
         let mut engine = Self {
             cfg,
@@ -191,6 +205,8 @@ impl ShelEngine {
             cyclone: MovingCyclone::default(),
             drifters,
             two_layer,
+            flux_boxes,
+            water_quality,
             f32_scratch: vec![0.0; nt],
         };
         engine.compute_diagnostics();
@@ -266,6 +282,47 @@ impl ShelEngine {
     pub fn telemetry(&self) -> &ScalarTelemetry {
         &self.diag.telemetry
     }
+
+    /// Native read-only flux-box transport snapshot (`None` when `cfg.flux_boxes` is empty).
+    pub fn flux_boxes_telemetry(&self) -> Option<flux_boxes::FluxBoxesTelemetry> {
+        let fb = self.flux_boxes.as_ref()?;
+        let (fmu, fmv): (&[u8], &[u8]) = if self.cfg.wetting_drying.enabled {
+            (&self.ws.wet_u[..], &self.ws.wet_v[..])
+        } else {
+            (&self.grid.mask_u[..], &self.grid.mask_v[..])
+        };
+        Some(fb.compute_telemetry(
+            self.sim_time,
+            &self.eta,
+            &self.h,
+            &self.u,
+            &self.v,
+            &self.tracer,
+            &self.diag.wet_mask,
+            fmu,
+            fmv,
+            &self.grid,
+        ))
+    }
+
+    pub fn flux_boxes_state(&self) -> Option<&flux_boxes::FluxBoxesState> {
+        self.flux_boxes.as_ref()
+    }
+
+    pub fn water_quality_state(&self) -> Option<&water_quality::WaterQualityState> {
+        self.water_quality.as_ref()
+    }
+
+    pub fn water_quality_telemetry(&self) -> Option<water_quality::WaterQualityTelemetry> {
+        let wq = self.water_quality.as_ref()?;
+        let wq_cfg = self.cfg.water_quality.as_ref()?;
+        let mt_mask: &[u8] = if self.cfg.wetting_drying.enabled {
+            &self.ws.wet_t
+        } else {
+            &self.grid.mask_t
+        };
+        Some(wq.compute_telemetry(self.sim_time, &self.h, mt_mask, &self.grid, wq_cfg))
+    }
 }
 
 #[wasm_bindgen]
@@ -334,6 +391,31 @@ impl ShelEngine {
                     &self.diag.okubo_weiss,
                     wet_slice,
                     &self.grid,
+                );
+            }
+
+            if let Some(ref mut wq) = self.water_quality {
+                let (mt_mask, mu_mask, mv_mask): (&[u8], &[u8], &[u8]) =
+                    if self.cfg.wetting_drying.enabled {
+                        (&self.ws.wet_t[..], &self.ws.wet_u[..], &self.ws.wet_v[..])
+                    } else {
+                        (
+                            &self.grid.mask_t[..],
+                            &self.grid.mask_u[..],
+                            &self.grid.mask_v[..],
+                        )
+                    };
+                wq.step(
+                    &self.h,
+                    &self.u,
+                    &self.v,
+                    mt_mask,
+                    mu_mask,
+                    mv_mask,
+                    &self.grid,
+                    &self.cfg,
+                    self.sim_time,
+                    self.cfg.time.dt,
                 );
             }
         }
@@ -592,6 +674,28 @@ impl ShelEngine {
         self.tracer_steps
     }
 
+    /// CONTRACTS_V3 (Epic E5.0): Approximate heap bytes allocated by this `ShelEngine` instance.
+    pub fn memory_bytes_estimate(&self) -> usize {
+        use std::mem::size_of;
+        let core_f64 = (self.eta.capacity()
+            + self.u.capacity()
+            + self.v.capacity()
+            + self.h.capacity()
+            + self.d.capacity()
+            + self.tracer.capacity())
+            * size_of::<f64>()
+            + self.f32_scratch.capacity() * size_of::<f32>();
+        core_f64
+            + self.grid.heap_bytes()
+            + self.ws.heap_bytes()
+            + self.diag.heap_bytes()
+            + self.rhs.heap_bytes()
+            + self.drifters.heap_bytes()
+            + self.two_layer.as_ref().map(|tl| tl.heap_bytes()).unwrap_or(0)
+            + self.flux_boxes.as_ref().map(|fb| fb.heap_bytes()).unwrap_or(0)
+            + self.water_quality.as_ref().map(|wq| wq.heap_bytes()).unwrap_or(0)
+    }
+
     /// Pack visualization field into internal `f32` scratch buffer for zero-copy Worker view.
     ///
     /// FieldId:
@@ -631,6 +735,16 @@ impl ShelEngine {
                     .two_layer
                     .as_ref()
                     .map(|tl| tl.copy_baroclinic_field_f32(field_id, &mut self.f32_scratch))
+                    .unwrap_or(false);
+                if !ok {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            60..=73 => {
+                let ok = self
+                    .water_quality
+                    .as_ref()
+                    .map(|wq| wq.copy_field_f32(field_id, &mut self.f32_scratch))
                     .unwrap_or(false);
                 if !ok {
                     self.f32_scratch.fill(0.0);
@@ -694,6 +808,73 @@ impl ShelEngine {
             wet,
         };
         serde_json::to_string(&sample).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Wave 5B (`CONTRACTS_V3`): Online C-grid polygon flux-box volumes and inter-box transports JSON.
+    pub fn flux_boxes_telemetry_json(&self) -> String {
+        match self.flux_boxes_telemetry() {
+            Some(tel) => serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string()),
+            None => format!("{{\"time\":{},\"boxes\":[],\"interfaces\":[]}}", self.sim_time),
+        }
+    }
+
+    /// Wave 5B (`CONTRACTS_V3`): Batch sample all configured mooring probes as JSON array.
+    pub fn mooring_probes_json(&self) -> String {
+        if self.cfg.mooring_probes.is_empty() {
+            return "[]".to_string();
+        }
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct MooringSample<'a> {
+            name: &'a str,
+            ix: usize,
+            iy: usize,
+            time: f64,
+            eta: f64,
+            h: f64,
+            u: f64,
+            v: f64,
+            speed: f64,
+            pv: f64,
+            tracer: f64,
+            wet: bool,
+        }
+        let samples: Vec<MooringSample<'_>> = self
+            .cfg
+            .mooring_probes
+            .iter()
+            .map(|p| {
+                let j = p.iy.min(self.grid.ny.saturating_sub(1));
+                let i = p.ix.min(self.grid.nx.saturating_sub(1));
+                let idx = self.grid.idx_t(j, i);
+                let ut = 0.5 * (self.u[self.grid.idx_u(j, i)] + self.u[self.grid.idx_u(j, i + 1)]);
+                let vt = 0.5 * (self.v[self.grid.idx_v(j, i)] + self.v[self.grid.idx_v(j + 1, i)]);
+                let wet = self.diag.wet_mask.get(idx).copied().unwrap_or(0) != 0;
+                MooringSample {
+                    name: &p.name,
+                    ix: i,
+                    iy: j,
+                    time: self.sim_time,
+                    eta: self.eta.get(idx).copied().unwrap_or(0.0),
+                    h: self.h.get(idx).copied().unwrap_or(0.0),
+                    u: if wet { ut } else { 0.0 },
+                    v: if wet { vt } else { 0.0 },
+                    speed: if wet { (ut * ut + vt * vt).sqrt() } else { 0.0 },
+                    pv: self.diag.pv_t.get(idx).copied().unwrap_or(0.0),
+                    tracer: self.tracer.get(idx).copied().unwrap_or(0.0),
+                    wet,
+                }
+            })
+            .collect();
+        serde_json::to_string(&samples).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Wave 6 (`CONTRACTS_V3`): Pelagic Water-Quality N/P conservation & mean biogeochemical state JSON.
+    pub fn water_quality_telemetry_json(&self) -> String {
+        match self.water_quality_telemetry() {
+            Some(tel) => serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string()),
+            None => "null".to_string(),
+        }
     }
 }
 

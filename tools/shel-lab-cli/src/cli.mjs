@@ -13,6 +13,7 @@ import {
   serializeScenarioJson,
 } from './serialization.mjs';
 import { applyAssignments } from './patch.mjs';
+import { importMohidBundle } from './mohidImport.mjs';
 import { runScenarioHeadless } from './wasmRunner.mjs';
 import { runParameterSweep } from './sweep.mjs';
 import { liveDescribe, liveInvoke } from './liveCdp.mjs';
@@ -26,10 +27,11 @@ function printHelp() {
 Usage:
   shel-lab presets [--json]
   shel-lab init --preset <id|code> [--out <file>]
+  shel-lab import-mohid --mohid-zip <bundle.zip|dir> [--level <name>] [--integrator semi_implicit_adi|leapfrog_asselin|rk2_heun] [--out <file>] [--json]
   shel-lab patch --in <file> --set <dot.path=val> [--set ...] [--out <file>] [--json]
   shel-lab validate --in <file> [--json]
   shel-lab share-url --in <file> [--base <url>] [--include-large-arrays] [--json]
-  shel-lab run --in <file> [--steps <N>] [--sample-every <K>] [--fields eta,speed,curl_t] --out <dir> [--base <url>] [--json]
+  shel-lab run (--in <file> | --mohid-zip <bundle.zip|dir>) [--level <name>] [--integrator <kind>] [--steps <N>] [--sample-every <K>] [--fields eta,speed,curl_t] --out <dir> [--base <url>] [--json]
   shel-lab sweep --in <file> --param <dot.path> --values <v1,v2,...> [--steps <N>] [--sample-every <K>] [--fields eta] --out <dir> [--json]
   shel-lab live describe [--cdp <http://127.0.0.1:9222>] [--target <substr>]
   shel-lab live invoke <handle> [--args '<json>'] [--cdp <http://127.0.0.1:9222>] [--target <substr>]
@@ -293,8 +295,41 @@ function cmdShareUrl(flags) {
   return 0;
 }
 
+function cmdImportMohid(flags) {
+  const target = flags['mohid-zip'];
+  if (!target || typeof target !== 'string') {
+    throw new Error('Missing required --mohid-zip <bundle.zip|dir> argument.');
+  }
+  const { scenario, report, levels } = importMohidBundle(target, {
+    selectedLevel: typeof flags.level === 'string' ? flags.level : undefined,
+    integrator: typeof flags.integrator === 'string' ? flags.integrator : undefined,
+  });
+  const json = `${serializeScenarioJson(scenario)}\n`;
+  if (flags.out && typeof flags.out === 'string') {
+    writeTextFile(flags.out, json);
+  }
+  if (flags.json) {
+    console.log(JSON.stringify({ scenario, report, levels }, null, 2));
+  } else {
+    console.log(
+      `Imported MOHID bundle "${report.bundleName}" [${report.selectedLevel}] (${report.stageMode}): grid=${scenario.grid.nx}x${scenario.grid.ny}, dt=${scenario.time.dt}s, integrator=${scenario.time.integrator}`,
+    );
+    for (const item of report.mapped) console.log(`  [mapped] ${item}`);
+    for (const item of report.approximated) console.log(`  [approx] ${item}`);
+    for (const item of report.deferredStage2) console.log(`  [stage2] ${item}`);
+    for (const item of report.warnings) console.log(`  [warn]   ${item}`);
+  }
+  return 0;
+}
+
 async function cmdRun(flags) {
-  const { scenario } = loadScenarioFile(flags.in);
+  const { scenario } =
+    typeof flags['mohid-zip'] === 'string' && flags['mohid-zip'].trim()
+      ? importMohidBundle(flags['mohid-zip'], {
+          selectedLevel: typeof flags.level === 'string' ? flags.level : undefined,
+          integrator: typeof flags.integrator === 'string' ? flags.integrator : undefined,
+        })
+      : loadScenarioFile(flags.in);
   const steps = flags.steps !== undefined ? Number(flags.steps) : scenario.time.numSteps;
   if (!Number.isInteger(steps) || steps < 0) {
     throw new Error(`Invalid --steps "${flags.steps}". Must be a non-negative integer.`);
@@ -487,6 +522,8 @@ export async function runCli(argv = process.argv.slice(2)) {
       return cmdPresets(flags);
     case 'init':
       return cmdInit(flags);
+    case 'import-mohid':
+      return cmdImportMohid(flags);
     case 'patch':
       return cmdPatch(flags, multiFlags);
     case 'validate':

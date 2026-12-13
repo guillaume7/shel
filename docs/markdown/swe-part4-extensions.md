@@ -1,0 +1,169 @@
+# Part 4: Numerical Extensions & Secret Recipes (2010–2026)
+
+[◀ Back to Table of Contents](README.md) | [Part 3: Advanced Analysis](swe-part3.md) | [HTML Print Edition](../html/swe-numerical-extensions.html)
+
+This addendum documents the numerical schemes added to **SHEL** after the original 2010 MATLAB release (barotropic Arakawa C-grid Leapfrog/Asselin, centered momentum advection, Laplacian viscosity, 1st-order upwind tracer, and Flather/GWE open boundaries). Every scheme below is implemented in IEEE-754 `f64` inside `src/wasm-engine/src/` and verified by native regression tests.
+
+---
+
+## 1. Biharmonic Hyperviscosity & True No-Slip Wall Shear Stress
+
+### 1.1 Biharmonic Operator ($-\nu_4 H \nabla^4 \mathbf{u}$)
+Laplacian eddy viscosity ($\nu \nabla^2 u$) damps wavenumbers as $\nu k^2$. In eddy-resolving wakes, small vortices of radius $r \sim 3\text{–}5\Delta x$ decay on $\tau_\nu = r^2/\nu$ before crossing the domain, leaving only large-scale undulations. Biharmonic hyperviscosity damps as $\nu_4 k^4$, concentrating dissipation at the grid cutoff $k_{\max} = \pi/\Delta x$ while preserving resolved eddies:
+
+$$\left.\frac{\partial (Hu)}{\partial t}\right|_{\text{biharm}} = -\nu_4 H_u \nabla_h^2\!\left(\nabla_h^2 u^{n-1}\right), \qquad \nu_4 = \frac{1}{4}\,\nu\,\Delta x\,\Delta y.$$
+
+The scaling $\nu_4 = \frac{1}{4}\nu\Delta x\Delta y$ matches Laplacian damping at the $2\Delta x$ Nyquist mode ($k = \pi/\Delta x$) while damping a $4\Delta x$ eddy $4\times$ less and an $8\Delta x$ eddy $16\times$ less.
+
+### 1.2 True No-Slip Tangential Wall Shear Stress
+In the canonical 2010 MATLAB stencil (`ComputeSpaceU_CS.m`), the cross-stream viscous flux multiplies the finite difference by the neighbor face mask $m_{u;j\pm 1,i} \in \{0,1\}$:
+
+$$\tau_{y;j-\frac{1}{2}} = \nu\, m_{u;j-1,i}\, H^{n-1}_{j-1,i}\,\frac{u^{n-1}_{j,i} - u^{n-1}_{j-1,i}}{\Delta y}.$$
+
+Whenever cell $(j-1,i)$ is a solid island or headland ($m_{u;j-1,i} = 0$), **this zeroes the wall shear stress**, turning even `noslip = true` walls into free-slip boundaries for viscosity. With `noslipWallStress = true`, active tangential faces adjacent to masked walls enforce Dirichlet $u_{\text{wall}} = 0$ using the positive local wet face depth $H_{u,\text{wet}} = \max\!\left(0,\,\frac{1}{2}(H^{n-1}_{j,i} + H^{n-1}_{j,i-1})\right)$:
+
+$$\left.\frac{\partial (Hu)}{\partial t}\right|_{\text{wall}} = -\frac{\nu\, H_{u,\text{wet}}}{\Delta y^2}\, u^{n-1}_{j,i} \quad (\text{per masked N/S neighbor; mirror in } x \text{ for } v).$$
+
+In biharmonic mode, the wall curvature is included in $\nabla_h^2 u$ and the same $-\nu H_{u,\text{wet}} u^{n-1}/\Delta y^2$ tangential drag is applied on wall-adjacent faces so solid islands shed authentic boundary-layer vorticity sheets while interior eddies experience low $k^4$ damping.
+
+> **Secret Recipe (`momentum.rs`, `rhs_diagnostics.rs`):**
+> 1. Never read $H^{n-1}_{j-1,i}$ on a land cell: SHEL encodes static land with $d = -99\text{ m}$, so using the land cell's depth flips the sign of wall drag and causes immediate blow-up. Always use $H_{u,\text{wet}} > 0$.
+> 2. Legacy `noslipWallStress = false` is kept as default for bit-exact 2010 MATLAB/Octave parity.
+> 3. For non-rotating ($f_0 = 0$) Von Kármán wakes on a centered island, offset the island center by $0.5\Delta y$ (or apply a small initial transverse perturbation); otherwise float64 symmetry traps the flow in the unstable twin-bubble steady state.
+
+---
+
+## 2. 2nd-Order MUSCL-TVD Passive Tracer Advection (MC Limiter + SSP-RK2)
+
+### 2.1 Why 1st-Order Upwind Smears Eddies
+First-order upwind tracer advection (`ComputeTracer_FT`) introduces implicit numerical diffusivity
+
+$$K_{\text{num}} = \frac{1}{2}\,|u|\,\Delta x\,(1 - \mathrm{CFL}_u).$$
+
+For a coastal wake ($U_0 = 0.65\text{ m/s}$, $\Delta x = 1000\text{ m}$), $K_{\text{num}} \approx 325\text{ m}^2/\text{s}$, smearing rolled-up dye filaments even when $K = 4\text{ m}^2/\text{s}$.
+
+### 2.2 Monotonized Central (MC) Flux Limiter + SSP-RK2
+At an interior wet face $i+\frac{1}{2}$ with velocity $u = u_{i+\frac{1}{2}}$ (assuming $u \ge 0$; symmetric for $u < 0$), let $\Delta_- = C_i - C_{i-1}$ and $\Delta_+ = C_{i+1} - C_i$. The reconstructed face concentration is:
+
+$$C_{i+\frac{1}{2}} = C_i + \frac{1}{2}\,\psi_{\text{MC}}(\Delta_-, \Delta_+),$$
+
+where the division-free **Monotonized Central (MC)** slope limiter (van Leer, 1977) is:
+
+$$\psi_{\text{MC}}(\Delta_-, \Delta_+) = \begin{cases} \operatorname{sgn}(\Delta_+)\,\min\!\left(2|\Delta_-|,\; 2|\Delta_+|,\; \dfrac{|\Delta_-| + |\Delta_+|}{2}\right), & \Delta_-\Delta_+ > 0, \\[6pt] 0, & \Delta_-\Delta_+ \le 0. \end{cases}$$
+
+The conservative face flux (advection + Fickian diffusion) is $F_{i+\frac{1}{2}} = m_u \bar{H}_{i+\frac{1}{2}}\!\left(u_{i+\frac{1}{2}} C_{i+\frac{1}{2}} + K\frac{C_i - C_{i+1}}{\Delta x}\right)$, integrated with two-stage **SSP-RK2 (Heun)**:
+
+$$C^* = C^n + \frac{\Delta t_s}{H}\mathcal{L}(C^n), \qquad C^{n+1} = \frac{1}{2}C^n + \frac{1}{2}\!\left(C^* + \frac{\Delta t_s}{H}\mathcal{L}(C^*)\right).$$
+
+> **Secret Recipe (`tracer.rs`):**
+> 1. **Boundary/island fallback:** Whenever the far-upwind cell ($i-1$ for $u \ge 0$, or $i+2$ for $u < 0$) is land or outside the domain, drop $\psi_{\text{MC}} \to 0$ (exact 1st-order upwind). This guarantees strict conservation and zero undershoot near coastlines.
+> 2. **Sub-stepping cap:** Automatically sub-step $\Delta t_s = \Delta t / N_s$ whenever $(|u|_{\max}/\Delta x + |v|_{\max}/\Delta y + 2K(\Delta x^{-2}+\Delta y^{-2}))\Delta t > 0.35$, guaranteeing TVD positivity ($0 \le C \le C_{\max}$) on every hydrodynamic step.
+> 3. Keep `adaptiveDttr = true` + `advectionScheme = "upwind_first"` only when reproducing 2010 MATLAB `T-FT` golden snapshots.
+
+---
+
+## 3. Mass-Conserving Wetting & Drying (ROMS / Uchiyama Thin-Film)
+
+To handle intertidal flats and coastal run-up without negative water depths ($H < 0$), SHEL implements a thin-film face-gating scheme (Uchiyama, 2004; Warner et al., 2013) controlled by $H_{\text{dry}}$ (default $0.05\text{ m}$), $H_{\min}$ ($10^{-4}\text{ m}$), and $H_{\text{ramp}}$ ($0.25\text{ m}$):
+
+1. **Dynamic wet-face gating:** A U-face between cells $L$ and $R$ is open ($m_{u,\text{wet}} = 1$) if and only if
+   $$(H_L > H_{\text{dry}} \;\land\; H_R > H_{\text{dry}}) \;\lor\; (H_L > H_{\text{dry}} \;\land\; \eta_L > \eta_R) \;\lor\; (H_R > H_{\text{dry}} \;\land\; \eta_R > \eta_L).$$
+   Water may flood from a wet cell into a lower dry cell, but a dry cell can never drain further.
+2. **Donor-cell drainage flux limiter:** Before updating $\eta$, compute raw outgoing volume flux $Q_{\text{out};i} = \sum_{\text{out}} \max(0, F_{\text{face}})$ per T-cell. If $\Delta t_{\text{eff}}\,Q_{\text{out};i} > \max(0, H_i - H_{\min})\,\Delta x\Delta y$, scale every outgoing face flux of cell $i$ by
+   $$\alpha_i = \frac{\max(0, H_i - H_{\min})\,\Delta x\Delta y}{\Delta t_{\text{eff}}\,Q_{\text{out};i}} \in [0, 1].$$
+3. **Shallow-water drag ramp:** On wet faces with $H_{\text{face}} < H_{\text{ramp}}$, bottom drag is ramped smoothly as $(H_{\text{ramp}}/H_{\text{face}})^2$ to suppress unphysical thin-film jets.
+
+> **Secret Recipe (`wetdry.rs`):**
+> Never enforce $H \ge H_{\min}$ by post-step clamping (`H = max(H, h_min)`), which creates artificial mass on every receding wave. Scaling the **face fluxes** via $\alpha_i$ before divergence guarantees $H^{n+1} \ge H_{\min}$ while conserving total domain volume to machine precision ($\sim 2.5\times 10^{-15}$).
+
+---
+
+## 4. Shock-Capturing Finite-Volume SWE (`fv_hll`, `fv_rusanov`)
+
+For dam breaks, hydraulic jumps, and bores ($\mathrm{Fr} \gtrsim 0.5$), centered finite differences produce Gibbs oscillations. SHEL includes a conservative collocated finite-volume solver for $\mathbf{U} = (H, q_x, q_y)^T = (H, Hu, Hv)^T$:
+
+$$\frac{\partial \mathbf{U}}{\partial t} + \frac{\partial \mathbf{F}(\mathbf{U})}{\partial x} + \frac{\partial \mathbf{G}(\mathbf{U})}{\partial y} = \mathbf{S}_{\text{bed}} + \mathbf{S}_{\text{cor}} + \mathbf{S}_{\text{fric}} + \mathbf{S}_{\text{wind}},$$
+
+with $\mathbf{F} = (Hu,\; Hu^2 + \frac{1}{2}gH^2,\; Huv)^T$ and bed slope $S_{\text{bed},x} = -gH\,\partial z_b/\partial x$ ($z_b = -d$).
+
+### 4.1 MUSCL-Minmod + Audusse Hydrostatic Reconstruction
+Reconstruct $(\eta, H, u, v)$ to left/right cell interfaces using minmod slopes, then enforce **well-balancing** (Audusse et al., 2004) at face $i+\frac{1}{2}$ with $z_b^* = \max(z_{b,L}, z_{b,R})$:
+
+$$H_L^* = \max\!\left(0,\; \eta_L - z_b^*\right), \qquad H_R^* = \max\!\left(0,\; \eta_R - z_b^*\right).$$
+
+Paired with the centered bed-slope source $\frac{1}{2}g\left[(H_L^*)^2 - H_L^2\right]$ (left) and $\frac{1}{2}g\left[H_R^2 - (H_R^*)^2\right]$ (right), a lake at rest ($\eta = \text{const}$, $\mathbf{u} = 0$) over arbitrary topography is preserved to $\le 10^{-14}$ with guaranteed depth positivity $H^* \ge 0$.
+
+### 4.2 HLL & Rusanov Riemann Fluxes + SSP-RK2
+With characteristic wave-speed bounds $s_L = \min(u_L - c_L,\, u_R - c_R)$ and $s_R = \max(u_L + c_L,\, u_R + c_R)$ ($c = \sqrt{gH^*}$):
+
+$$\mathbf{F}_{\text{HLL}} = \begin{cases} \mathbf{F}_L, & s_L \ge 0, \\ \dfrac{s_R \mathbf{F}_L - s_L \mathbf{F}_R + s_L s_R (\mathbf{U}_R^* - \mathbf{U}_L^*)}{s_R - s_L}, & s_L < 0 < s_R, \\ \mathbf{F}_R, & s_R \le 0, \end{cases}$$
+
+while Rusanov (Local Lax–Friedrichs) sets $s_{\max} = \max(|u_L|+c_L,\, |u_R|+c_R)$ and $\mathbf{F}_{\text{Rus}} = \frac{1}{2}(\mathbf{F}_L + \mathbf{F}_R) - \frac{1}{2}s_{\max}(\mathbf{U}_R^* - \mathbf{U}_L^*)$. Time stepping uses SSP-RK2.
+
+> **Secret Recipe (`fv_riemann.rs` — Low-Froude Warning):**
+> Standard HLL/Rusanov numerical viscosity scales with the gravity-wave speed $c = \sqrt{gH}$, **not** the flow speed $U_0$. For transcritical/supercritical shocks ($\mathrm{Fr} \gtrsim 0.5$, dam breaks), `fv_hll` is ideal. For low-Froude vortical flows ($\mathrm{Fr} = U_0/c \ll 0.1$, e.g. island wakes or gyres), $c \gg U_0$ causes HLL to over-damp eddies; use the Arakawa C-grid centered momentum scheme + biharmonic hyperviscosity instead.
+
+---
+
+## 5. Exact 6-Term Momentum RHS Balance & Spectral Dispersion
+
+### 5.1 Algebraic Force-Balance Identity
+When `rhsDiagnostics.enabled = true`, SHEL evaluates each momentum tendency separately on U/V faces:
+
+$$\mathrm{RHS}_{\text{pg}} + \mathrm{RHS}_{\text{adv}} + \mathrm{RHS}_{\text{visc}} + \mathrm{RHS}_{\text{cor}} + \mathrm{RHS}_{\text{wind}} + \mathrm{RHS}_{\text{bot}} \equiv \mathrm{RHS}_{\text{total}} \quad (\|\cdot\|_\infty \le 10^{-14}).$$
+
+Dividing by local face depth yields accelerations ($\text{m/s}^2$) interpolated to T-cells, plus two dimensionless diagnostics:
+
+$$\varepsilon_{\text{geo}} = \frac{\|\mathbf{a}_{\text{pg}} + \mathbf{a}_{\text{cor}}\|}{\|\mathbf{a}_{\text{pg}}\| + \|\mathbf{a}_{\text{cor}}\| + \epsilon}, \qquad \mathrm{Ro}_{\text{loc}} = \frac{\|\mathbf{a}_{\text{adv}}\|}{\|\mathbf{a}_{\text{cor}}\| + \epsilon}.$$
+
+> **Secret Recipe (`rhs_diagnostics.rs`):**
+> Because SHEL's log-law bottom drag applies a **nonlinear non-reversing limiter** (`apply_nonreversing_limiter`), $\mathrm{RHS}_{\text{bot}}$ cannot be computed in isolation. It must be recorded as the exact delta $\mathrm{RHS}_{\text{after}} - (\mathrm{RHS}_{\text{pg}} + \mathrm{RHS}_{\text{adv}} + \mathrm{RHS}_{\text{visc}} + \mathrm{RHS}_{\text{cor}})$ to preserve the algebraic identity to machine precision.
+
+### 5.2 Arakawa A/B/C/D Inertia–Gravity Dispersion & von Neumann Factor
+For linear inertia–gravity waves ($\omega^2 = f^2 + gH_0 k^2$), the C-grid discrete dispersion relation in 1D is:
+
+$$\omega_C^2(k) = f^2 \cos^2\!\left(\frac{k\Delta x}{2}\right) + \frac{4 g H_0}{\Delta x^2}\sin^2\!\left(\frac{k\Delta x}{2}\right),$$
+
+whereas the unstaggered A-grid produces $\sin^2(k\Delta x)$ (zero group velocity and stationary $2\Delta x$ checkerboard modes at $k\Delta x = \pi$). The C-grid is optimal when the Rossby radius is resolved ($L_R / \Delta x > 2$). For Leapfrog + Robert–Asselin ($\nu_A$), the amplification factor $G(k\Delta x)$ satisfies $G^2 + (2i\sigma - \nu_A)G - (1 - \nu_A) = 0$ (Courant phase $\sigma = \omega\Delta t$), damping the spurious computational mode while remaining neutrally stable for $\sigma \le 1/\sqrt{2}$ in 2D.
+
+---
+
+## 6. Advanced OBCs, $\beta$-Plane Gyres, Live Perturbations & RK4 Drifters
+
+1. **Active Geostrophic Inflow (`inflow_geostrophic`):** Standard passive Flather relaxes $(u, \eta) \to (0, 0)$, collapsing sustained channel jets. Active inflow radiates perturbations around $(U_0, \eta_{\text{geo}}(y))$:
+   $$u_{\text{west}} = U_0 - \sqrt{\frac{g}{H}}(\eta_{\text{int}} - \eta_{\text{geo}}), \qquad u_{\text{east}} = U_0 + \sqrt{\frac{g}{H}}(\eta_{\text{int}} - \eta_{\text{geo}}),$$
+   $$\eta_{\text{geo}}(y) = -\frac{U_0}{g}\left(f_0 (y - y_c) + \frac{1}{2}\beta (y - y_c)^2\right),$$
+   optionally paired with a cosine sponge $w(s) = \frac{1}{2}\gamma(1 + \cos(\pi s))$.
+2. **Periodic E/W Channels (`periodic`):** Copies wrap-around strips $\eta_{j,0} \leftrightarrow \eta_{j,N_x-1}$ and face transports seamlessly for equatorial/coastal waveguide tests.
+3. **$\beta$-Plane Wind Gyres (`forcing_presets.rs`):** With $f(y) = f_0 + \beta(y - y_c)$ and sinusoidal zonal wind curl $\tau_x(y)$, SHEL resolves **Stommel** western intensification ($\delta_S = r / \beta$) and **Munk** recirculation ($\delta_M = (\nu / \beta)^{1/3}$). Resolve $\delta_{S,M} / \Delta x \ge 2.5$ to avoid western-wall grid oscillations.
+4. **Holland Moving Cyclone (`live_perturb.rs`):** Symmetric pressure deficit $P(r) = P_c + \Delta P \exp(-(R_{\max}/r)^B)$ drives both inverted-barometer pressure gradient $-H\rho_0^{-1}\nabla P$ and gradient-wind surface stress.
+5. **Leapfrog-Safe Dual-Level Perturbation Injection:** Injecting a live $\Delta\eta$ pulse only into time level $n$ excites a persistent $2\Delta t$ Leapfrog computational-mode split. SHEL injects $\Delta\eta$ identically into **both** $(\eta^n, H^n)$ and $(\eta^{n-1}, H^{n-1})$.
+6. **Lagrangian RK4 Drifters (`drifters.rs`):** Particle positions $\dot{\mathbf{x}} = \mathbf{u}(\mathbf{x}, t)$ advance via 4th-order Runge–Kutta using **exact staggered C-grid bilinear interpolation** directly on `u[ny, nx+1]` and `v[ny+1, nx]` (avoiding the extra smoothing of T-cell re-averaging), sampling local Okubo–Weiss $W$ along trajectories.
+
+---
+
+## 7. Two-Layer (2.5D) Baroclinic Shallow-Water Equations
+
+To capture pycnocline dynamics, internal waves, and baroclinic shear, `two_layer.rs` integrates two immiscible hydrostatic layers of densities $\rho_1 < \rho_2$, reduced gravity $g' = g(\rho_2 - \rho_1)/\rho_2$, rest thicknesses $H_{1,0}, H_{2,0}(x,y) = d(x,y) - H_{1,0}$, free-surface displacement $\eta_1$, and interface displacement $\eta_2$ (positive upward):
+
+$$H_1 = H_{1,0} + \eta_1 - \eta_2, \qquad H_2 = H_{2,0} + \eta_2,$$
+
+$$\frac{\partial H_1}{\partial t} + \nabla\cdot(H_1 \mathbf{u}_1) = 0, \qquad \frac{\partial H_2}{\partial t} + \nabla\cdot(H_2 \mathbf{u}_2) = 0,$$
+
+$$\frac{\partial \mathbf{u}_1}{\partial t} + (\mathbf{u}_1\cdot\nabla)\mathbf{u}_1 + f\hat{\mathbf{k}}\times\mathbf{u}_1 = -g\nabla\eta_1 + \nu\nabla^2\mathbf{u}_1 + \frac{\boldsymbol{\tau}_w}{\rho_1 H_1} - r_i\frac{\mathbf{u}_1 - \mathbf{u}_2}{H_1},$$
+
+$$\frac{\partial \mathbf{u}_2}{\partial t} + (\mathbf{u}_2\cdot\nabla)\mathbf{u}_2 + f\hat{\mathbf{k}}\times\mathbf{u}_2 = -g\frac{\rho_1}{\rho_2}\nabla\eta_1 - g'\nabla\eta_2 + \nu\nabla^2\mathbf{u}_2 + r_i\frac{\mathbf{u}_1 - \mathbf{u}_2}{H_2} - r_b\frac{\mathbf{u}_2}{H_2}.$$
+
+### Baroclinic Scales & Energy Partition
+The first baroclinic gravity-wave speed and internal Rossby deformation radius are:
+
+$$c_1 = \sqrt{g'\,\frac{H_{1,0} H_{2,0}}{H_{1,0} + H_{2,0}}}, \qquad L_{R1} = \frac{c_1}{|f_0|}.$$
+
+Because $g'/g \sim 3\times 10^{-3}$, internal waves propagate $30\text{–}50\times$ slower than surface waves ($c_0 = \sqrt{g(H_{1,0}+H_{2,0})}$) while producing $10\text{–}100\times$ larger pycnocline displacements ($\eta_2$). Total available potential energy splits cleanly into barotropic and baroclinic reservoirs:
+
+$$\mathrm{APE}_{\text{BT}} = \frac{1}{2}\rho_1 g \iint \eta_1^2\,dA, \qquad \mathrm{APE}_{\text{BC}} = \frac{1}{2}\rho_2 g' \iint \eta_2^2\,dA.$$
+
+> **Secret Recipe (`two_layer.rs`):**
+> 1. **Explicit CFL is still set by the fast barotropic mode $c_0$** (not $c_1$): $\Delta t < \Delta x / (\sqrt{2}\,c_0)$.
+> 2. **RK2 (Heun) integration** is used instead of Leapfrog to avoid two-layer computational-mode coupling between $\eta_1$ and $\eta_2$.
+> 3. **Layer thickness guard:** $H_1, H_2$ are clamped away from outcropping singularities ($H_k \ge H_{\text{floor}}$) in pressure/drag division, and open boundaries apply Flather radiation independently to both layers using $c_0$ (upper) and $c_1$ (lower).

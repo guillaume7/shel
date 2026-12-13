@@ -64,6 +64,7 @@ fn make_base_config(
                 enabled: false,
                 nu: 0.0,
                 scheme: "laplacian_matlab".to_string(),
+                noslip_wall_stress: false,
             },
             advection: AdvectionConfig {
                 enabled: true,
@@ -120,6 +121,7 @@ fn make_base_config(
             params: HashMap::new(),
             custom_tracer: None,
             adaptive_dttr: false,
+            advection_scheme: "tvd_mc".to_string(),
         },
         finite_volume: Some(FiniteVolumeConfig {
             reconstruction: reconstruction.to_string(),
@@ -133,6 +135,13 @@ fn make_base_config(
         drifters: None,
         dye_emitters: Vec::new(),
         two_layer: None,
+        epoch_start_iso: None,
+        tidal_forcing: None,
+        atmosphere_series: None,
+        river_discharges: Vec::new(),
+        flux_boxes: Vec::new(),
+        mooring_probes: Vec::new(),
+        water_quality: None,
     }
 }
 

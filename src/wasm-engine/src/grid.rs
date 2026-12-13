@@ -120,6 +120,24 @@ impl Grid {
         (self.ny + 1) * (self.nx + 1)
     }
 
+    /// Approximate heap bytes owned by this `Grid` instance.
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        (self.x_t.capacity()
+            + self.y_t.capacity()
+            + self.f_t.capacity()
+            + self.f_u.capacity()
+            + self.f_v.capacity()
+            + self.f_w.capacity())
+            * size_of::<f64>()
+            + (self.mask_t.capacity()
+                + self.mask_u_flux.capacity()
+                + self.mask_v_flux.capacity()
+                + self.mask_u.capacity()
+                + self.mask_v.capacity())
+                * size_of::<u8>()
+    }
+
     #[inline(always)]
     pub fn idx_t(&self, j: usize, i: usize) -> usize {
         j * self.nx + i

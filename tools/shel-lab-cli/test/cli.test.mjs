@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   ALLOWLISTED_HOSTS,
+  createStoredZip,
   decodeScenarioFromUrlToken,
   encodeScenarioToUrlToken,
   liveDescribe,
@@ -611,5 +612,96 @@ describe('shel-lab CLI & Portable AI Skill', () => {
     } finally {
       await new Promise((resolve) => enabledRelay.server.close(resolve));
     }
+  });
+
+  it('imports and runs a native MOHID ZIP bundle end-to-end in Rust WASM (`--mohid-zip`)', () => {
+    const nx = 12;
+    const ny = 6;
+    const vals = [];
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) vals.push(25.0);
+    }
+    const zipBytes = createStoredZip({
+      'Level_1/exe/Nomfich.dat': [
+        'IN_BATIM : ../../GeneralData/Batim/Channel.dat',
+        'IN_MODEL : ../data/Model_1.dat',
+        'IN_DAD3D : ../data/Hydrodynamic_1.dat',
+        'DISCHARG : ../data/Discharges_1.dat',
+      ].join('\n'),
+      'GeneralData/Batim/Channel.dat': [
+        'FILL_VALUE : -99',
+        `ILB_IUB : 1 ${ny}`,
+        `JLB_JUB : 1 ${nx}`,
+        'ORIGIN : -9.0 41.0',
+        'COORD_TIP : 4',
+        'LATITUDE : 41.0',
+        'DX : 0.005',
+        'DY : 0.005',
+        '<BeginGridData2D>',
+        ...vals.map(String),
+        '<EndGridData2D>',
+      ].join('\n'),
+      'Level_1/data/Model_1.dat': 'START : 2026 06 01 00 00 00\nEND : 2026 06 01 01 00 00\nDT : 60\n',
+      'Level_1/data/Hydrodynamic_1.dat': [
+        'CORIOLIS : 1',
+        'VISCOSITY_H : 10',
+        'BOTTOM_FRICTION : 0.001',
+        'TIDE : 1',
+        'TIDE_FILE : ../data/Tide.dat',
+        'TIME_SERIE : 1',
+        'TIME_SERIE_LOCATION : ../../GeneralData/Probes.dat',
+        'BOXFLUXES : 1',
+        'BOXES_FILE : ../../GeneralData/Boxes.dat',
+      ].join('\n'),
+      'Level_1/data/Tide.dat': '<begingauge>\nREF_LEVEL : 0.05\nAMPLITUDE_M2 : 0.6\nPHASE_M2 : 0\n<endgauge>\n',
+      'Level_1/data/Discharges_1.dat': '<begindischarge>\nNAME : Rio\nI_CELL : 3\nJ_CELL : 6\nDEFAULT_FLOW_VALUE : 50\n<enddischarge>\n',
+      'GeneralData/Probes.dat': '<BeginTimeSerie>\nNAME : MidStation\nLOCALIZATION_I : 3\nLOCALIZATION_J : 6\n<EndTimeSerie>\n',
+      'GeneralData/Boxes.dat': [
+        '<beginpolygon>',
+        'ID : 1',
+        'NAME : West',
+        '-9.000 41.000',
+        '-8.970 41.000',
+        '-8.970 41.030',
+        '-9.000 41.030',
+        '<endpolygon>',
+        '<beginpolygon>',
+        'ID : 2',
+        'NAME : East',
+        '-8.970 41.000',
+        '-8.940 41.000',
+        '-8.940 41.030',
+        '-8.970 41.030',
+        '<endpolygon>',
+      ].join('\n'),
+    });
+
+    const zipPath = path.join(tmpDir, 'synthetic_mohid.zip');
+    const outDir = path.join(tmpDir, 'mohid-run-out');
+    fs.writeFileSync(zipPath, zipBytes);
+
+    const impRes = runCliProc(['import-mohid', '--mohid-zip', zipPath, '--json']);
+    const imported = JSON.parse(impRes.stdout);
+    assert.equal(imported.report.stageMode, '2d_barotropic');
+    assert.equal(imported.scenario.fluxBoxes.length, 2);
+    assert.equal(imported.scenario.mooringProbes.length, 1);
+
+    const runRes = runCliProc([
+      'run',
+      '--mohid-zip',
+      zipPath,
+      '--steps',
+      '25',
+      '--out',
+      outDir,
+      '--json',
+    ]);
+    const summary = JSON.parse(runRes.stdout);
+    assert.equal(summary.unstable, false);
+    assert.equal(summary.stepsCompleted, 25);
+    assert.ok(summary.memoryBytesEstimate > 0);
+    assert.equal(summary.fluxBoxesTelemetry.boxes.length, 2);
+    assert.equal(summary.mooringProbes.length, 1);
+    assert.ok(fs.existsSync(path.join(outDir, 'mohid-import-report.json')));
   });
 });

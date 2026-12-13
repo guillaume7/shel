@@ -332,16 +332,16 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
   return {
     schemaVersion: 'shel-scenario/v1',
     id: 'b1-von-karman-sustained',
-    name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 100)',
+    name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 300)',
     description:
-      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.48 m²/s → Re = 100, St ≈ 0.165) using active inflow_geostrophic OBCs + upstream vertical dye emitter rake.',
+      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 2nd-order TVD-MC upstream dye rake.',
     grid: { nx: 256, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 0.1, numSteps: 8000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    time: { dt: 0.1, numSteps: 8000, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
       coriolis: { enabled: false, mode: 'f_plane', f0: 0, beta: 0, latitudeDeg: 0 },
-      viscosity: { enabled: true, nu: 0.48, scheme: 'laplacian_matlab' },
+      viscosity: { enabled: true, nu: 0.16, scheme: 'biharmonic', noslipWallStress: true },
       advection: { enabled: true, scheme: 'centered_flux_matlab' },
       bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
       wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
@@ -365,14 +365,15 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
     bathymetry: {
       preset: 'island',
-      params: { depth0: 10.0, radius: 48.0, x0: 200.0, y0: 192.0, land_value: -99 },
+      params: { depth0: 10.0, radius: 48.0, x0: 200.0, y0: 194.0, land_value: -99 },
     },
     initialElevation: { preset: 'flat', params: { eta0: 0 } },
     initialVelocity: { preset: 'uniform_jet', params: { u0: 0.5, v0: 0.0 } },
     tracer: {
       enabled: true,
-      diffusivityK: 0.1,
+      diffusivityK: 0.02,
       initPreset: 'stripe',
+      advectionScheme: 'tvd_mc',
       params: { c0: 1.0, width: 24.0, x_offset: -392.0, y_offset: 0.0 },
     },
     dyeEmitters: [
@@ -380,7 +381,7 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
         enabled: true,
         kind: 'vertical_line',
         xMeters: 120.0,
-        yMeters: 192.0,
+        yMeters: 194.0,
         halfLengthM: 56.0,
         radiusM: 8.0,
         concentration: 1.0,
