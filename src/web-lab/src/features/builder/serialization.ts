@@ -11,6 +11,7 @@ const VALID_INTEGRATORS: readonly IntegratorKind[] = [
   'fv_rusanov',
   'fv_hll',
   'semi_implicit_adi',
+  'leapfrog_asselin_matlab_start',
 ];
 
 export type ParseScenarioResult =

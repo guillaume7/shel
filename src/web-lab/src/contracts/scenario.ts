@@ -16,12 +16,15 @@ export type BoundaryKind =
 
 export type BoundaryKindV2 = BoundaryKind;
 
-export type IntegratorKind =
-  | 'leapfrog_asselin'
-  | 'rk2_heun'
-  | 'fv_rusanov'
-  | 'fv_hll'
-  | 'semi_implicit_adi';
+export const INTEGRATOR_LABELS = {
+  leapfrog_asselin: 'Leapfrog + Asselin',
+  rk2_heun: 'RK2 / Heun',
+  fv_rusanov: 'Finite volume (Rusanov)',
+  fv_hll: 'Finite volume (HLL)',
+  semi_implicit_adi: 'Semi-Implicit ADI (High-CFL)',
+  leapfrog_asselin_matlab_start: 'Leapfrog + Asselin (historical MATLAB startup)',
+} as const;
+export type IntegratorKind = keyof typeof INTEGRATOR_LABELS;
 export type CoriolisMode = 'f_plane' | 'beta_plane';
 export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
 export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first';

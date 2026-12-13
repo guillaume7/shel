@@ -13,6 +13,7 @@ const VALID_INTEGRATORS = new Set([
   'fv_rusanov',
   'fv_hll',
   'semi_implicit_adi',
+  'leapfrog_asselin_matlab_start',
 ]);
 
 export function serializeScenarioJson(scenario) {

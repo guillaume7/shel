@@ -649,6 +649,7 @@ fn advance_leapfrog_asselin(
     t_next: f64,
     cyclone: Option<&MovingCyclone>,
 ) {
+    let dt = cfg.time.dt;
     let (step_span, alpha) = cfg.time.leapfrog_parameters(first_step);
     let wd_on = cfg.wetting_drying.enabled;
     let nt = grid.nt();
