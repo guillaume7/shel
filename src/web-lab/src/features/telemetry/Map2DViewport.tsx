@@ -39,6 +39,7 @@ import { extractBathymetryContours } from './contours';
 import {
   ALL_FIELD_KEYS,
   BAROCLINIC_FIELD_KEYS,
+  HYDRO3D_FIELD_KEYS,
   FIELD_DESCRIPTORS,
   formatScientific,
 } from './fieldMetadata';
@@ -962,6 +963,15 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               {twoLayerEnabled && (
                 <optgroup label="2.5D Baroclinic Layers">
                   {BAROCLINIC_FIELD_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {FIELD_DESCRIPTORS[k].label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {scenario.stage2?.enabled && (
+                <optgroup label="3D Hydrostatic (Stage 2)">
+                  {HYDRO3D_FIELD_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {FIELD_DESCRIPTORS[k].label}
                     </option>

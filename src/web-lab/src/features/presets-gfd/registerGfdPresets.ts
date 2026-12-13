@@ -8,6 +8,7 @@ import {
   type LabExtensionRegistry,
 } from '../../app/labExtensionRegistry';
 import { GFD_PRESET_PACK_ID, GFD_PRESETS } from './gfdPresets';
+import { HYDRO3D_PRESET_PACK_ID, HYDRO3D_PRESETS } from './hydro3dPresets';
 import { GfdTheoryBadge } from './GfdTheoryBadge';
 
 export const GFD_THEORY_DRAWER_ID = 'b1-gfd-theory-scales';
@@ -20,6 +21,11 @@ export function registerGfdPresets(
     label: 'GFD Gyres, Kelvin Waves & Wakes (B1)',
     presets: GFD_PRESETS,
   });
+  const unregister3DPack = registry.registerPresetPack({
+    id: HYDRO3D_PRESET_PACK_ID,
+    label: '3D Hydrostatic & 1D Mixing Benchmarks (Stage 2)',
+    presets: HYDRO3D_PRESETS,
+  });
   const unregisterDrawer = registry.registerLiveLabDrawer({
     id: GFD_THEORY_DRAWER_ID,
     label: 'GFD Scales',
@@ -28,6 +34,7 @@ export function registerGfdPresets(
   });
   return () => {
     unregisterPack();
+    unregister3DPack();
     unregisterDrawer();
   };
 }

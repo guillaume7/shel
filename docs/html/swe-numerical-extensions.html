@@ -220,8 +220,8 @@
     </p>
     <div class="recipe">
       <strong class="label">Secret Recipe (<code>csr3d.rs</code>, <code>hydro3d.rs</code>)</strong>
-      1. Keep $\eta, H, \Delta z_k$, SPD 1D implicit Thomas pivots, EOS, and global conservation integrals strictly <code>f64</code> while storing bulk 3D fields and $\rho'$ in <code>f32</code>: achieves $L_{2,\text{rel}} \approx 10^{-6}$ vs <code>strict_f64</code> and fits a <code>512×512×30</code> coastal shelf inside ~180 MB of <code>wasm32</code> RAM.<br/>
-      2. Symplectic Forward–Backward Coriolis eliminates operator-splitting drag in steady-state Ekman spirals.
+      1. Keep $\eta, H, \Delta z_k$, SPD 1D implicit Thomas pivots, EOS, and global conservation integrals strictly <code>f64</code> while storing centered bulk anomalies $(T', S', \rho')$ in <code>f32</code>: achieves $L_{2,\text{rel}} \le 10^{-5}$ vs <code>strict_f64</code> and fits a <code>512×512×30</code> coastal shelf inside ~180 MB of <code>wasm32</code> RAM.<br/>
+      2. Symplectic Forward–Backward Coriolis eliminates operator-splitting drag in steady-state Ekman spirals; curated benchmarks verify GOTM OWS Papa 1D mixed-layer deepening, Verzicco et al. (1997) 3D baroclinic vortex collapse, and Mahdinia et al. (2017) 3D Gaussian pancake stability.
     </div>
   </section>
 

@@ -8,11 +8,16 @@ import {
   GFD_PRESETS,
   GFD_THEORY_DRAWER_ID,
   GfdTheoryBadge,
+  HYDRO3D_PRESETS,
+  HYDRO3D_PRESET_PACK_ID,
   computeGfdAnalyticalScales,
   createCoastalKelvinPreset,
   createEquatorialKelvinPreset,
+  createMahdinia2017GaussianVortexPreset,
   createMunkDoubleGyrePreset,
+  createOwsPapa1DPreset,
   createStommelGyrePreset,
+  createVerzicco1997VortexPreset,
   createVonKarmanSustainedPreset,
   registerGfdPresets,
 } from '../index';
@@ -137,14 +142,16 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(vk.dyeEmitters?.[0].xMeters).toBeLessThan(vk.bathymetry.params.x0 ?? 0);
   });
 
-  it('registers and unregisters the B1 preset pack and GFD scales drawer cleanly', () => {
+  it('registers and unregisters both B1 GFD and Stage 2 3D hydrostatic preset packs cleanly', () => {
     const registry = createLabExtensionRegistry();
     const unregister = registerGfdPresets(registry);
 
     const packs = registry.listPresetPacks();
-    expect(packs).toHaveLength(1);
+    expect(packs).toHaveLength(2);
     expect(packs[0].id).toBe(GFD_PRESET_PACK_ID);
     expect(packs[0].presets).toHaveLength(5);
+    expect(packs[1].id).toBe(HYDRO3D_PRESET_PACK_ID);
+    expect(packs[1].presets).toHaveLength(3);
 
     const drawers = registry.listLiveLabDrawers();
     expect(drawers).toHaveLength(1);
@@ -153,6 +160,31 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     unregister();
     expect(registry.listPresetPacks()).toHaveLength(0);
     expect(registry.listLiveLabDrawers()).toHaveLength(0);
+  });
+
+  it('exports all 3 peer-reviewed Stage 2 1D/3D hydrostatic presets (OWS Papa, Verzicco 1997, Mahdinia 2017)', () => {
+    expect(HYDRO3D_PRESETS).toHaveLength(3);
+    expect(HYDRO3D_PRESETS.map((p) => p.id)).toEqual([
+      'papa-1d-vertical-mixing',
+      'verzicco-1997-baroclinic-vortex',
+      'mahdinia-2017-gaussian-vortex',
+    ]);
+
+    const papa = createOwsPapa1DPreset();
+    expect(papa.stage2?.enabled).toBe(true);
+    expect(papa.stage2?.verticalMixing?.scheme).toBe('gotm_keps');
+    expect(papa.stage2?.baroclinic3D?.initial3dPreset).toBe('ows_papa');
+    expect(papa.stage2?.verticalGrid?.nz).toBe(50);
+
+    const verzicco = createVerzicco1997VortexPreset();
+    expect(verzicco.stage2?.enabled).toBe(true);
+    expect(verzicco.stage2?.baroclinic3D?.initial3dPreset).toBe('verzicco_cylinder');
+    expect(verzicco.stage2?.momentumAdvection3d).toBe(true);
+
+    const mahdinia = createMahdinia2017GaussianVortexPreset();
+    expect(mahdinia.stage2?.enabled).toBe(true);
+    expect(mahdinia.stage2?.baroclinic3D?.initial3dPreset).toBe('mahdinia_gaussian');
+    expect(mahdinia.stage2?.baroclinic3D?.vortexPeakSpeedMs).toBeGreaterThan(0);
   });
 
   it('renders GfdTheoryBadge cleanly in both full and compact modes', () => {

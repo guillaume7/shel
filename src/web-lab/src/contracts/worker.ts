@@ -46,7 +46,17 @@ export type BaroclinicFieldKey =
   | 'pv_layer1'
   | 'pv_layer2';
 
-export type FieldKey = CoreFieldKey | RhsFieldKey | BaroclinicFieldKey;
+export type Hydro3DFieldKey =
+  | 'u_surf_3d'
+  | 'v_surf_3d'
+  | 'u_bot_3d'
+  | 'v_bot_3d'
+  | 'w_mid_3d'
+  | 'temp_surf_3d'
+  | 'salt_surf_3d'
+  | 'rho_prime_3d';
+
+export type FieldKey = CoreFieldKey | RhsFieldKey | BaroclinicFieldKey | Hydro3DFieldKey;
 
 export const FIELD_ID_MAP: Record<FieldKey, number> = {
   // v1 immutable block (0..13)
@@ -88,6 +98,15 @@ export const FIELD_ID_MAP: Record<FieldKey, number> = {
   baroclinic_shear: 45,
   pv_layer1: 46,
   pv_layer2: 47,
+  // Wave 8 Stage 2 Full 3D Hydrostatic CSR block (90..97)
+  u_surf_3d: 90,
+  v_surf_3d: 91,
+  u_bot_3d: 92,
+  v_bot_3d: 93,
+  w_mid_3d: 94,
+  temp_surf_3d: 95,
+  salt_surf_3d: 96,
+  rho_prime_3d: 97,
 };
 
 export interface ScalarTelemetry {

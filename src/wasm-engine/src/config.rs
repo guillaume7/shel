@@ -1264,12 +1264,19 @@ pub struct Baroclinic3DConfig {
     /// Equation of state: `"unesco_1983"` (default) or `"teos10"`.
     #[serde(default = "default_eos_kind")]
     pub eos: String,
+    /// 3D initial condition preset: `"stratified_linear"` (default), `"ows_papa"`,
+    /// `"verzicco_cylinder"` (Verzicco/Lalli/Campana 1997), or `"mahdinia_gaussian"` (Mahdinia et al. 2017).
+    #[serde(default = "default_init_3d_preset")]
+    pub initial_3d_preset: String,
     /// Optional bulk COARE surface heat flux exchange (default false).
     #[serde(default)]
     pub coare_heat_flux: bool,
-    /// Net downward surface heat flux `Q_net` [W/m^2] (positive warms surface).
+    /// Net non-solar surface heat flux `Q_net` [W/m^2] (positive warms surface, negative cools/convects).
     #[serde(default)]
     pub surface_heat_flux_w_m2: f64,
+    /// Penetrating solar shortwave irradiance `I_0` [W/m^2] (Jerlov Type I exponential absorption).
+    #[serde(default)]
+    pub solar_irradiance_w_m2: f64,
     /// Reference/initial mean temperature [°C] (default 15.0).
     #[serde(default = "default_init_temp_3d")]
     pub initial_temp_c: f64,
@@ -1294,6 +1301,33 @@ pub struct Baroclinic3DConfig {
     /// Enable 3D horizontal+vertical advection of T and S (default true).
     #[serde(default = "default_true_flag")]
     pub advection_enabled: bool,
+    /// OWS Papa pycnocline center depth below surface [m] (default 35 m).
+    #[serde(default = "default_pycno_depth")]
+    pub pycnocline_depth_m: f64,
+    /// OWS Papa pycnocline transition width [m] (default 15 m).
+    #[serde(default = "default_pycno_width")]
+    pub pycnocline_width_m: f64,
+    /// 3D vortex horizontal radius `R0` / `L` [m] (Verzicco 1997 / Mahdinia 2017).
+    #[serde(default = "default_vortex_radius")]
+    pub vortex_radius_m: f64,
+    /// 3D vortex thickness `h0` (Verzicco cylinder) or full vertical scale `2*Hv` (Mahdinia Gaussian) [m].
+    #[serde(default = "default_vortex_thickness")]
+    pub vortex_thickness_m: f64,
+    /// Vertical center depth `z_c` (< 0, or 0 for auto mid-depth `-0.5*H`) for Mahdinia 3D Gaussian vortex [m].
+    #[serde(default)]
+    pub vortex_z_center_m: f64,
+    /// Buoyant temperature anomaly ΔT [°C] for Verzicco (1997) cylinder release (default +3.0 °C).
+    #[serde(default = "default_vortex_dt")]
+    pub vortex_delta_t_c: f64,
+    /// Peak azimuthal swirl speed `V_max` [m/s] for Mahdinia (2017) balanced 3D Gaussian vortex (default 0.25 m/s).
+    #[serde(default = "default_vortex_vmax")]
+    pub vortex_peak_speed_ms: f64,
+    /// Optional azimuthal perturbation wavenumber `m` (e.g. `2` or `3`) for baroclinic vortex instability.
+    #[serde(default)]
+    pub perturb_mode: u32,
+    /// Optional dimensionless azimuthal perturbation amplitude `epsilon` (e.g. `0.05`).
+    #[serde(default)]
+    pub perturb_amp: f64,
 }
 
 impl Default for Baroclinic3DConfig {
@@ -1301,8 +1335,10 @@ impl Default for Baroclinic3DConfig {
         Self {
             enabled: false,
             eos: default_eos_kind(),
+            initial_3d_preset: default_init_3d_preset(),
             coare_heat_flux: false,
             surface_heat_flux_w_m2: 0.0,
+            solar_irradiance_w_m2: 0.0,
             initial_temp_c: default_init_temp_3d(),
             initial_salt_psu: default_init_salt_3d(),
             temp_strat_delta_c: 0.0,
@@ -1311,6 +1347,15 @@ impl Default for Baroclinic3DConfig {
             salt_x_grad_psu_per_m: 0.0,
             horizontal_diffusivity_k: 0.0,
             advection_enabled: true,
+            pycnocline_depth_m: default_pycno_depth(),
+            pycnocline_width_m: default_pycno_width(),
+            vortex_radius_m: default_vortex_radius(),
+            vortex_thickness_m: default_vortex_thickness(),
+            vortex_z_center_m: 0.0,
+            vortex_delta_t_c: default_vortex_dt(),
+            vortex_peak_speed_ms: default_vortex_vmax(),
+            perturb_mode: 0,
+            perturb_amp: 0.0,
         }
     }
 }
@@ -1318,11 +1363,32 @@ impl Default for Baroclinic3DConfig {
 fn default_eos_kind() -> String {
     "unesco_1983".to_string()
 }
+fn default_init_3d_preset() -> String {
+    "stratified_linear".to_string()
+}
 fn default_init_temp_3d() -> f64 {
     15.0
 }
 fn default_init_salt_3d() -> f64 {
     35.0
+}
+fn default_pycno_depth() -> f64 {
+    35.0
+}
+fn default_pycno_width() -> f64 {
+    15.0
+}
+fn default_vortex_radius() -> f64 {
+    8000.0
+}
+fn default_vortex_thickness() -> f64 {
+    40.0
+}
+fn default_vortex_dt() -> f64 {
+    3.0
+}
+fn default_vortex_vmax() -> f64 {
+    0.25
 }
 
 /// Wave 8 (Epic E8.0 — Stage 2): Full 3D Hydrostatic, CSR Active-Water Packing & Mixed-Precision Engine.

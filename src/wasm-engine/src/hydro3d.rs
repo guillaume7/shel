@@ -228,6 +228,11 @@ pub struct Hydro3DTelemetry {
     pub total_water_volume_m3: f64,
     pub total_salt_mass_kg: f64,
     pub total_heat_content_j: f64,
+    pub barotropic_ke_j: f64,
+    pub baroclinic_ke_j: f64,
+    pub mixed_layer_depth_m: f64,
+    pub surface_vorticity_center_s1: f64,
+    pub bottom_vorticity_center_s1: f64,
     pub heap_bytes_3d: usize,
 }
 
@@ -257,6 +262,12 @@ pub struct Core3D<B: BulkFloat> {
     pub csr: CsrGrid3D,
     pub baroclinic_enabled: bool,
     pub two_eq_turb_enabled: bool,
+    /// Reference background `(T_ref, S_ref, rho_ref)` strictly in `f64` so bulk CSR arrays
+    /// `temp`, `salt`, `rho_prime` store centered anomalies (`T' = T - T_ref`, `S' = S - S_ref`,
+    /// `rho' = rho - rho_ref`), eliminating 10x-64x `f32` cancellation in 3D advection & EOS!
+    pub temp_ref: f64,
+    pub salt_ref: f64,
+    pub rho_ref: f64,
 
     // Core 3D momentum & eddy viscosity (always allocated when Stage 2 is enabled)
     pub u: Vec<B>,    // U-face CSR (`total_u_cells`)
@@ -274,7 +285,10 @@ pub struct Core3D<B: BulkFloat> {
     pub tke: Vec<B>,
     pub eps: Vec<B>,
 
-    // Tiny O(nz_max) column scratch (always `f64`, zero full-3D scratch!)
+    // Lazily allocated reusable single 3D scratch buffer (only when 3D advection/diffusion is active)
+    scratch_3d: Vec<B>,
+
+    // Tiny O(nz_max) column scratch (always `f64`)
     scratch: ColumnScratch,
 }
 
@@ -313,7 +327,14 @@ impl<B: BulkFloat> Core3D<B> {
 
         let mut scratch = ColumnScratch::new(csr.nz_max);
 
-        // Initialize optional baroclinic T, S, rho' & k_v
+        // Initialize optional baroclinic T', S', rho' anomalies & k_v
+        let temp_ref = bc_cfg.map(|b| b.initial_temp_c).unwrap_or(15.0);
+        let salt_ref = bc_cfg.map(|b| b.initial_salt_psu).unwrap_or(35.0);
+        let rho_ref = if let Some(bc) = bc_cfg {
+            eos_density_anomaly_kg_m3(temp_ref, salt_ref, 0.0, &bc.eos)
+        } else {
+            cfg.physics.rho0.max(1.0)
+        };
         let (temp, salt, rho_prime, k_v) = if let Some(bc) = bc_cfg {
             let mut temp = vec![B::ZERO; csr.total_t_cells];
             let mut salt = vec![B::ZERO; csr.total_t_cells];
@@ -322,7 +343,40 @@ impl<B: BulkFloat> Core3D<B> {
             let k_v = vec![kv_init; csr.total_t_cells];
 
             let x_mid = grid.x_origin + 0.5 * (grid.nx as f64) * grid.dx;
+            let y_mid = grid.y_origin + 0.5 * (grid.ny as f64) * grid.dy;
             let rho0 = cfg.physics.rho0.max(1.0);
+            let g = cfg.physics.gravity.max(1.0);
+            let f0_abs = cfg.physics.coriolis.f0.abs().max(1.0e-5);
+            let f0_sign = if cfg.physics.coriolis.f0 < 0.0 { -1.0 } else { 1.0 };
+            let preset_lc = bc.initial_3d_preset.to_ascii_lowercase();
+
+            // Thermal expansion sensitivity drho/dT [kg/(m^3 * C)] at reference state (negative)
+            let drho_dt_ref = (eos_density_anomaly_kg_m3(
+                bc.initial_temp_c + 0.05,
+                bc.initial_salt_psu,
+                rho0,
+                &bc.eos,
+            ) - eos_density_anomaly_kg_m3(
+                bc.initial_temp_c - 0.05,
+                bc.initial_salt_psu,
+                rho0,
+                &bc.eos,
+            )) / 0.10;
+            let safe_drho_dt = if drho_dt_ref.abs() > 1.0e-5 {
+                drho_dt_ref
+            } else {
+                -0.20
+            };
+
+            // Mahdinia (2017) 3D Gaussian vortex amplitude p0 from peak azimuthal velocity V_max:
+            // v_theta = -(2*r/(rho0*f0*L^2)) * p0 * exp(-r^2/L^2 - (z-zc)^2/Hv^2)
+            // |v_theta|_max at r = L/sqrt(2), z = zc => p0 = rho0 * |f0| * L * sqrt(e/2) * V_max
+            let l_vort = bc.vortex_radius_m.max(grid.dx);
+            let hv_vort = (0.5 * bc.vortex_thickness_m).max(1.0);
+            let p0_mahdinia =
+                rho0 * f0_abs * l_vort * (std::f64::consts::E * 0.5).sqrt() * bc.vortex_peak_speed_ms;
+            let pert_m = bc.perturb_mode as f64;
+            let pert_eps = bc.perturb_amp;
 
             for j in 0..grid.ny {
                 for i in 0..grid.nx {
@@ -336,24 +390,165 @@ impl<B: BulkFloat> Core3D<B> {
                     let hk = (d[it] + eta[it]).max(1.0e-4);
                     csr.column_dz_and_z(hk, eta[it], nz, k_bot, &mut scratch.dz, &mut scratch.z_mid);
                     let dx_c = grid.x_t[it] - x_mid;
+                    let dy_c = grid.y_t[it] - y_mid;
+                    let r = (dx_c * dx_c + dy_c * dy_c).sqrt();
+                    let theta = dy_c.atan2(dx_c);
+                    let z_c = if bc.vortex_z_center_m < -1.0e-3 {
+                        bc.vortex_z_center_m
+                    } else {
+                        -0.5 * hk
+                    };
 
                     for k in 0..nz {
-                        // Normalized height s in [-0.5, +0.5] from seabed (-0.5) to surface (+0.5)
-                        let s_rel = ((scratch.z_mid[k] - (eta[it] - hk)) / hk) - 0.5;
-                        let tk = bc.initial_temp_c
-                            + bc.temp_strat_delta_c * s_rel
-                            + bc.temp_x_grad_c_per_m * dx_c;
-                        let sk = (bc.initial_salt_psu
-                            + bc.salt_strat_delta_psu * s_rel
-                            + bc.salt_x_grad_psu_per_m * dx_c)
-                            .max(0.0);
-                        let rp = eos_density_anomaly_kg_m3(tk, sk, rho0, &bc.eos);
-                        temp[off + k] = B::from_f64(tk);
-                        salt[off + k] = B::from_f64(sk);
+                        let zk = scratch.z_mid[k]; // <= eta, negative below MSL
+                        let depth_below_surf = (eta[it] - zk).max(0.0);
+                        let s_rel = ((zk - (eta[it] - hk)) / hk) - 0.5;
+
+                        let (tk, sk) = match preset_lc.as_str() {
+                            "ows_papa" => {
+                                // OWS Papa (50N, 145W): surface mixed layer + tanh seasonal pycnocline
+                                let z_p = bc.pycnocline_depth_m.max(1.0);
+                                let w_p = bc.pycnocline_width_m.max(1.0);
+                                // frac = 1 near surface (depth << z_p), 0 in deep ocean (depth >> z_p)
+                                let frac = 0.5 * (1.0 - ((depth_below_surf - z_p) / w_p).tanh());
+                                let t_deep = bc.initial_temp_c - bc.temp_strat_delta_c;
+                                let s_deep = bc.initial_salt_psu - bc.salt_strat_delta_psu;
+                                (
+                                    t_deep + bc.temp_strat_delta_c * frac,
+                                    (s_deep + bc.salt_strat_delta_psu * frac).max(0.0),
+                                )
+                            }
+                            "verzicco_cylinder" => {
+                                // Verzicco, Lalli & Campana (1997) / Griffiths & Linden (1981):
+                                // Buoyant warm cylindrical lens of radius R0, thickness h0 in top layer
+                                let r_mod = if bc.perturb_mode > 0 && pert_eps.abs() > 0.0 {
+                                    l_vort * (1.0 + pert_eps * (pert_m * theta).cos())
+                                } else {
+                                    l_vort
+                                };
+                                let rim_r = (0.15 * l_vort).max(1.2 * grid.dx);
+                                let rim_z = (0.15 * bc.vortex_thickness_m).max(hk / (nz as f64));
+                                let f_rad = 0.5 * (1.0 - ((r - r_mod) / rim_r).tanh());
+                                let f_vert = 0.5
+                                    * (1.0 - ((depth_below_surf - bc.vortex_thickness_m) / rim_z).tanh());
+                                let t_bg = bc.initial_temp_c + bc.temp_strat_delta_c * s_rel;
+                                let s_bg = (bc.initial_salt_psu + bc.salt_strat_delta_psu * s_rel).max(0.0);
+                                (t_bg + bc.vortex_delta_t_c * f_rad * f_vert, s_bg)
+                            }
+                            "mahdinia_gaussian" => {
+                                // Mahdinia, Hassanzadeh, Marcus & Jiang (2017):
+                                // 3D Gaussian pressure anomaly in continuously stratified background N0
+                                let t_bg = bc.initial_temp_c + bc.temp_strat_delta_c * s_rel;
+                                let s_bg = (bc.initial_salt_psu + bc.salt_strat_delta_psu * s_rel).max(0.0);
+                                let arg = -(r * r) / (l_vort * l_vort)
+                                    - ((zk - z_c) * (zk - z_c)) / (hv_vort * hv_vort);
+                                let mod_fac = if bc.perturb_mode > 0 && pert_eps.abs() > 0.0 {
+                                    1.0 + pert_eps * ((r / l_vort).powi(2).min(2.0)) * (pert_m * theta).cos()
+                                } else {
+                                    1.0
+                                };
+                                let p_anom = p0_mahdinia * arg.exp() * mod_fac;
+                                // Exact hydrostatic rho'_vortex = -(1/g) dp'/dz = (2*(z - z_c)/(g*Hv^2)) * p'
+                                let rho_vort = (2.0 * (zk - z_c) / (g * hv_vort * hv_vort)) * p_anom;
+                                let dt_vort = rho_vort / safe_drho_dt;
+                                (t_bg + dt_vort, s_bg)
+                            }
+                            _ => {
+                                // Default "stratified_linear"
+                                let tk = bc.initial_temp_c
+                                    + bc.temp_strat_delta_c * s_rel
+                                    + bc.temp_x_grad_c_per_m * dx_c;
+                                let sk = (bc.initial_salt_psu
+                                    + bc.salt_strat_delta_psu * s_rel
+                                    + bc.salt_x_grad_psu_per_m * dx_c)
+                                    .max(0.0);
+                                (tk, sk)
+                            }
+                        };
+
+                        let rp = eos_density_anomaly_kg_m3(tk, sk, rho_ref, &bc.eos);
+                        temp[off + k] = B::from_f64(tk - temp_ref);
+                        salt[off + k] = B::from_f64(sk - salt_ref);
                         rho_prime[off + k] = B::from_f64(rp);
                     }
                 }
             }
+
+            // Initialize exact 3D geostrophic/thermal-wind velocity for Mahdinia (2017) Gaussian vortex
+            if preset_lc == "mahdinia_gaussian" {
+                let f_eff = f0_sign * f0_abs;
+                for j in 0..grid.ny {
+                    let y_u = grid.y_origin + ((j as f64) + 0.5) * grid.dy;
+                    let dy_c = y_u - y_mid;
+                    for i in 1..grid.nx {
+                        let iu = grid.idx_u(j, i);
+                        let nz = csr.u_col_nz[iu] as usize;
+                        if nz == 0 {
+                            continue;
+                        }
+                        let off_u = csr.u_col_offset[iu] as usize;
+                        let kb_u = csr.u_col_k_bot[iu] as usize;
+                        let it_l = grid.idx_t(j, i - 1);
+                        let it_r = grid.idx_t(j, i);
+                        let h_u = 0.5 * ((d[it_l] + eta[it_l]) + (d[it_r] + eta[it_r])).max(2.0e-4);
+                        let eta_u = 0.5 * (eta[it_l] + eta[it_r]);
+                        csr.column_dz_and_z(h_u, eta_u, nz, kb_u, &mut scratch.dz, &mut scratch.z_mid);
+                        let x_u = grid.x_origin + (i as f64) * grid.dx;
+                        let dx_c = x_u - x_mid;
+                        let r2 = dx_c * dx_c + dy_c * dy_c;
+                        let z_c = if bc.vortex_z_center_m < -1.0e-3 {
+                            bc.vortex_z_center_m
+                        } else {
+                            -0.5 * h_u
+                        };
+                        for k in 0..nz {
+                            let zk = scratch.z_mid[k];
+                            let arg = -r2 / (l_vort * l_vort)
+                                - ((zk - z_c) * (zk - z_c)) / (hv_vort * hv_vort);
+                            let p_anom = p0_mahdinia * arg.exp();
+                            // u_geo = -(1/(rho0*f)) * dp'/dy = +(2*dy/(rho0*f*L^2)) * p'
+                            let u_geo = (2.0 * dy_c / (rho0 * f_eff * l_vort * l_vort)) * p_anom;
+                            u[off_u + k] = B::from_f64(u_geo);
+                        }
+                    }
+                }
+                for j in 1..grid.ny {
+                    let y_v = grid.y_origin + (j as f64) * grid.dy;
+                    let dy_c = y_v - y_mid;
+                    for i in 0..grid.nx {
+                        let iv = grid.idx_v(j, i);
+                        let nz = csr.v_col_nz[iv] as usize;
+                        if nz == 0 {
+                            continue;
+                        }
+                        let off_v = csr.v_col_offset[iv] as usize;
+                        let kb_v = csr.v_col_k_bot[iv] as usize;
+                        let it_s = grid.idx_t(j - 1, i);
+                        let it_n = grid.idx_t(j, i);
+                        let h_v = 0.5 * ((d[it_s] + eta[it_s]) + (d[it_n] + eta[it_n])).max(2.0e-4);
+                        let eta_v = 0.5 * (eta[it_s] + eta[it_n]);
+                        csr.column_dz_and_z(h_v, eta_v, nz, kb_v, &mut scratch.dz, &mut scratch.z_mid);
+                        let x_v = grid.x_origin + ((i as f64) + 0.5) * grid.dx;
+                        let dx_c = x_v - x_mid;
+                        let r2 = dx_c * dx_c + dy_c * dy_c;
+                        let z_c = if bc.vortex_z_center_m < -1.0e-3 {
+                            bc.vortex_z_center_m
+                        } else {
+                            -0.5 * h_v
+                        };
+                        for k in 0..nz {
+                            let zk = scratch.z_mid[k];
+                            let arg = -r2 / (l_vort * l_vort)
+                                - ((zk - z_c) * (zk - z_c)) / (hv_vort * hv_vort);
+                            let p_anom = p0_mahdinia * arg.exp();
+                            // v_geo = +(1/(rho0*f)) * dp'/dx = -(2*dx/(rho0*f*L^2)) * p'
+                            let v_geo = -(2.0 * dx_c / (rho0 * f_eff * l_vort * l_vort)) * p_anom;
+                            v[off_v + k] = B::from_f64(v_geo);
+                        }
+                    }
+                }
+            }
+
             (temp, salt, rho_prime, k_v)
         } else {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new())
@@ -368,10 +563,25 @@ impl<B: BulkFloat> Core3D<B> {
             (Vec::new(), Vec::new())
         };
 
+        let need_3d_scratch = s2.horizontal_viscosity_nu > 0.0
+            || s2.momentum_advection_3d
+            || bc_cfg
+                .map(|b| b.advection_enabled || b.horizontal_diffusivity_k > 0.0)
+                .unwrap_or(false);
+        let max_csr = csr.total_t_cells.max(csr.total_u_cells).max(csr.total_v_cells);
+        let scratch_3d = if need_3d_scratch {
+            vec![B::ZERO; max_csr]
+        } else {
+            Vec::new()
+        };
+
         Self {
             csr,
             baroclinic_enabled,
             two_eq_turb_enabled,
+            temp_ref,
+            salt_ref,
+            rho_ref,
             u,
             v,
             w,
@@ -382,6 +592,7 @@ impl<B: BulkFloat> Core3D<B> {
             k_v,
             tke,
             eps,
+            scratch_3d,
             scratch,
         }
     }
@@ -397,7 +608,8 @@ impl<B: BulkFloat> Core3D<B> {
             + self.rho_prime.capacity()
             + self.k_v.capacity()
             + self.tke.capacity()
-            + self.eps.capacity();
+            + self.eps.capacity()
+            + self.scratch_3d.capacity();
         bulk_cap * B::BYTES + self.csr.heap_bytes() + self.scratch.heap_bytes()
     }
 
@@ -655,6 +867,12 @@ impl<B: BulkFloat> Core3D<B> {
         let cor_on = cfg.physics.coriolis.enabled;
         let implicit_v = s2.vertical_mixing.implicit_thomas_vertical;
         let bc_on = self.baroclinic_enabled;
+        let rigid_lid_zero_mean_pg = !s2.barotropic_coupling
+            && s2
+                .baroclinic_3d
+                .as_ref()
+                .map(|b| b.enabled && b.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder"))
+                .unwrap_or(false);
         let _ = sim_time;
 
         // Resolve bottom drag scheme for 3D bottom layer
@@ -737,12 +955,25 @@ impl<B: BulkFloat> Core3D<B> {
                         &mut self.scratch.p_right,
                     );
 
+                    let mut pg_mean = 0.0_f64;
+                    if rigid_lid_zero_mean_pg {
+                        let mut sum_dz = 0.0_f64;
+                        for k in 0..nz {
+                            let k_top = nz - 1 - k;
+                            let pl = self.scratch.p_left[nz_l - 1 - k_top];
+                            let pr = self.scratch.p_right[nz_r - 1 - k_top];
+                            pg_mean += (pr - pl) * self.scratch.dz[k];
+                            sum_dz += self.scratch.dz[k];
+                        }
+                        pg_mean /= sum_dz.max(1.0e-12);
+                    }
+
                     for k in 0..nz {
                         let k_top = nz - 1 - k;
                         let pl = self.scratch.p_left[nz_l - 1 - k_top];
                         let pr = self.scratch.p_right[nz_r - 1 - k_top];
                         let mut uk = self.u[off_u + k].to_f64();
-                        uk += -dt * inv_rho0 * (pr - pl) * inv_dx;
+                        uk += -dt * inv_rho0 * ((pr - pl) - pg_mean) * inv_dx;
                         self.scratch.col_a[k] = uk;
                     }
                 } else {
@@ -926,12 +1157,25 @@ impl<B: BulkFloat> Core3D<B> {
                         &mut self.scratch.p_right,
                     );
 
+                    let mut pg_mean = 0.0_f64;
+                    if rigid_lid_zero_mean_pg {
+                        let mut sum_dz = 0.0_f64;
+                        for k in 0..nz {
+                            let k_top = nz - 1 - k;
+                            let ps = self.scratch.p_left[nz_s - 1 - k_top];
+                            let pn = self.scratch.p_right[nz_n - 1 - k_top];
+                            pg_mean += (pn - ps) * self.scratch.dz[k];
+                            sum_dz += self.scratch.dz[k];
+                        }
+                        pg_mean /= sum_dz.max(1.0e-12);
+                    }
+
                     for k in 0..nz {
                         let k_top = nz - 1 - k;
                         let ps = self.scratch.p_left[nz_s - 1 - k_top];
                         let pn = self.scratch.p_right[nz_n - 1 - k_top];
                         let mut vk = self.v[off_v + k].to_f64();
-                        vk += -dt * inv_rho0 * (pn - ps) * inv_dy;
+                        vk += -dt * inv_rho0 * ((pn - ps) - pg_mean) * inv_dy;
                         self.scratch.col_b[k] = vk;
                     }
                 } else {
@@ -1039,6 +1283,11 @@ impl<B: BulkFloat> Core3D<B> {
             }
         }
 
+        // 2c. Optional 3D horizontal momentum advection & Laplacian viscosity
+        if s2.horizontal_viscosity_nu > 0.0 || s2.momentum_advection_3d {
+            self.step_horizontal_momentum_3d(grid, s2.horizontal_viscosity_nu.max(0.0), s2.momentum_advection_3d, dt);
+        }
+
         // 3. Diagnose vertical velocity w bottom-to-top from 3D discrete continuity
         for j in 0..ny {
             for i in 0..nx {
@@ -1097,7 +1346,8 @@ impl<B: BulkFloat> Core3D<B> {
                     };
                     let div_h = (ue - uw) * inv_dx + (vn - vs) * inv_dy;
                     let w_above = w_below - div_h * self.scratch.dz[k];
-                    self.w[off + k] = B::from_f64(0.5 * (w_below + w_above));
+                    // Store exact top-of-cell face velocity w_{k+1/2} for divergence-free 3D continuity
+                    self.w[off + k] = B::from_f64(w_above);
                     w_below = w_above;
                 }
             }
@@ -1111,8 +1361,306 @@ impl<B: BulkFloat> Core3D<B> {
         }
     }
 
-    /// Advance 3D `temp` and `salt` via vertical `f64` Thomas implicit diffusion, optional
-    /// surface COARE heat flux, and optional conservative 3D upwind advection; then refresh `rho'`.
+    /// Optional 3D horizontal upwind momentum advection & Laplacian viscosity on staggered U/V CSR arrays.
+    fn step_horizontal_momentum_3d(&mut self, grid: &Grid, nu_h: f64, do_adv: bool, dt: f64) {
+        let ny = grid.ny;
+        let nx = grid.nx;
+        if nx < 3 || ny < 3 || dt <= 0.0 {
+            return;
+        }
+        let inv_dx = 1.0 / grid.dx;
+        let inv_dy = 1.0 / grid.dy;
+        let inv_dx2 = inv_dx * inv_dx;
+        let inv_dy2 = inv_dy * inv_dy;
+
+        let need = self.csr.total_u_cells.max(self.csr.total_v_cells);
+        if self.scratch_3d.len() < need {
+            self.scratch_3d.resize(need, B::ZERO);
+        }
+
+        // Update U into scratch_3d
+        self.scratch_3d[..self.csr.total_u_cells].copy_from_slice(&self.u);
+        for j in 0..ny {
+            for i in 1..nx {
+                let iu = grid.idx_u(j, i);
+                let nz = self.csr.u_col_nz[iu] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let off = self.csr.u_col_offset[iu] as usize;
+                let iu_w = if i > 0 { Some(grid.idx_u(j, i - 1)) } else { None };
+                let iu_e = if i < nx { Some(grid.idx_u(j, i + 1)) } else { None };
+                let iu_s = if j > 0 { Some(grid.idx_u(j - 1, i)) } else { None };
+                let iu_n = if j + 1 < ny { Some(grid.idx_u(j + 1, i)) } else { None };
+
+                let v_ids = [
+                    grid.idx_v(j, i - 1),
+                    grid.idx_v(j + 1, i - 1),
+                    grid.idx_v(j, i),
+                    grid.idx_v(j + 1, i),
+                ];
+
+                for k in 0..nz {
+                    let k_top = nz - 1 - k;
+                    let uc = self.u[off + k].to_f64();
+                    let sample_u = |opt_idx: Option<usize>| -> f64 {
+                        if let Some(idx) = opt_idx {
+                            let n2 = self.csr.u_col_nz[idx] as usize;
+                            if n2 > k_top {
+                                return self.u[(self.csr.u_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64();
+                            }
+                        }
+                        0.0
+                    };
+                    let uw = sample_u(iu_w);
+                    let ue = sample_u(iu_e);
+                    let us = sample_u(iu_s);
+                    let un = sample_u(iu_n);
+
+                    let mut tend = 0.0_f64;
+                    if nu_h > 0.0 {
+                        tend += nu_h * ((ue - 2.0 * uc + uw) * inv_dx2 + (un - 2.0 * uc + us) * inv_dy2);
+                    }
+                    if do_adv {
+                        let mut v_sum = 0.0;
+                        let mut v_cnt = 0.0;
+                        for &iv in &v_ids {
+                            let vnz = self.csr.v_col_nz[iv] as usize;
+                            if vnz > k_top {
+                                v_sum += self.v[(self.csr.v_col_offset[iv] as usize) + (vnz - 1 - k_top)].to_f64();
+                                v_cnt += 1.0;
+                            }
+                        }
+                        let v_at_u = if v_cnt > 0.0 { v_sum / v_cnt } else { 0.0 };
+                        let dudx = if uc >= 0.0 { (uc - uw) * inv_dx } else { (ue - uc) * inv_dx };
+                        let dudy = if v_at_u >= 0.0 { (uc - us) * inv_dy } else { (un - uc) * inv_dy };
+                        tend -= uc * dudx + v_at_u * dudy;
+                    }
+                    self.scratch_3d[off + k] = B::from_f64(uc + dt * tend);
+                }
+            }
+        }
+        self.u.copy_from_slice(&self.scratch_3d[..self.csr.total_u_cells]);
+
+        // Update V into scratch_3d
+        self.scratch_3d[..self.csr.total_v_cells].copy_from_slice(&self.v);
+        for j in 1..ny {
+            for i in 0..nx {
+                let iv = grid.idx_v(j, i);
+                let nz = self.csr.v_col_nz[iv] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let off = self.csr.v_col_offset[iv] as usize;
+                let iv_w = if i > 0 { Some(grid.idx_v(j, i - 1)) } else { None };
+                let iv_e = if i + 1 < nx { Some(grid.idx_v(j, i + 1)) } else { None };
+                let iv_s = if j > 0 { Some(grid.idx_v(j - 1, i)) } else { None };
+                let iv_n = if j < ny { Some(grid.idx_v(j + 1, i)) } else { None };
+
+                let u_ids = [
+                    grid.idx_u(j - 1, i),
+                    grid.idx_u(j - 1, i + 1),
+                    grid.idx_u(j, i),
+                    grid.idx_u(j, i + 1),
+                ];
+
+                for k in 0..nz {
+                    let k_top = nz - 1 - k;
+                    let vc = self.v[off + k].to_f64();
+                    let sample_v = |opt_idx: Option<usize>| -> f64 {
+                        if let Some(idx) = opt_idx {
+                            let n2 = self.csr.v_col_nz[idx] as usize;
+                            if n2 > k_top {
+                                return self.v[(self.csr.v_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64();
+                            }
+                        }
+                        0.0
+                    };
+                    let vw = sample_v(iv_w);
+                    let ve = sample_v(iv_e);
+                    let vs = sample_v(iv_s);
+                    let vn = sample_v(iv_n);
+
+                    let mut tend = 0.0_f64;
+                    if nu_h > 0.0 {
+                        tend += nu_h * ((ve - 2.0 * vc + vw) * inv_dx2 + (vn - 2.0 * vc + vs) * inv_dy2);
+                    }
+                    if do_adv {
+                        let mut u_sum = 0.0;
+                        let mut u_cnt = 0.0;
+                        for &iu in &u_ids {
+                            let unz = self.csr.u_col_nz[iu] as usize;
+                            if unz > k_top {
+                                u_sum += self.u[(self.csr.u_col_offset[iu] as usize) + (unz - 1 - k_top)].to_f64();
+                                u_cnt += 1.0;
+                            }
+                        }
+                        let u_at_v = if u_cnt > 0.0 { u_sum / u_cnt } else { 0.0 };
+                        let dvdx = if u_at_v >= 0.0 { (vc - vw) * inv_dx } else { (ve - vc) * inv_dx };
+                        let dvdy = if vc >= 0.0 { (vc - vs) * inv_dy } else { (vn - vc) * inv_dy };
+                        tend -= u_at_v * dvdx + vc * dvdy;
+                    }
+                    self.scratch_3d[off + k] = B::from_f64(vc + dt * tend);
+                }
+            }
+        }
+        self.v.copy_from_slice(&self.scratch_3d[..self.csr.total_v_cells]);
+    }
+
+    /// Conservative 3D flux-form upwind advection + horizontal Laplacian diffusion for a T-column CSR scalar.
+    ///
+    /// Strictly telescopes interior face fluxes so closed-basin global integral `sum(dz * C)` is conserved.
+    fn advect_diffuse_scalar_3d(
+        field: &mut [B],
+        scratch_out: &mut [B],
+        u: &[B],
+        v: &[B],
+        w: &[B],
+        csr: &CsrGrid3D,
+        eta: &[f64],
+        h: &[f64],
+        grid: &Grid,
+        kh: f64,
+        do_adv: bool,
+        dt: f64,
+        col_dz: &mut [f64],
+        col_zm: &mut [f64],
+    ) {
+        let ny = grid.ny;
+        let nx = grid.nx;
+        let inv_dx = 1.0 / grid.dx;
+        let inv_dy = 1.0 / grid.dy;
+        let total_t = csr.total_t_cells;
+        scratch_out[..total_t].copy_from_slice(&field[..total_t]);
+
+        for j in 0..ny {
+            for i in 0..nx {
+                let it = grid.idx_t(j, i);
+                let nz = csr.col_nz[it] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let off = csr.col_offset[it] as usize;
+                let kb = csr.col_k_bot[it] as usize;
+                csr.column_dz_and_z(h[it], eta[it], nz, kb, col_dz, col_zm);
+
+                let has_w = i > 0 && csr.col_nz[grid.idx_t(j, i - 1)] > 0;
+                let has_e = i + 1 < nx && csr.col_nz[grid.idx_t(j, i + 1)] > 0;
+                let has_s = j > 0 && csr.col_nz[grid.idx_t(j - 1, i)] > 0;
+                let has_n = j + 1 < ny && csr.col_nz[grid.idx_t(j + 1, i)] > 0;
+
+                let it_w = if has_w { grid.idx_t(j, i - 1) } else { it };
+                let it_e = if has_e { grid.idx_t(j, i + 1) } else { it };
+                let it_s = if has_s { grid.idx_t(j - 1, i) } else { it };
+                let it_n = if has_n { grid.idx_t(j + 1, i) } else { it };
+
+                let iu_w = grid.idx_u(j, i);
+                let iu_e = grid.idx_u(j, i + 1);
+                let iv_s = grid.idx_v(j, i);
+                let iv_n = grid.idx_v(j + 1, i);
+
+                for k in 0..nz {
+                    let k_top = nz - 1 - k;
+                    let c_c = field[off + k].to_f64();
+                    let dzk = col_dz[k].max(1.0e-6);
+
+                    // Cancellation-free upwind-difference + conservative Laplacian diffusion
+                    // (exact constancy preservation C = const => tend = 0, exact conservation for div(u,v,w)=0,
+                    // and avoids f32 cancellation of background T ~ 15 C / S ~ 35 psu).
+                    let mut tend = 0.0_f64;
+
+                    // West face (i - 1/2)
+                    if has_w {
+                        let nz_nb = csr.col_nz[it_w] as usize;
+                        let unz = csr.u_col_nz[iu_w] as usize;
+                        if nz_nb > k_top && unz > k_top {
+                            let c_nb = field[(csr.col_offset[it_w] as usize) + (nz_nb - 1 - k_top)].to_f64();
+                            let u_val = u[(csr.u_col_offset[iu_w] as usize) + (unz - 1 - k_top)].to_f64();
+                            if do_adv && u_val > 0.0 {
+                                tend += u_val * (c_nb - c_c) * inv_dx;
+                            }
+                            if kh > 0.0 {
+                                tend += kh * (c_nb - c_c) * inv_dx * inv_dx;
+                            }
+                        }
+                    }
+
+                    // East face (i + 1/2)
+                    if has_e {
+                        let nz_nb = csr.col_nz[it_e] as usize;
+                        let unz = csr.u_col_nz[iu_e] as usize;
+                        if nz_nb > k_top && unz > k_top {
+                            let c_nb = field[(csr.col_offset[it_e] as usize) + (nz_nb - 1 - k_top)].to_f64();
+                            let u_val = u[(csr.u_col_offset[iu_e] as usize) + (unz - 1 - k_top)].to_f64();
+                            if do_adv && u_val < 0.0 {
+                                tend += (-u_val) * (c_nb - c_c) * inv_dx;
+                            }
+                            if kh > 0.0 {
+                                tend += kh * (c_nb - c_c) * inv_dx * inv_dx;
+                            }
+                        }
+                    }
+
+                    // South face (j - 1/2)
+                    if has_s {
+                        let nz_nb = csr.col_nz[it_s] as usize;
+                        let vnz = csr.v_col_nz[iv_s] as usize;
+                        if nz_nb > k_top && vnz > k_top {
+                            let c_nb = field[(csr.col_offset[it_s] as usize) + (nz_nb - 1 - k_top)].to_f64();
+                            let v_val = v[(csr.v_col_offset[iv_s] as usize) + (vnz - 1 - k_top)].to_f64();
+                            if do_adv && v_val > 0.0 {
+                                tend += v_val * (c_nb - c_c) * inv_dy;
+                            }
+                            if kh > 0.0 {
+                                tend += kh * (c_nb - c_c) * inv_dy * inv_dy;
+                            }
+                        }
+                    }
+
+                    // North face (j + 1/2)
+                    if has_n {
+                        let nz_nb = csr.col_nz[it_n] as usize;
+                        let vnz = csr.v_col_nz[iv_n] as usize;
+                        if nz_nb > k_top && vnz > k_top {
+                            let c_nb = field[(csr.col_offset[it_n] as usize) + (nz_nb - 1 - k_top)].to_f64();
+                            let v_val = v[(csr.v_col_offset[iv_n] as usize) + (vnz - 1 - k_top)].to_f64();
+                            if do_adv && v_val < 0.0 {
+                                tend += (-v_val) * (c_nb - c_c) * inv_dy;
+                            }
+                            if kh > 0.0 {
+                                tend += kh * (c_nb - c_c) * inv_dy * inv_dy;
+                            }
+                        }
+                    }
+
+                    // Vertical upwind faces using exact staggered face velocity w[k] = w_{k+1/2}
+                    if do_adv {
+                        if k > 0 {
+                            let w_lo = w[off + k - 1].to_f64();
+                            if w_lo > 0.0 {
+                                let c_lo = field[off + k - 1].to_f64();
+                                tend += w_lo * (c_lo - c_c) / dzk;
+                            }
+                        }
+                        if k + 1 < nz {
+                            let w_hi = w[off + k].to_f64();
+                            if w_hi < 0.0 {
+                                let c_hi = field[off + k + 1].to_f64();
+                                tend += (-w_hi) * (c_hi - c_c) / dzk;
+                            }
+                        }
+                    }
+
+                    scratch_out[off + k] = B::from_f64(c_c + dt * tend);
+                }
+            }
+        }
+        field[..total_t].copy_from_slice(&scratch_out[..total_t]);
+    }
+
+    /// Advance 3D `temp` and `salt` via optional conservative 3D upwind advection & horizontal diffusion,
+    /// Jerlov Type I solar shortwave penetration, vertical `f64` Thomas implicit diffusion & surface
+    /// heat flux; then refresh `rho'`.
     #[allow(clippy::too_many_arguments)]
     fn step_baroclinic_ts(
         &mut self,
@@ -1127,11 +1675,52 @@ impl<B: BulkFloat> Core3D<B> {
         let ny = grid.ny;
         let nx = grid.nx;
         let rho0 = cfg.physics.rho0.max(1.0);
+        let kh = bc.horizontal_diffusivity_k.max(0.0);
+        let do_3d_transport = (bc.advection_enabled || kh > 0.0) && nx >= 2 && ny >= 2;
+        if do_3d_transport {
+            if self.scratch_3d.len() < self.csr.total_t_cells {
+                self.scratch_3d.resize(self.csr.total_t_cells, B::ZERO);
+            }
+            Self::advect_diffuse_scalar_3d(
+                &mut self.temp,
+                &mut self.scratch_3d,
+                &self.u,
+                &self.v,
+                &self.w,
+                &self.csr,
+                eta,
+                h,
+                grid,
+                kh,
+                bc.advection_enabled,
+                dt,
+                &mut self.scratch.dz,
+                &mut self.scratch.z_mid,
+            );
+            Self::advect_diffuse_scalar_3d(
+                &mut self.salt,
+                &mut self.scratch_3d,
+                &self.u,
+                &self.v,
+                &self.w,
+                &self.csr,
+                eta,
+                h,
+                grid,
+                kh,
+                bc.advection_enabled,
+                dt,
+                &mut self.scratch.dz,
+                &mut self.scratch.z_mid,
+            );
+        }
+
         let q_flux_temp = if bc.coare_heat_flux || bc.surface_heat_flux_w_m2.abs() > 0.0 {
             bc.surface_heat_flux_w_m2 / (rho0 * CP_SEAWATER)
         } else {
             0.0
         };
+        let solar_i0 = bc.solar_irradiance_w_m2.max(0.0);
         let implicit_v = s2.vertical_mixing.implicit_thomas_vertical;
 
         for j in 0..ny {
@@ -1155,6 +1744,27 @@ impl<B: BulkFloat> Core3D<B> {
                 for k in 0..nz {
                     self.scratch.col_a[k] = self.temp[off + k].to_f64();
                     self.scratch.col_b[k] = self.salt[off + k].to_f64();
+                }
+
+                // Optional Jerlov Type I penetrating shortwave solar absorption:
+                // I(depth) = I0 * (0.58 * exp(-depth/0.35) + 0.42 * exp(-depth/23.0))
+                if solar_i0 > 0.0 {
+                    let inv_rcp = 1.0 / (rho0 * CP_SEAWATER);
+                    let mut depth_top = 0.0_f64;
+                    for k in (0..nz).rev() {
+                        let dzk = self.scratch.dz[k].max(1.0e-6);
+                        let depth_bot = depth_top + dzk;
+                        let i_top = solar_i0
+                            * (0.58 * (-depth_top / 0.35).exp() + 0.42 * (-depth_top / 23.0).exp());
+                        let i_bot = if k == 0 {
+                            0.0 // Absorb remaining light at seabed
+                        } else {
+                            solar_i0
+                                * (0.58 * (-depth_bot / 0.35).exp() + 0.42 * (-depth_bot / 23.0).exp())
+                        };
+                        self.scratch.col_a[k] += dt * (i_top - i_bot) * inv_rcp / dzk;
+                        depth_top = depth_bot;
+                    }
                 }
 
                 for k in 0..nz.saturating_sub(1) {
@@ -1198,11 +1808,13 @@ impl<B: BulkFloat> Core3D<B> {
                 }
 
                 for k in 0..nz {
-                    let tk = self.scratch.col_a[k];
-                    let sk = self.scratch.col_b[k].max(0.0);
-                    let rp = eos_density_anomaly_kg_m3(tk, sk, rho0, &bc.eos);
-                    self.temp[off + k] = B::from_f64(tk);
-                    self.salt[off + k] = B::from_f64(sk);
+                    let t_anom = self.scratch.col_a[k];
+                    let s_anom = self.scratch.col_b[k].max(-self.salt_ref);
+                    let tk = self.temp_ref + t_anom;
+                    let sk = (self.salt_ref + s_anom).max(0.0);
+                    let rp = eos_density_anomaly_kg_m3(tk, sk, self.rho_ref, &bc.eos);
+                    self.temp[off + k] = B::from_f64(t_anom);
+                    self.salt[off + k] = B::from_f64(sk - self.salt_ref);
                     self.rho_prime[off + k] = B::from_f64(rp);
                 }
             }
@@ -1271,8 +1883,8 @@ impl<B: BulkFloat> Core3D<B> {
             w_ms.push(self.w[off + k].to_f64());
             nu_v_m2s.push(self.nu_v[off + k].to_f64());
             if self.baroclinic_enabled {
-                temp_c.push(self.temp[off + k].to_f64());
-                salt_psu.push(self.salt[off + k].to_f64());
+                temp_c.push(self.temp_ref + self.temp[off + k].to_f64());
+                salt_psu.push(self.salt_ref + self.salt[off + k].to_f64());
                 rho_prime_kg_m3.push(self.rho_prime[off + k].to_f64());
                 k_v_m2s.push(self.k_v[off + k].to_f64());
             } else {
@@ -1395,14 +2007,14 @@ impl<B: BulkFloat> Core3D<B> {
                     94 => self.w[k_mid].to_f64(),
                     95 => {
                         if self.baroclinic_enabled {
-                            self.temp[k_surf].to_f64()
+                            self.temp_ref + self.temp[k_surf].to_f64()
                         } else {
                             0.0
                         }
                     }
                     96 => {
                         if self.baroclinic_enabled {
-                            self.salt[k_surf].to_f64()
+                            self.salt_ref + self.salt[k_surf].to_f64()
                         } else {
                             0.0
                         }
@@ -1439,6 +2051,9 @@ impl<B: BulkFloat> Core3D<B> {
         let mut total_vol = 0.0_f64;
         let mut total_salt_kg = 0.0_f64;
         let mut total_heat_j = 0.0_f64;
+        let mut barotropic_ke_j = 0.0_f64;
+        let mut baroclinic_ke_j = 0.0_f64;
+        let mut sum_mld = 0.0_f64;
         let mut sum_surf_spd = 0.0_f64;
         let mut sum_bot_spd = 0.0_f64;
         let mut sum_surf_t = 0.0_f64;
@@ -1450,6 +2065,8 @@ impl<B: BulkFloat> Core3D<B> {
 
         let mut dz_tmp = vec![0.0_f64; self.csr.nz_max.max(1)];
         let mut zm_tmp = vec![0.0_f64; self.csr.nz_max.max(1)];
+        let mut u_col_tmp = vec![0.0_f64; self.csr.nz_max.max(1)];
+        let mut v_col_tmp = vec![0.0_f64; self.csr.nz_max.max(1)];
 
         for j in 0..ny {
             for i in 0..nx {
@@ -1476,6 +2093,10 @@ impl<B: BulkFloat> Core3D<B> {
                 let ue_off = self.csr.u_col_offset[iu_e] as usize;
                 let vs_off = self.csr.v_col_offset[iv_s] as usize;
                 let vn_off = self.csr.v_col_offset[iv_n] as usize;
+
+                let mut sum_dz = 0.0_f64;
+                let mut sum_udz = 0.0_f64;
+                let mut sum_vdz = 0.0_f64;
 
                 for k in 0..nz {
                     let vol_k = dz_tmp[k] * cell_area;
@@ -1510,7 +2131,15 @@ impl<B: BulkFloat> Core3D<B> {
                     } else {
                         0.0
                     };
-                    let spd = (0.25 * (uw + ue) * (uw + ue) + 0.25 * (vs + vn) * (vs + vn)).sqrt();
+                    let uc = 0.5 * (uw + ue);
+                    let vc = 0.5 * (vs + vn);
+                    u_col_tmp[k] = uc;
+                    v_col_tmp[k] = vc;
+                    sum_dz += dz_tmp[k];
+                    sum_udz += uc * dz_tmp[k];
+                    sum_vdz += vc * dz_tmp[k];
+
+                    let spd = (uc * uc + vc * vc).sqrt();
                     if spd > max_spd {
                         max_spd = spd;
                     }
@@ -1522,8 +2151,8 @@ impl<B: BulkFloat> Core3D<B> {
                     }
 
                     if self.baroclinic_enabled {
-                        let tk = self.temp[off + k].to_f64();
-                        let sk = self.salt[off + k].to_f64();
+                        let tk = self.temp_ref + self.temp[off + k].to_f64();
+                        let sk = self.salt_ref + self.salt[off + k].to_f64();
                         // Salt mass [kg]: S [psu = g/kg] * 1e-3 * rho0 * vol
                         total_salt_kg += (sk * 1.0e-3) * rho0 * vol_k;
                         // Heat content [J]: rho0 * cp * T * vol
@@ -1534,8 +2163,68 @@ impl<B: BulkFloat> Core3D<B> {
                         }
                     }
                 }
+
+                // Exact barotropic vs baroclinic KE partition in f64
+                let inv_h = 1.0 / sum_dz.max(1.0e-12);
+                let u_bar = sum_udz * inv_h;
+                let v_bar = sum_vdz * inv_h;
+                barotropic_ke_j += 0.5 * rho0 * (u_bar * u_bar + v_bar * v_bar) * sum_dz * cell_area;
+                for k in 0..nz {
+                    let du = u_col_tmp[k] - u_bar;
+                    let dv = v_col_tmp[k] - v_bar;
+                    baroclinic_ke_j += 0.5 * rho0 * (du * du + dv * dv) * dz_tmp[k] * cell_area;
+                }
+
+                // de Boyer Montegut (2004) density-threshold Mixed Layer Depth (delta rho' >= 0.03 kg/m^3)
+                if self.baroclinic_enabled {
+                    let rho_surf = self.rho_prime[off + nz - 1].to_f64();
+                    let mut mld = sum_dz;
+                    let mut depth_acc = 0.0_f64;
+                    for k in (0..nz).rev() {
+                        let d_rho = self.rho_prime[off + k].to_f64() - rho_surf;
+                        if d_rho >= 0.03 {
+                            mld = depth_acc + 0.5 * dz_tmp[k];
+                            break;
+                        }
+                        depth_acc += dz_tmp[k];
+                    }
+                    sum_mld += mld;
+                }
             }
         }
+
+        // Center-basin surface & bottom vertical vorticity zeta = dv/dx - du/dy (Verzicco 1997 / Mahdinia 2017)
+        let (surface_vorticity_center_s1, bottom_vorticity_center_s1) = if nx >= 4 && ny >= 4 {
+            let jc = ny / 2;
+            let ic = nx / 2;
+            let sample_u = |j: usize, i: usize, at_surface: bool| -> f64 {
+                let iu = grid.idx_u(j, i);
+                let nz = self.csr.u_col_nz[iu] as usize;
+                if nz == 0 {
+                    return 0.0;
+                }
+                let off = self.csr.u_col_offset[iu] as usize;
+                self.u[if at_surface { off + nz - 1 } else { off }].to_f64()
+            };
+            let sample_v = |j: usize, i: usize, at_surface: bool| -> f64 {
+                let iv = grid.idx_v(j, i);
+                let nz = self.csr.v_col_nz[iv] as usize;
+                if nz == 0 {
+                    return 0.0;
+                }
+                let off = self.csr.v_col_offset[iv] as usize;
+                self.v[if at_surface { off + nz - 1 } else { off }].to_f64()
+            };
+            let curl_at = |at_surface: bool| -> f64 {
+                // Vorticity at corner (jc, ic) = (v(jc, ic) - v(jc, ic-1))/dx - (u(jc, ic) - u(jc-1, ic))/dy
+                let dvdx = (sample_v(jc, ic, at_surface) - sample_v(jc, ic - 1, at_surface)) / grid.dx;
+                let dudy = (sample_u(jc, ic, at_surface) - sample_u(jc - 1, ic, at_surface)) / grid.dy;
+                dvdx - dudy
+            };
+            (curl_at(true), curl_at(false))
+        } else {
+            (0.0, 0.0)
+        };
 
         let inv_cols = if col_cnt > 0 { 1.0 / (col_cnt as f64) } else { 0.0 };
         let vgrid_kind = match self.csr.kind {
@@ -1564,6 +2253,11 @@ impl<B: BulkFloat> Core3D<B> {
             total_water_volume_m3: total_vol,
             total_salt_mass_kg: total_salt_kg,
             total_heat_content_j: total_heat_j,
+            barotropic_ke_j,
+            baroclinic_ke_j,
+            mixed_layer_depth_m: sum_mld * inv_cols,
+            surface_vorticity_center_s1,
+            bottom_vorticity_center_s1,
             heap_bytes_3d: self.heap_bytes(),
         }
     }

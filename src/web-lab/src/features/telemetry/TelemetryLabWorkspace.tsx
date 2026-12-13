@@ -429,6 +429,10 @@ export function TelemetryLabWorkspace({
     }));
     setProbes(clampedProbes);
     workerClient.setProbes(clampedProbes);
+    if (scenario.stage2?.enabled) {
+      const default3D: FieldKey = scenario.stage2.baroclinic3D?.enabled ? 'temp_surf_3d' : 'u_surf_3d';
+      setActive2DField(default3D);
+    }
     workerClient.setActiveFields(activeFieldsRef.current);
     workerClient.init(scenario);
     setHistoryVersion((v) => v + 1);

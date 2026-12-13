@@ -378,8 +378,10 @@ export interface Stage2ConfigV3 {
   baroclinic3D?: {
     enabled: boolean;
     eos?: 'unesco_1983' | 'teos10';
+    initial3dPreset?: 'stratified_linear' | 'ows_papa' | 'verzicco_cylinder' | 'mahdinia_gaussian';
     coareHeatFlux?: boolean;
     surfaceHeatFluxWM2?: number;
+    solarIrradianceWM2?: number;
     initialTempC?: number;
     initialSaltPsu?: number;
     tempStratDeltaC?: number;
@@ -388,6 +390,15 @@ export interface Stage2ConfigV3 {
     saltXGradPsuPerM?: number;
     horizontalDiffusivityK?: number;
     advectionEnabled?: boolean;
+    pycnoclineDepthM?: number;
+    pycnoclineWidthM?: number;
+    vortexRadiusM?: number;
+    vortexThicknessM?: number;
+    vortexZCenterM?: number;
+    vortexDeltaTC?: number;
+    vortexPeakSpeedMs?: number;
+    perturbMode?: number;
+    perturbAmp?: number;
   };
   barotropicCoupling?: boolean;
   horizontalViscosityNu?: number;
