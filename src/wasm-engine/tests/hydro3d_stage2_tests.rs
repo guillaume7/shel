@@ -14,8 +14,13 @@ mod common;
 
 use common::{assert_all_finite, assert_mass_conserved, l2_rel, minimal_basin_config, total_water_volume};
 use shel_wasm_engine::config::{Baroclinic3DConfig, Stage2Config, VerticalGridConfig, VerticalMixingConfig};
+use shel_wasm_engine::csr3d::CsrGrid3D;
+use shel_wasm_engine::grid::Grid;
 use shel_wasm_engine::hydro3d::{
     eos_density_anomaly_kg_m3, solve_vertical_diffusion_column_f64, Hydro3DState,
+};
+use shel_wasm_engine::rpe_ape::{
+    analytical_cylinder_adjustment, bessel_i0, bessel_i1, compute_3d_pe_rpe_ape,
 };
 use shel_wasm_engine::ShelEngine;
 
@@ -850,5 +855,328 @@ fn benchmark_mahdinia_2017_3d_gaussian_pancake_vortex_balance_and_stability() {
         "3D baroclinic vortex KE should remain sustained: ke0={:.3e}, ke1={:.3e}",
         t0.baroclinic_ke_j,
         t1.baroclinic_ke_j
+    );
+}
+
+#[test]
+fn rpe_ape_bessel_functions_and_analytical_cylinder_asymptotics() {
+    // 1. Verify modified Bessel functions I_0(x) and I_1(x) across power-series & asymptotic crossover
+    let check_rel = |got: f64, exact: f64, label: &str| {
+        let rel = (got - exact).abs() / exact.abs().max(1.0);
+        assert!(
+            rel <= 1.0e-12,
+            "{label}: got={got:.16e}, exact={exact:.16e}, rel={rel:.3e}"
+        );
+    };
+    check_rel(bessel_i0(0.0), 1.0, "I0(0)");
+    check_rel(bessel_i1(0.0), 0.0, "I1(0)");
+    check_rel(bessel_i0(1.0), 1.266_065_877_752_008_4, "I0(1)");
+    check_rel(bessel_i1(1.0), 0.565_159_103_992_485_1, "I1(1)");
+    check_rel(bessel_i0(5.0), 27.239_871_823_604_442, "I0(5)");
+    check_rel(bessel_i1(5.0), 24.335_642_142_450_527, "I1(5)");
+    // Asymptotic branch x = 20 (known high-precision values)
+    check_rel(bessel_i0(20.0), 43_558_282.559_553_53, "I0(20)");
+    check_rel(bessel_i1(20.0), 42_454_973.385_127_75, "I1(20)");
+    // Continuity across x = 15 crossover
+    let i0_left = bessel_i0(15.0);
+    let i0_right = bessel_i0(15.000_001);
+    assert!(((i0_right - i0_left) / i0_left).abs() < 2.0e-6);
+
+    // 2. Verify exact initial finite-basin PE_0, RPE_0, APE_0 identity
+    let r0 = 4500.0_f64;
+    let h0 = 40.0_f64;
+    let area = 32_000.0 * 32_000.0;
+    let h_tot = 80.0_f64;
+    let rho2 = 1025.0_f64;
+    let drho = 0.8_f64;
+    let g = 9.81_f64;
+    let f0 = 1.0e-4_f64;
+    let an = analytical_cylinder_adjustment(r0, h0, area, h_tot, rho2, drho, g, f0);
+    let expected_ape0 = 0.5
+        * std::f64::consts::PI
+        * r0
+        * r0
+        * h0
+        * h0
+        * g
+        * drho
+        * (1.0 - std::f64::consts::PI * r0 * r0 / area);
+    check_rel(an.ape0_exact_j, expected_ape0, "APE0_exact");
+    // PE_0 and RPE_0 are ~3.3e16 J while APE_0 is ~3.7e11 J (~5 digits lost in subtraction -> <= 1e-10 rel)
+    let rel_diff_abs = ((an.pe0_abs_j - an.rpe0_abs_j) - an.ape0_exact_j).abs() / an.ape0_exact_j;
+    assert!(
+        rel_diff_abs <= 1.0e-10,
+        "PE0_abs - RPE0_abs should equal APE0_exact within f64 cancellation bound: rel={rel_diff_abs:.3e}"
+    );
+
+    // 3. Verify exact PV-conserving 1.5-layer Bessel adjusted state across Burger-number regimes
+    //    (Gill 1982; McWilliams 1988; Verzicco, Lalli & Campana 1997)
+    // Case A: Bu = 1.0 (R0 == Rd => xi_0 = 1)
+    let g_prime = g * drho / rho2;
+    let rd = (g_prime * h0).sqrt() / f0;
+    let bu1 = analytical_cylinder_adjustment(rd, h0, 1.0e12, h_tot, rho2, drho, g, f0);
+    assert!((bu1.burger_number - 1.0).abs() < 1.0e-12);
+    // Verify exact Bessel volume root G(xi_f) = xi_f^2 - 2*xi_f*I1(xi_f)/I0(xi_f) == xi_0^2 == 1.0
+    let xi_f = bu1.rf_m / rd;
+    let vol_residual = xi_f * xi_f - 2.0 * xi_f * (bessel_i1(xi_f) / bessel_i0(xi_f)) - 1.0;
+    assert!(
+        vol_residual.abs() <= 1.0e-12,
+        "Exact Bessel volume conservation residual too large: {vol_residual:.3e}"
+    );
+    // Exact root at Bu=1 is xi_f = Rf/R0 = 1.8865..., h(0)/H0 = 0.5268...
+    assert!(
+        (bu1.rf_over_r0 - 1.8865).abs() < 0.005,
+        "At Bu=1 expected exact Bessel root Rf/R0 = 1.8865, got {:.6}",
+        bu1.rf_over_r0
+    );
+    let h_center_frac = bu1.h_center_m / h0;
+    assert!(
+        (h_center_frac - 0.5268).abs() < 0.005,
+        "At Bu=1 expected exact h(0)/H0 = 0.5268, got {:.6}",
+        h_center_frac
+    );
+    // Cross-check closed-form APE_inf against independent 512-point Simpson quadrature of (h/H0)^2 * x dx
+    let i0_f = bessel_i0(xi_f);
+    let n_q = 512usize;
+    let dx_q = xi_f / (n_q as f64);
+    let mut sum_ape_q = 0.0_f64;
+    for k in 0..=n_q {
+        let x = (k as f64) * dx_q;
+        let w = if k == 0 || k == n_q {
+            1.0
+        } else if k % 2 == 1 {
+            4.0
+        } else {
+            2.0
+        };
+        let hf = 1.0 - bessel_i0(x) / i0_f;
+        sum_ape_q += w * hf * hf * x;
+    }
+    let ape_frac_quad = 2.0 * sum_ape_q * (dx_q / 3.0);
+    assert!(
+        (bu1.ape_retention_frac - ape_frac_quad).abs() <= 1.0e-10,
+        "Closed-form APE_inf/APE_0 ({:.12}) must match Simpson quadrature ({:.12})",
+        bu1.ape_retention_frac,
+        ape_frac_quad
+    );
+    assert!(
+        bu1.ape_retention_frac > 0.34 && bu1.ape_retention_frac < 0.38
+            && bu1.ke_conversion_frac > 0.10 && bu1.ke_conversion_frac < 0.22
+            && bu1.wave_loss_frac > 0.42 && bu1.wave_loss_frac < 0.56,
+        "At Bu=1 expected exact Bessel energy partition (APE~36.3%, KE~15%, waves~49%), got APE={:.4}, KE={:.4}, wave={:.4}",
+        bu1.ape_retention_frac,
+        bu1.ke_conversion_frac,
+        bu1.wave_loss_frac
+    );
+    let sum_frac = bu1.ape_retention_frac + bu1.ke_conversion_frac + bu1.wave_loss_frac;
+    assert!(
+        (sum_frac - 1.0).abs() < 1.0e-12,
+        "Energy fractions must sum to 1.0, got {sum_frac:.15}"
+    );
+
+    // Case B: Bu = 0.01 (wide cylinder, R0 = 10 * Rd): Rf ~ R0 + Rd, h(0) ~ H0, low KE conversion
+    let bu_small = analytical_cylinder_adjustment(10.0 * rd, h0, 1.0e14, h_tot, rho2, drho, g, f0);
+    let rf_asym_wide = 10.0 * rd + rd;
+    assert!(
+        (bu_small.rf_m - rf_asym_wide).abs() / rf_asym_wide < 0.05,
+        "Wide limit (Bu=0.01) expected Rf ~ R0+Rd ({rf_asym_wide:.1}), got {:.1}",
+        bu_small.rf_m
+    );
+    assert!(bu_small.h_center_m / h0 > 0.99);
+    assert!(bu_small.ke_conversion_frac < 0.05);
+
+    // Case C: Bu = 25.0 (narrow cylinder, R0 = 0.2 * Rd): exact small-xi Taylor G(xi) ~ xi^4/8 => Rf ~ 8^(1/4) * sqrt(R0 * Rd)
+    let bu_large = analytical_cylinder_adjustment(0.2 * rd, h0, 1.0e14, h_tot, rho2, drho, g, f0);
+    let rf_asym_narrow = 8.0_f64.powf(0.25) * (0.2 * rd * rd).sqrt();
+    assert!(
+        (bu_large.rf_m - rf_asym_narrow).abs() / rf_asym_narrow < 0.05,
+        "Narrow limit (Bu=25) expected Rf ~ 8^(1/4)*sqrt(R0*Rd) ({rf_asym_narrow:.1}), got {:.1}",
+        bu_large.rf_m
+    );
+    assert!(
+        bu_large.wave_loss_frac > 0.70,
+        "Narrow limit (Bu=25) expected >70% wave loss, got {:.3}",
+        bu_large.wave_loss_frac
+    );
+}
+
+#[test]
+fn rpe_ape_discrete_3d_sorting_matches_analytical_and_tracks_verzicco_collapse() {
+    // 1. Direct discrete sorting verification on flat-bottom 40x40x10 grid:
+    //    (a) Horizontally uniform stably stratified basin -> APE == 0 identically
+    //    (b) Sharp step-function buoyant cylinder -> discrete APE matches exact analytical APE_0 (< 3%)
+    let nx = 40usize;
+    let ny = 40usize;
+    let dx = 800.0_f64;
+    let dy = 800.0_f64;
+    let h_tot = 80.0_f64;
+    let nz = 10usize;
+    let g = 9.81_f64;
+    let rho_ref = 1025.0_f64;
+    let cfg_flat = minimal_basin_config(nx, ny, dx, dy, 10.0, 1, h_tot, "semi_implicit_adi");
+    let grid = Grid::new(&cfg_flat.grid, &cfg_flat.physics.coriolis);
+    let depth = vec![h_tot; nx * ny];
+    let vcfg = VerticalGridConfig {
+        kind: "sigma".to_string(),
+        domain_depth_m: h_tot,
+        layers: Vec::new(),
+        nz,
+        remove_land_bottom_layers: true,
+    };
+    let csr = CsrGrid3D::build(&vcfg, true, &grid, &depth);
+    let eta = vec![0.0_f64; nx * ny];
+    let h = vec![h_tot; nx * ny];
+
+    // (a) Stably stratified horizontally uniform -> APE == 0
+    let mut rp_strat = vec![0.0_f64; csr.total_t_cells];
+    for it in 0..(nx * ny) {
+        let off = csr.col_offset[it] as usize;
+        for k in 0..nz {
+            // k = 0 seabed (densest), k = nz-1 surface (lightest)
+            rp_strat[off + k] = 1.5 * (1.0 - (k as f64) / ((nz - 1) as f64));
+        }
+    }
+    let flat_res = compute_3d_pe_rpe_ape(&csr, &rp_strat, rho_ref, &eta, &h, &grid, g);
+    assert!(
+        flat_res.ape_j.abs() <= 1.0e-6,
+        "Stably stratified horizontally uniform basin must have APE == 0, got {:.3e}",
+        flat_res.ape_j
+    );
+
+    // (b) Sharp step-function buoyant cylinder: R0 = 5600 m, H0 = 40 m (top 5 of 10 layers), drho = 0.8 kg/m3
+    let r0 = 5600.0_f64;
+    let h0 = 40.0_f64;
+    let drho = 0.8_f64;
+    let cx = 0.5 * ((nx as f64) - 1.0) * dx;
+    let cy = 0.5 * ((ny as f64) - 1.0) * dy;
+    let mut rp_cyl = vec![0.0_f64; csr.total_t_cells];
+    let mut wet_cyl_area = 0.0_f64;
+    for j in 0..ny {
+        for i in 0..nx {
+            let it = grid.idx_t(j, i);
+            let off = csr.col_offset[it] as usize;
+            let r = ((i as f64 * dx - cx).hypot(j as f64 * dy - cy)).abs();
+            if r <= r0 {
+                wet_cyl_area += dx * dy;
+                for k in (nz / 2)..nz {
+                    rp_cyl[off + k] = -drho;
+                }
+            }
+        }
+    }
+    let disc = compute_3d_pe_rpe_ape(&csr, &rp_cyl, rho_ref, &eta, &h, &grid, g);
+    // Exact effective radius matching rasterized disk area gives exact match to machine precision!
+    let r0_eff = (wet_cyl_area / std::f64::consts::PI).sqrt();
+    let basin_area = (nx as f64) * dx * (ny as f64) * dy;
+    let an_exact = analytical_cylinder_adjustment(r0_eff, h0, basin_area, h_tot, rho_ref, drho, g, 1.0e-4);
+    let rel_exact = (disc.ape_j - an_exact.ape0_exact_j).abs() / an_exact.ape0_exact_j;
+    assert!(
+        rel_exact <= 1.0e-12,
+        "Discrete 3D sorted APE must match exact finite-basin cylinder formula to 1e-12 for rasterized disk: disc={:.6e}, an={:.6e}, rel={:.3e}",
+        disc.ape_j,
+        an_exact.ape0_exact_j,
+        rel_exact
+    );
+    let an_cont = analytical_cylinder_adjustment(r0, h0, basin_area, h_tot, rho_ref, drho, g, 1.0e-4);
+    let rel_cont = (disc.ape_j - an_cont.ape0_exact_j).abs() / an_cont.ape0_exact_j;
+    assert!(
+        rel_cont < 0.03,
+        "Discrete 3D cylinder APE should agree with continuous circle within 3%, got {:.2}%",
+        rel_cont * 100.0
+    );
+
+    // 2. Full 3D Verzicco (1997) collapse telemetry: APE decays into KE + waves, RPE rises monotonically via mixing!
+    let mut cfg = minimal_basin_config(32, 32, 1000.0, 1000.0, 45.0, 240, 80.0, "semi_implicit_adi");
+    cfg.physics.coriolis.enabled = true;
+    cfg.physics.coriolis.f0 = 1.0e-4;
+    cfg.physics.bottom_friction.scheme = "linear".to_string();
+    cfg.physics.bottom_friction.linear_drag_r = 2.0e-4;
+
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.precision_mode = "strict_f64".to_string();
+    s2.barotropic_coupling = false;
+    s2.horizontal_viscosity_nu = 10.0;
+    s2.momentum_advection_3d = true;
+    s2.vertical_grid = VerticalGridConfig {
+        kind: "sigma".to_string(),
+        domain_depth_m: 80.0,
+        layers: Vec::new(),
+        nz: 10,
+        remove_land_bottom_layers: true,
+    };
+    s2.vertical_mixing = VerticalMixingConfig {
+        scheme: "constant".to_string(),
+        nu_v0: 5.0e-4,
+        nu_v_max: 5.0e-4,
+        kv_bg: 1.0e-5,
+        implicit_thomas_vertical: true,
+    };
+    s2.baroclinic_3d = Some(Baroclinic3DConfig {
+        enabled: true,
+        eos: "unesco_1983".to_string(),
+        initial_3d_preset: "verzicco_cylinder".to_string(),
+        initial_temp_c: 15.0,
+        initial_salt_psu: 35.0,
+        vortex_radius_m: 4500.0,
+        vortex_thickness_m: 40.0,
+        vortex_delta_t_c: 3.5,
+        perturb_mode: 2,
+        perturb_amp: 0.08,
+        horizontal_diffusivity_k: 5.0,
+        advection_enabled: true,
+        ..Baroclinic3DConfig::default()
+    });
+    cfg.stage2 = Some(s2);
+
+    let mut eng = ShelEngine::from_config(cfg);
+    let t0 = eng.hydro3d_telemetry().unwrap();
+    let an_v = t0
+        .analytical_cylinder
+        .as_ref()
+        .expect("verzicco_cylinder preset must populate analytical_cylinder energetics");
+
+    // Discrete smooth-tanh APE_0 should be positive and track sharp-cylinder analytical APE_0
+    assert!(t0.ape_0_j > 0.0 && t0.ape_j > 0.0);
+    let ratio_init = t0.ape_0_j / an_v.ape0_exact_j;
+    assert!(
+        ratio_init > 0.70 && ratio_init < 1.15,
+        "Initial discrete APE_0 ({:.3e}) should track sharp analytical APE_0 ({:.3e}), ratio={:.3}",
+        t0.ape_0_j,
+        an_v.ape0_exact_j,
+        ratio_init
+    );
+
+    assert!(eng.step_n(240));
+    let t1 = eng.hydro3d_telemetry().unwrap();
+    let total_ke1 = t1.baroclinic_ke_j + t1.barotropic_ke_j;
+    let heat_rel_drift = (t1.total_heat_content_j - t0.total_heat_content_j).abs()
+        / t0.total_heat_content_j.abs().max(1.0);
+    assert!(
+        heat_rel_drift <= 1.0e-7,
+        "Rigid-lid divergence projection must preserve global heat content <= 1e-7: drift={heat_rel_drift:.3e}"
+    );
+
+    // During buoyant cylinder collapse:
+    // - APE drops strictly (converted to KE + Poincaré waves + irreversible mixing)
+    // - RPE increases strictly (delta_rpe_j > 0, rpe_mixing_rate_w > 0) capturing physical+numerical diapycnal mixing
+    // - Total KE remains strictly bounded by initial APE_0
+    assert!(
+        t1.ape_j >= 0.0 && t1.ape_j < t0.ape_0_j,
+        "Expected APE to decrease during collapse: ape0={:.3e}, ape1={:.3e}",
+        t0.ape_0_j,
+        t1.ape_j
+    );
+    assert!(
+        t1.delta_rpe_j > 0.0 && t1.rpe_mixing_rate_w > 0.0,
+        "Expected positive diapycnal mixing d(RPE)/dt > 0: dRPE={:.3e} J, M={:.3e} W",
+        t1.delta_rpe_j,
+        t1.rpe_mixing_rate_w
+    );
+    assert!(
+        total_ke1 > 0.0 && total_ke1 < t0.ape_0_j,
+        "Total KE ({:.3e} J) must be positive and bounded by APE_0 ({:.3e} J)",
+        total_ke1,
+        t0.ape_0_j
     );
 }

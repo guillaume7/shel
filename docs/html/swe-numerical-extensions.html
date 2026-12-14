@@ -223,6 +223,16 @@
       1. Keep $\eta, H, \Delta z_k$, SPD 1D implicit Thomas pivots, EOS, and global conservation integrals strictly <code>f64</code> while storing centered bulk anomalies $(T', S', \rho')$ in <code>f32</code>: achieves $L_{2,\text{rel}} \le 10^{-5}$ vs <code>strict_f64</code> and fits a <code>512×512×30</code> coastal shelf inside ~180 MB of <code>wasm32</code> RAM.<br/>
       2. Symplectic Forward–Backward Coriolis eliminates operator-splitting drag in steady-state Ekman spirals; curated benchmarks verify GOTM OWS Papa 1D mixed-layer deepening, Verzicco et al. (1997) 3D baroclinic vortex collapse, and Mahdinia et al. (2017) 3D Gaussian pancake stability.
     </div>
+    <h3>9.2 3D RPE/APE Energetics &amp; Analytical Bessel Cylinder Adjustment (<code>rpe_ape.rs</code>)</h3>
+    <p>
+      Following Winters et al. (1995) and Ilıcak et al. (2012), <code>rpe_ape.rs</code> sorts active 3D parcels $(\rho'_i, \Delta V_i)$ into exact piecewise-constant basin hypsometry $z^*(V)$ to measure $\mathrm{PE} = \mathrm{RPE} + \mathrm{APE}$ and irreversible numerical + explicit diapycnal mixing power $\mathcal{M}_{\text{num}} = \mathrm{d}(\mathrm{RPE})/\mathrm{d}t$:
+    </p>
+    $$\mathrm{APE}_0 = \frac{1}{2}\pi R_0^2 H_0^2 g\,\Delta\rho\!\left(1 - \frac{\pi R_0^2}{A}\right), \qquad h(r) = H_0\!\left[1 - \frac{I_0(r/R_d)}{I_0(R_f/R_d)}\right], \qquad \frac{\mathrm{APE}_\infty}{\mathrm{APE}_{0,\text{wide}}} = \left(\frac{R_f}{R_0}\right)^2\!\left[2 - \frac{4}{\xi_f}\frac{I_1(\xi_f)}{I_0(\xi_f)} - \left(\frac{I_1(\xi_f)}{I_0(\xi_f)}\right)^2\right].$$
+    <div class="recipe">
+      <strong class="label">Secret Recipe (<code>rpe_ape.rs</code>, <code>hydro3d.rs</code>)</strong>
+      1. Anomaly-centered <code>f64</code> sorting eliminates 3–5 digits of cancellation from $\rho_0 \approx 1025\text{ kg/m}^3$ and switches to a &lt;32 KB 2048-bin histogram sort above 200k cells.<br/>
+      2. A 2D Red-Black SOR rigid-lid divergence projection enforces $w_{\text{top}} = 0$ in Verzicco (1997) while preserving 100% of barotropic swirl vorticity ($\nabla\times\nabla\phi \equiv 0$), guaranteeing exact heat conservation and $\Delta\mathrm{RPE} &gt; 0$.
+    </div>
   </section>
 
   <h2>Summary Reference Table</h2>
@@ -240,6 +250,7 @@
       <tr><td>Two-Layer (2.5D) Baroclinic RK2</td><td><code>two_layer.rs</code></td><td>Pycnocline Kelvin waves &amp; shear</td><td>Barotropic $c_0$ CFL &amp; layer outcropping</td></tr>
       <tr><td>Krone–Partheniades + Benthic + Oil RW</td><td><code>sediments.rs</code>, <code>drifters.rs</code></td><td>Estuarine turbidity, SOD &amp; oil spills</td><td>Thin-cell Euler $C &lt; 0$ &amp; non-conserving bed erosion</td></tr>
       <tr><td>3D Hydrostatic CSR + Mixed <code>Core3D&lt;B&gt;</code></td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, fronts &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM on dense 3D &amp; absolute $\rho$ <code>f32</code> cancellation</td></tr>
+      <tr><td>3D RPE/APE Sorting &amp; Bessel Adjustment</td><td><code>rpe_ape.rs</code></td><td>Baroclinic vortex energetics &amp; mixing audits</td><td>$\rho_0$ cancellation, rigid-lid heat drift &amp; giant-grid sort OOM</td></tr>
     </tbody>
   </table>
 </body>

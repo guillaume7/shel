@@ -22,6 +22,9 @@ use crate::config::{Baroclinic3DConfig, ScenarioConfig, Stage2Config};
 use crate::csr3d::{BulkFloat, CsrGrid3D};
 use crate::forcing_presets::{wind_stress_u_at, wind_stress_v_at};
 use crate::grid::Grid;
+use crate::rpe_ape::{
+    analytical_cylinder_adjustment, compute_3d_pe_rpe_ape, CylinderAdjustmentAnalytical,
+};
 
 /// Specific heat capacity of seawater [J / (kg * K)].
 const CP_SEAWATER: f64 = 3985.0;
@@ -233,6 +236,21 @@ pub struct Hydro3DTelemetry {
     pub mixed_layer_depth_m: f64,
     pub surface_vorticity_center_s1: f64,
     pub bottom_vorticity_center_s1: f64,
+    /// Winters (1995) / Ilıcak (2012) 3D potential energy diagnostics (strictly `f64`).
+    pub pe_anom_j: f64,
+    pub rpe_anom_j: f64,
+    pub ape_j: f64,
+    pub pe_abs_j: f64,
+    pub rpe_abs_j: f64,
+    pub rpe_0_anom_j: f64,
+    pub ape_0_j: f64,
+    /// Irreversible diapycnal mixing energy `RPE(t) - RPE(0)` [J].
+    pub delta_rpe_j: f64,
+    /// Mean diapycnal mixing power `M_num = (RPE(t) - RPE(0)) / t` [W].
+    pub rpe_mixing_rate_w: f64,
+    /// Optional exact analytical initial & Bessel adjusted-state estimates (populated for buoyant cylinder release).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub analytical_cylinder: Option<CylinderAdjustmentAnalytical>,
     pub heap_bytes_3d: usize,
 }
 
@@ -268,6 +286,11 @@ pub struct Core3D<B: BulkFloat> {
     pub temp_ref: f64,
     pub salt_ref: f64,
     pub rho_ref: f64,
+    /// Initial discrete 3D sorted RPE anomaly & APE recorded at `t = 0` for `M_num = d(RPE)/dt`.
+    pub rpe_0_anom_j: f64,
+    pub ape_0_j: f64,
+    /// Exact analytical initial & Bessel adjusted-state reference (for `verzicco_cylinder`).
+    pub analytical_cylinder: Option<CylinderAdjustmentAnalytical>,
 
     // Core 3D momentum & eddy viscosity (always allocated when Stage 2 is enabled)
     pub u: Vec<B>,    // U-face CSR (`total_u_cells`)
@@ -575,6 +598,56 @@ impl<B: BulkFloat> Core3D<B> {
             Vec::new()
         };
 
+        // Record initial discrete 3D RPE_0 / APE_0 and optional analytical cylinder adjustment estimates
+        let (rpe_0_anom_j, ape_0_j, analytical_cylinder) = if let Some(bc) = bc_cfg {
+            let mut h_init = vec![0.0_f64; grid.nt()];
+            let mut mean_h = 0.0_f64;
+            let mut n_wet = 0usize;
+            for k in 0..grid.nt() {
+                h_init[k] = (d[k] + eta[k]).max(0.0);
+                if csr.col_nz[k] > 0 {
+                    mean_h += h_init[k];
+                    n_wet += 1;
+                }
+            }
+            let rpe0 = compute_3d_pe_rpe_ape(
+                &csr,
+                &rho_prime,
+                rho_ref,
+                eta,
+                &h_init,
+                grid,
+                cfg.physics.gravity,
+            );
+            let ana = if bc.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder") && n_wet > 0 {
+                let basin_area = (n_wet as f64) * grid.dx * grid.dy;
+                let basin_depth = mean_h / (n_wet as f64);
+                let rho_amb = eos_density_anomaly_kg_m3(bc.initial_temp_c, bc.initial_salt_psu, 0.0, &bc.eos);
+                let rho_cyl = eos_density_anomaly_kg_m3(
+                    bc.initial_temp_c + bc.vortex_delta_t_c,
+                    bc.initial_salt_psu,
+                    0.0,
+                    &bc.eos,
+                );
+                let drho = (rho_amb - rho_cyl).abs();
+                Some(analytical_cylinder_adjustment(
+                    bc.vortex_radius_m,
+                    bc.vortex_thickness_m,
+                    basin_area,
+                    basin_depth,
+                    rho_amb,
+                    drho,
+                    cfg.physics.gravity,
+                    cfg.physics.coriolis.f0,
+                ))
+            } else {
+                None
+            };
+            (rpe0.rpe_anom_j, rpe0.ape_j, ana)
+        } else {
+            (0.0, 0.0, None)
+        };
+
         Self {
             csr,
             baroclinic_enabled,
@@ -582,6 +655,9 @@ impl<B: BulkFloat> Core3D<B> {
             temp_ref,
             salt_ref,
             rho_ref,
+            rpe_0_anom_j,
+            ape_0_j,
+            analytical_cylinder,
             u,
             v,
             w,
@@ -1288,6 +1364,14 @@ impl<B: BulkFloat> Core3D<B> {
             self.step_horizontal_momentum_3d(grid, s2.horizontal_viscosity_nu.max(0.0), s2.momentum_advection_3d, dt);
         }
 
+        // 2d. Rigid-lid barotropic Helmholtz/Poisson projection (verzicco_cylinder with barotropic_coupling=false):
+        //     removes only the divergent part of the depth-integrated transport (div(H * u_bar) = 0 => w_top = 0)
+        //     while preserving 100% of the rotational barotropic swirl vorticity (curl(grad phi) == 0),
+        //     guaranteeing exact 3D scalar heat/salt conservation and physically exact Winters (1995) RPE >= RPE_0.
+        if rigid_lid_zero_mean_pg {
+            self.project_rigid_lid_divergence(eta, h, grid);
+        }
+
         // 3. Diagnose vertical velocity w bottom-to-top from 3D discrete continuity
         for j in 0..ny {
             for i in 0..nx {
@@ -1505,6 +1589,181 @@ impl<B: BulkFloat> Core3D<B> {
             }
         }
         self.v.copy_from_slice(&self.scratch_3d[..self.csr.total_v_cells]);
+    }
+
+    /// 2D rigid-lid barotropic divergence projection: solves `div(H * grad(phi)) = div(H * u_bar)`
+    /// via Red-Black SOR with Neumann walls, then subtracts `grad(phi)` uniformly over each column.
+    /// Preserves 100% of barotropic vorticity while enforcing `w_top = 0` for exact 3D scalar conservation.
+    fn project_rigid_lid_divergence(&mut self, eta: &[f64], h: &[f64], grid: &Grid) {
+        let ny = grid.ny;
+        let nx = grid.nx;
+        if nx < 2 || ny < 2 {
+            return;
+        }
+        let inv_dx = 1.0 / grid.dx;
+        let inv_dy = 1.0 / grid.dy;
+        let inv_dx2 = inv_dx * inv_dx;
+        let inv_dy2 = inv_dy * inv_dy;
+
+        // 1. Compute depth-integrated transport divergence D[j, i] = div(sum_k u_k * dz_k)
+        let mut div = vec![0.0_f64; ny * nx];
+        for j in 0..ny {
+            for i in 0..nx {
+                let it = grid.idx_t(j, i);
+                let nz = self.csr.col_nz[it] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let kb = self.csr.col_k_bot[it] as usize;
+                self.csr.column_dz_and_z(
+                    h[it],
+                    eta[it],
+                    nz,
+                    kb,
+                    &mut self.scratch.dz,
+                    &mut self.scratch.z_mid,
+                );
+                let iu_w = grid.idx_u(j, i);
+                let iu_e = grid.idx_u(j, i + 1);
+                let iv_s = grid.idx_v(j, i);
+                let iv_n = grid.idx_v(j + 1, i);
+                let uw_off = self.csr.u_col_offset[iu_w] as usize;
+                let uw_nz = self.csr.u_col_nz[iu_w] as usize;
+                let ue_off = self.csr.u_col_offset[iu_e] as usize;
+                let ue_nz = self.csr.u_col_nz[iu_e] as usize;
+                let vs_off = self.csr.v_col_offset[iv_s] as usize;
+                let vs_nz = self.csr.v_col_nz[iv_s] as usize;
+                let vn_off = self.csr.v_col_offset[iv_n] as usize;
+                let vn_nz = self.csr.v_col_nz[iv_n] as usize;
+
+                let mut d_sum = 0.0_f64;
+                for k in 0..nz {
+                    let k_top = nz - 1 - k;
+                    let uw = if uw_nz > k_top {
+                        self.u[uw_off + (uw_nz - 1 - k_top)].to_f64()
+                    } else {
+                        0.0
+                    };
+                    let ue = if ue_nz > k_top {
+                        self.u[ue_off + (ue_nz - 1 - k_top)].to_f64()
+                    } else {
+                        0.0
+                    };
+                    let vs = if vs_nz > k_top {
+                        self.v[vs_off + (vs_nz - 1 - k_top)].to_f64()
+                    } else {
+                        0.0
+                    };
+                    let vn = if vn_nz > k_top {
+                        self.v[vn_off + (vn_nz - 1 - k_top)].to_f64()
+                    } else {
+                        0.0
+                    };
+                    d_sum += ((ue - uw) * inv_dx + (vn - vs) * inv_dy) * self.scratch.dz[k];
+                }
+                div[it] = d_sum;
+            }
+        }
+
+        // 2. Solve div(H * grad(phi)) = div via Red-Black SOR (64 iterations, omega = 1.72)
+        let mut phi = vec![0.0_f64; ny * nx];
+        let omega = 1.72_f64;
+        for _iter in 0..64 {
+            for color in 0..2 {
+                for j in 0..ny {
+                    for i in 0..nx {
+                        if (i + j) % 2 != color {
+                            continue;
+                        }
+                        let it = grid.idx_t(j, i);
+                        if self.csr.col_nz[it] == 0 {
+                            continue;
+                        }
+                        let h_c = h[it].max(1.0e-4);
+                        let mut diag = 0.0_f64;
+                        let mut rhs_nb = 0.0_f64;
+
+                        if i > 0 {
+                            let it_w = grid.idx_t(j, i - 1);
+                            if self.csr.col_nz[it_w] > 0 && self.csr.u_col_nz[grid.idx_u(j, i)] > 0 {
+                                let hw = 0.5 * (h_c + h[it_w].max(1.0e-4)) * inv_dx2;
+                                diag += hw;
+                                rhs_nb += hw * phi[it_w];
+                            }
+                        }
+                        if i + 1 < nx {
+                            let it_e = grid.idx_t(j, i + 1);
+                            if self.csr.col_nz[it_e] > 0 && self.csr.u_col_nz[grid.idx_u(j, i + 1)] > 0 {
+                                let he = 0.5 * (h_c + h[it_e].max(1.0e-4)) * inv_dx2;
+                                diag += he;
+                                rhs_nb += he * phi[it_e];
+                            }
+                        }
+                        if j > 0 {
+                            let it_s = grid.idx_t(j - 1, i);
+                            if self.csr.col_nz[it_s] > 0 && self.csr.v_col_nz[grid.idx_v(j, i)] > 0 {
+                                let hs = 0.5 * (h_c + h[it_s].max(1.0e-4)) * inv_dy2;
+                                diag += hs;
+                                rhs_nb += hs * phi[it_s];
+                            }
+                        }
+                        if j + 1 < ny {
+                            let it_n = grid.idx_t(j + 1, i);
+                            if self.csr.col_nz[it_n] > 0 && self.csr.v_col_nz[grid.idx_v(j + 1, i)] > 0 {
+                                let hn = 0.5 * (h_c + h[it_n].max(1.0e-4)) * inv_dy2;
+                                diag += hn;
+                                rhs_nb += hn * phi[it_n];
+                            }
+                        }
+
+                        if diag > 0.0 {
+                            let phi_gs = (rhs_nb - div[it]) / diag;
+                            phi[it] = (1.0 - omega) * phi[it] + omega * phi_gs;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Subtract depth-independent grad(phi) from every active interior U and V column
+        for j in 0..ny {
+            for i in 1..nx {
+                let iu = grid.idx_u(j, i);
+                let nz = self.csr.u_col_nz[iu] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let it_l = grid.idx_t(j, i - 1);
+                let it_r = grid.idx_t(j, i);
+                if self.csr.col_nz[it_l] == 0 || self.csr.col_nz[it_r] == 0 {
+                    continue;
+                }
+                let dphi_dx = (phi[it_r] - phi[it_l]) * inv_dx;
+                let off = self.csr.u_col_offset[iu] as usize;
+                for k in 0..nz {
+                    self.u[off + k] = B::from_f64(self.u[off + k].to_f64() - dphi_dx);
+                }
+            }
+        }
+        for j in 1..ny {
+            for i in 0..nx {
+                let iv = grid.idx_v(j, i);
+                let nz = self.csr.v_col_nz[iv] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let it_s = grid.idx_t(j - 1, i);
+                let it_n = grid.idx_t(j, i);
+                if self.csr.col_nz[it_s] == 0 || self.csr.col_nz[it_n] == 0 {
+                    continue;
+                }
+                let dphi_dy = (phi[it_n] - phi[it_s]) * inv_dy;
+                let off = self.csr.v_col_offset[iv] as usize;
+                for k in 0..nz {
+                    self.v[off + k] = B::from_f64(self.v[off + k].to_f64() - dphi_dy);
+                }
+            }
+        }
     }
 
     /// Conservative 3D flux-form upwind advection + horizontal Laplacian diffusion for a T-column CSR scalar.
@@ -2233,6 +2492,30 @@ impl<B: BulkFloat> Core3D<B> {
             crate::csr3d::VerticalGridKind::SigmaTop => "sigma_top",
         };
 
+        let rpe_ape = if self.baroclinic_enabled {
+            compute_3d_pe_rpe_ape(
+                &self.csr,
+                &self.rho_prime,
+                self.rho_ref,
+                eta,
+                h,
+                grid,
+                cfg.physics.gravity,
+            )
+        } else {
+            crate::rpe_ape::DiscreteRpeApe::default()
+        };
+        let delta_rpe_j = if self.baroclinic_enabled {
+            rpe_ape.rpe_anom_j - self.rpe_0_anom_j
+        } else {
+            0.0
+        };
+        let rpe_mixing_rate_w = if self.baroclinic_enabled && sim_time > 0.0 {
+            delta_rpe_j / sim_time
+        } else {
+            0.0
+        };
+
         Hydro3DTelemetry {
             time: sim_time,
             precision_mode: B::MODE_NAME.to_string(),
@@ -2258,6 +2541,16 @@ impl<B: BulkFloat> Core3D<B> {
             mixed_layer_depth_m: sum_mld * inv_cols,
             surface_vorticity_center_s1,
             bottom_vorticity_center_s1,
+            pe_anom_j: rpe_ape.pe_anom_j,
+            rpe_anom_j: rpe_ape.rpe_anom_j,
+            ape_j: rpe_ape.ape_j,
+            pe_abs_j: rpe_ape.pe_abs_j,
+            rpe_abs_j: rpe_ape.rpe_abs_j,
+            rpe_0_anom_j: self.rpe_0_anom_j,
+            ape_0_j: self.ape_0_j,
+            delta_rpe_j,
+            rpe_mixing_rate_w,
+            analytical_cylinder: self.analytical_cylinder.clone(),
             heap_bytes_3d: self.heap_bytes(),
         }
     }

@@ -24,7 +24,7 @@ const EXPECTED_SEED_IDS = [
   'tutorial/lexicon-and-sharing',
   'tutorial/use-case-modeling-workflow',
   'tutorial/data-extraction-guide',
-  // 7 GFD Science Notes
+  // 9 GFD Science Notes
   'science/shallow-water-equations',
   'science/geostrophic-adjustment-rossby-radius',
   'science/potential-vorticity-conservation',
@@ -32,6 +32,8 @@ const EXPECTED_SEED_IDS = [
   'science/wind-setup-and-bottom-drag',
   'science/tidal-forcing-and-shoaling',
   'science/coastal-wetting-and-drying',
+  'science/hydrostatic-3d-papa-verzicco-mahdinia',
+  'science/rpe-ape-baroclinic-energetics',
   // 6 Numerical Methods & SHEL Secret Recipes
   'numerics/arakawa-c-grid-staggering',
   'numerics/leapfrog-and-robert-asselin',
@@ -122,11 +124,11 @@ describe('wikilinks & slug normalization', () => {
   });
 });
 
-describe('seedKnowledge integrity (24 curated notes)', () => {
-  it('contains all 24 expected seed notes across the 4 learning tracks', () => {
-    expect(SEED_NOTES).toHaveLength(24);
+describe('seedKnowledge integrity (26 curated notes)', () => {
+  it('contains all 26 expected seed notes across the 4 learning tracks', () => {
+    expect(SEED_NOTES).toHaveLength(26);
     const ids = new Set(SEED_NOTES.map((n) => n.id));
-    expect(ids.size).toBe(24);
+    expect(ids.size).toBe(26);
     for (const expectedId of EXPECTED_SEED_IDS) {
       expect(ids.has(expectedId)).toBe(true);
     }
@@ -142,11 +144,11 @@ describe('seedKnowledge integrity (24 curated notes)', () => {
 
     expect(spaceTutorials).toHaveLength(7);
     expect(curriculumLessons).toHaveLength(4);
-    expect(scienceNotes).toHaveLength(7);
+    expect(scienceNotes).toHaveLength(9);
     expect(numericsNotes).toHaveLength(6);
   });
 
-  it('has ZERO broken internal [[wikilinks]] across all 24 seed notes', () => {
+  it('has ZERO broken internal [[wikilinks]] across all 26 seed notes', () => {
     const validIds = new Set(SEED_NOTES.map((n) => normalizeNoteSlug(n.id)));
     const broken: Array<{ from: string; to: string }> = [];
 
@@ -198,6 +200,24 @@ describe('BM25 lexical search engine', () => {
     expect(hits[0]?.note.id).toBe('numerics/open-boundary-conditions-flather-gwe');
   });
 
+  it('ranks science/rpe-ape-baroclinic-energetics top-3 for "RPE APE reference potential energy Bessel Verzicco"', async () => {
+    const store = createSecondBrainStore({ useMemoryOnly: true });
+    await store.init();
+
+    const hits = await store.search('RPE APE reference potential energy Bessel Verzicco', 5);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0]?.note.id).toBe('science/rpe-ape-baroclinic-energetics');
+  });
+
+  it('ranks science/hydrostatic-3d-papa-verzicco-mahdinia top-3 for "OWS Papa GOTM Mahdinia 3D hydrostatic"', async () => {
+    const store = createSecondBrainStore({ useMemoryOnly: true });
+    await store.init();
+
+    const hits = await store.search('OWS Papa GOTM Mahdinia 3D hydrostatic', 5);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0]?.note.id).toBe('science/hydrostatic-3d-papa-verzicco-mahdinia');
+  });
+
   it('weights title (3.0x) > tags (2.5x) > bodyMarkdown (1.0x)', () => {
     const base = {
       category: 'user_note' as const,
@@ -244,13 +264,13 @@ describe('BM25 lexical search engine', () => {
 });
 
 describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-trip', () => {
-  it('hydrates 24 seed notes non-destructively and preserves user/assistant notes on resetSeedNotes()', async () => {
+  it('hydrates 26 seed notes non-destructively and preserves user/assistant notes on resetSeedNotes()', async () => {
     const storageKey = `test-brain-${Date.now()}-${Math.random()}`;
     const store1 = createSecondBrainStore({ storageKey });
     await store1.init();
 
     const initial = await store1.listNotes();
-    expect(initial).toHaveLength(24);
+    expect(initial).toHaveLength(26);
 
     // User creates a personal note linking to a seed note
     const custom = await store1.upsertNote({
@@ -349,7 +369,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
 
     // 1. Obsidian Markdown files round-trip
     const mdFiles = await sourceStore.exportObsidianMarkdownFiles();
-    expect(mdFiles.length).toBe(25);
+    expect(mdFiles.length).toBe(SEED_NOTES.length + 1);
     const customFile = mdFiles.find((f) => f.path === 'user/roundtrip-note.md');
     expect(customFile).toBeDefined();
     expect(customFile!.content).toContain('---');
@@ -362,7 +382,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
 
     const targetStoreMd = createSecondBrainStore({ useMemoryOnly: true });
     const resMd = await targetStoreMd.importBundle(mdFiles);
-    expect(resMd.imported).toBe(25);
+    expect(resMd.imported).toBe(SEED_NOTES.length + 1);
     const roundtripped = await targetStoreMd.getNote('user/roundtrip-note');
     expect(roundtripped?.title).toBe('Roundtrip: "Quotes" & Math');
     expect(roundtripped?.pinned).toBe(true);
@@ -384,7 +404,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
     const json = await sourceStore.exportBundleJson();
     const targetStoreJson = createSecondBrainStore({ useMemoryOnly: true });
     const resJson = await targetStoreJson.importBundle(json);
-    expect(resJson.imported).toBe(25);
+    expect(resJson.imported).toBe(SEED_NOTES.length + 1);
     const fromJson = await targetStoreJson.getNote('user/roundtrip-note');
     expect(fromJson?.scenarioHash).toBe('#scenario=abc123');
 
@@ -408,7 +428,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
     });
     await store.init();
     const notes = await store.listNotes();
-    expect(notes).toHaveLength(25);
+    expect(notes).toHaveLength(SEED_NOTES.length + 1);
     expect(await store.getNote('tutorial/twin-diff-extension')).not.toBeNull();
   });
 });
@@ -508,7 +528,7 @@ describe('brain.* AI Handles (CONTRACTS_AI.md)', () => {
       download: true,
     });
     expect(exportRes.ok).toBe(true);
-    expect((exportRes.data as { fileCount: number }).fileCount).toBe(26);
+    expect((exportRes.data as { fileCount: number }).fileCount).toBe(SEED_NOTES.length + 2);
     expect(onTriggerDownload).toHaveBeenCalledTimes(1);
   });
 });

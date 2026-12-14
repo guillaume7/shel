@@ -4,14 +4,14 @@ import type { BrainNoteUpsertInput } from '../../contracts';
  * Semantic schema version for built-in SHEL Second Brain seed knowledge.
  * Bump when canonical seed notes are meaningfully updated.
  */
-export const SEED_SCHEMA_VERSION = 'shel-brain-seed/v1';
+export const SEED_SCHEMA_VERSION = 'shel-brain-seed/v2';
 
-export const SEED_TIMESTAMP = '2026-12-03T00:00:00.000Z';
+export const SEED_TIMESTAMP = '2026-12-13T00:00:00.000Z';
 
 /**
- * 24 curated, interlinked seed notes covering:
+ * 26 curated, interlinked seed notes covering:
  * - 7 Space Tutorials (referencing canonical `data-shel-handle` UI controls)
- * - 7 GFD Science Notes
+ * - 9 GFD Science Notes (incl. 3D hydrostatic benchmarks & RPE/APE energetics)
  * - 6 Numerical Methods & SHEL Secret Recipes
  * - 4 Interactive Curriculum Lessons (tag: `'curriculum'`)
  */
@@ -73,7 +73,7 @@ The **Model Builder** (\`nav.tab.builder\`) lets you compose any barotropic shal
 
 ## 1. Scenario Presets (\`builder.presets\`)
 
-Start from curated benchmark presets such as **IC-B: Gaussian Surface Wave (Geostrophic Adjustment)**, **IC-G: Geostrophic Gyre**, **M2 Coastal Tide**, or **Sloping Beach Runup**. Selecting a preset populates the grid, bathymetry, physics, and boundary compass consistently.
+Start from curated benchmark presets such as **IC-B: Gaussian Surface Wave (Geostrophic Adjustment)**, **IC-G: Geostrophic Gyre**, **M2 Coastal Tide**, **Sloping Beach Runup**, or SHEL \`v3.0\` full 3D hydrostatic presets (**OWS Papa 1D Vertical Mixing**, **Verzicco 1997 3D Baroclinic Vortex Collapse**, **Mahdinia 2017 3D Gaussian Pancake Vortex** — see [[science/hydrostatic-3d-papa-verzicco-mahdinia]] and [[science/rpe-ape-baroclinic-energetics]]). Selecting a preset populates the grid, bathymetry, physics, and boundary compass consistently.
 
 ## 2. Grid & Time Integration (\`builder.grid\`, \`builder.time\`, \`builder.cfl-banner\`)
 
@@ -513,6 +513,109 @@ On gently sloping beaches, estuaries, and tidal flats, the moving shoreline cros
 - Pair wetting & drying with a \`sloping_beach\` bathymetry preset and either a \`plane_wave\`, \`dam_break\`, or harmonic $M_2$ tide (see [[science/tidal-forcing-and-shoaling]]).
 - Monitor **Domain Volume** in \`telemetry.charts\` (\`nav.tab.telemetry\`): a healthy wetting-and-drying run conserves volume cleanly when all boundaries are closed.
 - If thin shoreline cells oscillate, slightly increase \`hDry\` or bottom drag, or reduce \`dt\` (see [[numerics/cfl-stability-criterion]] and [[numerics/troubleshooting-blowups]]).`,
+  },
+
+  {
+    id: 'science/hydrostatic-3d-papa-verzicco-mahdinia',
+    title: '3D Hydrostatic CSR Engine: OWS Papa, Verzicco (1997) & Mahdinia (2017)',
+    category: 'science',
+    tags: [
+      'science',
+      'gfd',
+      'hydrostatic-3d',
+      'csr',
+      'ows-papa',
+      'gotm',
+      'verzicco',
+      'mahdinia',
+      'baroclinic-vortex',
+      'ekman',
+      'mixed-precision',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Full 3D Hydrostatic Engine & Peer-Reviewed Baroclinic Benchmarks
+
+SHEL \`v3.0\` extends the 2D/2.5D shallow-water solver with a browser-executable **full 3D hydrostatic primitive-equation engine** (\`csr3d.rs\`, \`hydro3d.rs\`) compiled with \`+simd128\` WebAssembly:
+
+$$\\frac{\\partial \\mathbf{u}}{\\partial t} + f\\hat{\\mathbf{k}}\\times\\mathbf{u} = -g\\nabla_H\\eta - \\frac{g}{\\rho_0}\\nabla_H\\!\\int_z^{\\eta}\\rho'(T,S)\\,dz' + \\frac{\\partial}{\\partial z}\\!\\left(\\nu_V\\frac{\\partial \\mathbf{u}}{\\partial z}\\right), \\qquad \\frac{\\partial w}{\\partial z} = -\\nabla_H\\cdot\\mathbf{u}$$
+
+## Column-First CSR Packing & Mixed Precision (\`Core3D<B>\`)
+
+- **Active-Water CSR Packing**: Stores only wet cells contiguously from seabed ($k=0$) to surface ($k=n_z-1$), skipping land columns and below-seabed Cartesian layers so a \`512×512×30\` coastal shelf fits in ~\`180 MB\` of \`wasm32\` RAM.
+- **Centered Anomaly Mixed Precision (\`mixed_f64_f32\`)**: Bulk 3D arrays store centered \`f32\` anomalies $(T', S', \\rho')$ relative to exact \`f64\` references $(T_{\\text{ref}}, S_{\\text{ref}}, \\rho_{\\text{ref}})$, while $\\eta, H, \\Delta z_k$, EOS polynomials, SPD 1D implicit vertical Thomas diffusion solves, and global integrals stay strictly \`f64\` ($L_{2,\\text{rel}} \\le 10^{-5}$ vs \`strict_f64\`).
+- **Symplectic Forward–Backward Coriolis**: Cancels $\\Delta t$ identically in steady-state Ekman spirals ($-45^\\circ$ surface deflection, $V_E = -\\tau_x/(\\rho_0 f)$).
+
+## Curated 1D & 3D Peer-Reviewed Presets
+
+1. **OWS Papa (\`50°N, 145°W\`, GOTM \`ows_papa\`)**: 1D 50-layer open-ocean column ($H = 250\\text{ m}$) with Patankar-positive **GOTM $k\\text{–}\\varepsilon$** mixing, storm wind ($14\\text{ m/s}$), surface cooling ($-200\\text{ W/m}^2$), and Jerlov Type I solar penetration $I(z) = I_0(0.58 e^{z/0.35} + 0.42 e^{z/23})$. Tracks mixed-layer deepening and exact surface heat/salt budgets.
+2. **Verzicco, Lalli & Campana (1997)** (*Phys. Fluids* 9:419–432) / **Griffiths & Linden (1981)**: 3D collapse of a buoyant cylinder ($R_0 \\approx R_d$, $h_0/H = 0.5$, mode-2 azimuthal seed) under rigid-lid divergence projection ($\\nabla_H\\cdot(H\\bar{\\mathbf{u}}) = 0$). Radial slumping spins up an **anticyclonic upper core** ($\\zeta_{\\text{surf}} < 0$), a **cyclonic lower counter-vortex** ($\\zeta_{\\text{bot}} > 0$), and **bottom-Ekman baroclinic-to-barotropic mode conversion**. Quantify energy conversion & numerical mixing with [[science/rpe-ape-baroclinic-energetics]].
+3. **Mahdinia, Hassanzadeh, Marcus & Jiang (2017)** (*J. Fluid Mech.* 824:97–134): 3D Gaussian anticyclonic pancake vortex $p'(r,z) = p_0\\exp(-r^2/L^2 - (z-z_c)^2/H_v^2)$ in exact hydrostatic biconvex density balance ($\\rho' = -\\frac{1}{g}\\partial_z p'$) and thermal-wind swirl ($v_\\theta = \\frac{1}{\\rho_0 f_0}\\partial_r p'$) in a continuously stratified rotating Boussinesq fluid.
+
+See [[science/geostrophic-adjustment-rossby-radius]], [[science/rpe-ape-baroclinic-energetics]], and [[tutorial/model-builder-space]].`,
+  },
+
+  {
+    id: 'science/rpe-ape-baroclinic-energetics',
+    title: '3D RPE, APE, Numerical Mixing & Analytical Bessel Cylinder Adjustment',
+    category: 'science',
+    tags: [
+      'science',
+      'gfd',
+      'rpe',
+      'ape',
+      'reference-potential-energy',
+      'available-potential-energy',
+      'diapycnal-mixing',
+      'bessel',
+      'verzicco',
+      'winters-1995',
+      'ilicak-2012',
+      'burger-number',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# 3D Reference & Available Potential Energy (RPE/APE) & Analytical Cylinder Adjustment
+
+In 3D stratified baroclinic flows such as the **Verzicco (1997) / Griffiths & Linden (1981) buoyant cylinder collapse** ([[science/hydrostatic-3d-papa-verzicco-mahdinia]]), total potential energy decomposes into an unavailable background state and a dynamically releasable reservoir (Winters et al. 1995; Ilıcak et al. 2012):
+
+$$\\mathrm{PE} = \\mathrm{RPE} + \\mathrm{APE}, \\qquad \\mathrm{PE} = \\iiint_V g\\,\\rho\\,z\\,dV, \\qquad \\mathrm{RPE} = \\iiint_V g\\,\\rho\\,z^*(\\rho)\\,dV$$
+
+## 1. Discrete 3D Sorting Algorithm & Numerical Diapycnal Mixing (\`rpe_ape.rs\`)
+
+- **Adiabatic Sorting**: SHEL sorts all active 3D CSR fluid parcels $(\\rho'_i, \\Delta V_i)$ in descending density order ($\\rho'_{(1)} \\ge \\rho'_{(2)} \\ge \\dots \\ge \\rho'_{(N)}$) and stacks them from the deepest seabed upward through the exact piecewise-constant basin hypsometry $z^*(V_{\\text{cum}})$.
+- **Cancellation-Free Evaluation**: Computing \`peAnomJ\` and \`rpeAnomJ\` on centered anomalies $\\rho' = \\rho - \\rho_{\\text{ref}}$ avoids 3–5 digits of floating-point cancellation from the $\\approx 1025\\text{ kg/m}^3$ ambient offset.
+- **Irreversible Diapycnal Mixing Rate (Ilıcak et al. 2012)**: Under pure adiabatic stirring (waves, slumping, geostrophic adjustment), $\\mathrm{RPE}$ is invariant ($\\mathrm{d}(\\mathrm{RPE})/\\mathrm{d}t = 0$). Any positive drift directly quantifies combined explicit + spurious numerical diapycnal mixing:
+
+$$\\Delta\\mathrm{RPE}(t) = \\mathrm{RPE}(t) - \\mathrm{RPE}(0) \\ge 0, \\qquad \\mathcal{M}_{\\text{num}} = \\frac{\\mathrm{d}(\\mathrm{RPE})}{\\mathrm{d}t} \\;\\;[\\text{W}]$$
+
+## 2. Exact Analytical Initial State (Sharp Cylinder of Radius $R_0$, Depth $H_0$, Deficit $\\Delta\\rho$)
+
+In a flat-bottom rigid-lid basin of area $A$, depth $H$, ambient density $\\rho_2$, and cylinder volume $V_{\\text{cyl}} = \\pi R_0^2 H_0$ (sorted equilibrium layer thickness $h^* = V_{\\text{cyl}}/A$):
+
+$$\\mathrm{APE}_0 = \\frac{1}{2}\\pi R_0^2 H_0^2 g\\,\\Delta\\rho\\left(1 - \\frac{\\pi R_0^2}{A}\\right) \\xrightarrow{A \\gg \\pi R_0^2} \\frac{1}{2}\\rho_0 g' V_{\\text{cyl}} H_0$$
+
+## 3. Exact PV-Conserving 1.5-Layer Bessel Final Adjusted State
+
+With reduced gravity $g' = g\\Delta\\rho/\\rho_2$, internal Rossby radius $R_d = \\sqrt{g' H_0}/|f|$, and **Burger number** $Bu = (R_d/R_0)^2 = \\xi_0^{-2}$ (Gill 1982; McWilliams 1988; Verzicco et al. 1997), potential-vorticity conservation ($q = f/H_0$) and geostrophic balance ($f v_\\theta = g' \\partial h / \\partial r$) yield the exact axisymmetric anticyclonic lens profile on $r \\in [0, R_f]$:
+
+$$h(r) = H_0\\left[1 - \\frac{I_0(r/R_d)}{I_0(R_f/R_d)}\\right], \\qquad v_\\theta(r) = -\\sqrt{g' H_0}\\,\\frac{I_1(r/R_d)}{I_0(R_f/R_d)}$$
+
+The adjusted radius $\\xi_f = R_f/R_d$ solves exact volume conservation $\\xi_f^2 - 2\\xi_f I_1(\\xi_f)/I_0(\\xi_f) = \\xi_0^2$, and the final retained APE has an exact Lommel–Bessel closed form:
+
+$$\\frac{\\mathrm{APE}_\\infty}{\\mathrm{APE}_{0,\\text{wide}}} = \\left(\\frac{R_f}{R_0}\\right)^2\\left[1 - \\frac{4}{\\xi_f}\\frac{I_1(\\xi_f)}{I_0(\\xi_f)} + 1 - \\left(\\frac{I_1(\\xi_f)}{I_0(\\xi_f)}\\right)^2\\right], \\qquad \\Delta E_{\\text{wave}} = \\mathrm{APE}_{0,\\text{wide}} - (\\mathrm{APE}_\\infty + \\mathrm{KE}_\\infty)$$
+
+| Regime | $Bu = (R_d/R_0)^2$ | Exact $R_f / R_0$ | Center $h(0)/H_0$ | Energy Partition ($\\mathrm{APE}_\\infty$ / $\\mathrm{KE}_\\infty$ / Waves) |
+|---|---|---|---|---|
+| **Wide cylinder** | $Bu = 0.01$ ($R_0 = 10 R_d$) | $\\approx 1.10$ ($R_0 + R_d$) | $> 0.99$ | Rim-only adjustment; $>80\\%$ stays APE, $<5\\%$ KE |
+| **Transitional** | $Bu = 1.0$ ($R_0 = R_d$) | **$1.8865$** | **$0.5257$** | **$36.3\\%$ APE / $10.8\\%$ KE / $52.9\\%$ Poincaré waves** |
+| **Narrow plume** | $Bu = 25$ ($R_0 = 0.2 R_d$) | $\\approx 8^{1/4} Bu^{1/4}$ ($1.682\\sqrt{R_d/R_0}$) | $\\ll 1$ | Strong slumping; $>70\\%$ radiated as gravity waves |
+
+Every \`verzicco_cylinder\` run automatically publishes live \`peAnomJ\`, \`rpeAnomJ\`, \`apeJ\`, \`deltaRpeJ\`, \`rpeMixingRateW\`, and the complete \`analyticalCylinder\` object via \`hydro3d_telemetry_json()\`. Compare with 2D barotropic geostrophic adjustment in [[science/geostrophic-adjustment-rossby-radius]].`,
   },
 
   // =========================================================================

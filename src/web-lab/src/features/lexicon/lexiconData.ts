@@ -1660,6 +1660,32 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-hydro3d-csr', 'var-f-beta'],
   },
+  {
+    id: 'diag-rpe-ape',
+    title: '3D Reference & Available Potential Energy (RPE / APE) & Bessel Cylinder Adjustment',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{PE} = \mathrm{RPE} + \mathrm{APE}, \qquad \mathcal{M}_{\mathrm{num}} = \frac{\mathrm{d}(\mathrm{RPE})}{\mathrm{d}t}`,
+    staggerLocation: 'scalar',
+    summary:
+      'Winters et al. (1995) and Ilicak et al. (2012) adiabatic 3D parcel sorting into exact basin hypsometry z*(rho), quantifying available baroclinic energy, irreversible numerical + explicit diapycnal mixing power M_num, and exact 1.5-layer PV-conserving Bessel adjusted-state energetics for buoyant cylinder releases.',
+    equationsLatex: [
+      String.raw`\mathrm{PE} = \iiint_V g\,\rho\,z\,dV, \qquad \mathrm{RPE} = \iiint_V g\,\rho\,z^*(\rho)\,dV, \qquad \mathrm{APE} = \mathrm{PE} - \mathrm{RPE} \ge 0`,
+      String.raw`\mathrm{APE}_0 = \frac{1}{2}\pi R_0^2 H_0^2 g\,\Delta\rho\left(1 - \frac{\pi R_0^2}{A}\right) \xrightarrow{A \gg \pi R_0^2} \frac{1}{2}\rho_0 g' V_{\mathrm{cyl}} H_0`,
+      String.raw`h(r) = H_0\!\left[1 - \frac{I_0(r/R_d)}{I_0(R_f/R_d)}\right], \qquad v_\theta(r) = -\sqrt{g' H_0}\,\frac{I_1(r/R_d)}{I_0(R_f/R_d)}, \qquad \xi_f^2 - 2\xi_f\frac{I_1(\xi_f)}{I_0(\xi_f)} = \xi_0^2`,
+      String.raw`\frac{\mathrm{APE}_\infty}{\mathrm{APE}_{0,\mathrm{wide}}} = \left(\frac{R_f}{R_0}\right)^2\!\left[2 - \frac{4}{\xi_f}\frac{I_1(\xi_f)}{I_0(\xi_f)} - \left(\frac{I_1(\xi_f)}{I_0(\xi_f)}\right)^2\right], \qquad \Delta E_{\mathrm{wave}} = \mathrm{APE}_{0,\mathrm{wide}} - (\mathrm{APE}_\infty + \mathrm{KE}_\infty)`,
+    ],
+    numericalNotes: [
+      'Evaluated strictly in f64 on centered density anomalies rho\' = rho - rho_ref to eliminate 3-5 digits of floating-point cancellation from the ~1025 kg/m^3 ambient offset.',
+      'Uses exact O(N log N) sorting + piecewise-constant seabed hypsometry for N <= 200,000 cells and a <32 KB 2048-bin histogram sort for giant 512x512x30 grids.',
+      'In rigid-lid Verzicco (1997) cylinder collapse, a 2D Red-Black SOR barotropic divergence projection enforces w_top = 0 while preserving 100% of barotropic swirl vorticity, ensuring exact global heat conservation and strictly positive diapycnal mixing d(RPE)/dt > 0.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/rpe_ape.rs',
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/wasm-engine/tests/hydro3d_stage2_tests.rs',
+    ],
+    relatedIds: ['algo-hydro3d-csr', 'algo-ekman-vertical-mixing', 'eq-geostrophic', 'eq-two-layer-baroclinic'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1749,6 +1775,9 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'csr3d': 'algo-hydro3d-csr',
   'ekman': 'algo-ekman-vertical-mixing',
   'pacanowski-philander': 'algo-ekman-vertical-mixing',
+  'rpe': 'diag-rpe-ape',
+  'ape': 'diag-rpe-ape',
+  'rpe-ape': 'diag-rpe-ape',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

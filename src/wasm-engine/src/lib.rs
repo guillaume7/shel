@@ -26,6 +26,7 @@ pub mod momentum;
 pub mod multi_tracer;
 pub mod obc;
 pub mod rhs_diagnostics;
+pub mod rpe_ape;
 pub mod sediments;
 pub mod stepper;
 pub mod tidal_forcing;

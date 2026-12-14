@@ -217,3 +217,20 @@ Vertical turbulence closures include constant $\nu_V$, **Pacanowski–Philander 
 - **OWS Papa (`50°N, 145°W`, GOTM `ows_papa`):** 1D 50-layer water column ($H = 250\ \text{m}$) with GOTM $k\text{–}\varepsilon$ mixing, storm wind, surface cooling, and Jerlov Type I solar shortwave penetration $I(z) = I_0(0.58 e^{z/0.35} + 0.42 e^{z/23})$.
 - **Verzicco, Lalli & Campana (1997, *Phys. Fluids* 9:419–432):** 3D replication of Griffiths & Linden (1981) buoyant cylinder collapse ($R_0 \approx R_d$, $h_0/H = 0.5$): radial slump spins up an anticyclonic upper lens ($\zeta_{\text{surf}} < 0$), cyclonic lower counter-vortex ($\zeta_{\text{bot}} > 0$), and bottom-Ekman baroclinic-to-barotropic mode conversion.
 - **Mahdinia, Hassanzadeh, Marcus & Jiang (2017, *J. Fluid Mech.* 824:97–134):** 3D Gaussian anticyclonic pancake vortex $p'(r,z) = p_0\exp(-r^2/L^2 - (z-z_c)^2/H_v^2)$ in exact hydrostatic biconvex density balance ($\rho' = -\frac{1}{g}\partial_z p'$) and thermal-wind swirl ($v_\theta = \frac{1}{\rho_0 f_0}\partial_r p'$) inside a continuously stratified rotating Boussinesq fluid.
+
+### 9.2 3D Reference & Available Potential Energy (RPE/APE) and Analytical Cylinder Adjustment (`rpe_ape.rs`)
+Following Winters et al. (1995) and Ilıcak et al. (2012), total 3D potential energy splits into a sorted reference state ($\mathrm{RPE}$) and dynamically releasable available potential energy ($\mathrm{APE}$):
+
+$$\mathrm{PE} = \iiint_V g\,\rho\,z\,dV, \qquad \mathrm{RPE} = \iiint_V g\,\rho\,z^*(\rho)\,dV, \qquad \mathrm{APE} = \mathrm{PE} - \mathrm{RPE} \ge 0, \qquad \mathcal{M}_{\text{num}} = \frac{\mathrm{d}(\mathrm{RPE})}{\mathrm{d}t}.$$
+
+Because adiabatic waves and geostrophic adjustment leave $\mathrm{RPE}$ invariant, $\Delta\mathrm{RPE}(t) = \mathrm{RPE}(t) - \mathrm{RPE}(0) \ge 0$ directly diagnoses irreversible explicit + numerical diapycnal mixing. For a buoyant cylinder of radius $R_0$, thickness $H_0$, density deficit $\Delta\rho$, reduced gravity $g' = g\Delta\rho/\rho_2$, deformation radius $R_d = \sqrt{g' H_0}/|f|$, and Burger number $Bu = (R_d/R_0)^2 = \xi_0^{-2}$ in a flat-bottom basin of area $A$, exact initial $\mathrm{APE}_0$ and the PV-conserving 1.5-layer Bessel adjusted state ($r \in [0, R_f]$) are:
+
+$$\mathrm{APE}_0 = \frac{1}{2}\pi R_0^2 H_0^2 g\,\Delta\rho\left(1 - \frac{\pi R_0^2}{A}\right), \qquad h(r) = H_0\!\left[1 - \frac{I_0(r/R_d)}{I_0(R_f/R_d)}\right], \qquad v_\theta(r) = -\sqrt{g'H_0}\,\frac{I_1(r/R_d)}{I_0(R_f/R_d)},$$
+
+$$\xi_f^2 - 2\xi_f\frac{I_1(\xi_f)}{I_0(\xi_f)} = \xi_0^2, \qquad \frac{\mathrm{APE}_\infty}{\mathrm{APE}_{0,\text{wide}}} = \left(\frac{R_f}{R_0}\right)^2\!\left[2 - \frac{4}{\xi_f}\frac{I_1(\xi_f)}{I_0(\xi_f)} - \left(\frac{I_1(\xi_f)}{I_0(\xi_f)}\right)^2\right],$$
+
+with balanced swirl energy $\mathrm{KE}_\infty = \frac{1}{2}\rho_2\int_0^{R_f} h(r)v_\theta(r)^2 2\pi r\,dr$ and Poincaré gravity-wave radiation $\Delta E_{\text{wave}} = \mathrm{APE}_{0,\text{wide}} - (\mathrm{APE}_\infty + \mathrm{KE}_\infty)$.
+
+> **Secret Recipe (`rpe_ape.rs`, `hydro3d.rs`):**
+> 1. **Anomaly-centered `f64` sorting + hypsometry:** Sorting $(\rho'_i, \Delta V_i)$ avoids 3–5 digits of cancellation from $\rho_0 \approx 1025\ \text{kg/m}^3$. Grids with $N \le 200{,}000$ use exact $O(N\log N)$ sorting into exact piecewise-constant seabed hypsometry $z^*(V)$; giant `512×512×30` grids switch to a `< 32 KB` 2048-bin histogram sort so `wasm32` RAM stays `< 250 MB`.
+> 2. **Rigid-lid divergence projection for Verzicco (1997):** A 2D Red-Black SOR solve $\nabla_H\cdot(H\nabla_H\phi) = \nabla_H\cdot(H\bar{\mathbf{u}})$ enforces $w_{\text{top}} = 0$ (exact global heat/salt conservation) while preserving 100% of barotropic swirl vorticity ($\nabla\times\nabla\phi \equiv 0$), ensuring clean $\Delta\mathrm{RPE} > 0$.
