@@ -77,6 +77,7 @@ pub struct ShelEngine {
     sediments: Option<sediments::SedimentState>,
     hydro3d: Option<hydro3d::Hydro3DState>,
     f32_scratch: Vec<f32>,
+    f32_volume_scratch: Vec<f32>,
 }
 
 impl ShelEngine {
@@ -226,6 +227,7 @@ impl ShelEngine {
             sediments,
             hydro3d,
             f32_scratch: vec![0.0; nt],
+            f32_volume_scratch: Vec::new(),
         };
         engine.compute_diagnostics();
         engine
@@ -1068,6 +1070,29 @@ impl ShelEngine {
             Some(prof) => serde_json::to_string(&prof).unwrap_or_else(|_| "{}".to_string()),
             None => "null".to_string(),
         }
+    }
+
+    /// Wave 8 (`v3.1.0`): Number of vertical layers `nz_max` (`0` when 3D hydrostatic is disabled).
+    pub fn hydro3d_nz(&self) -> usize {
+        self.hydro3d.as_ref().map(|h3| h3.nz_max()).unwrap_or(0)
+    }
+
+    /// Wave 8 (`v3.1.0`): Pack full 3D volume `[nz][ny][nx]` as `f32` (`prop_id = 0..=8`) into scratch memory.
+    pub fn pack_hydro3d_volume_f32(&mut self, prop_id: u32) -> *const f32 {
+        let ok = self
+            .hydro3d
+            .as_ref()
+            .map(|h3| h3.pack_volume_f32(prop_id, &self.grid, &mut self.f32_volume_scratch))
+            .unwrap_or(false);
+        if !ok {
+            self.f32_volume_scratch.clear();
+        }
+        self.f32_volume_scratch.as_ptr()
+    }
+
+    /// Wave 8 (`v3.1.0`): Length of last packed 3D volume (`nz * ny * nx`, or `0` if disabled/oversized).
+    pub fn hydro3d_volume_f32_len(&self) -> usize {
+        self.f32_volume_scratch.len()
     }
 }
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Box, Eye, HelpCircle, Layers, RotateCcw, Sparkles, Wind } from 'lucide-react';
-import type { FieldKey, FrameEvent, TwoLayerConfig } from '../../contracts';
+import { Box, Eye, HelpCircle, Layers, RotateCcw, Ruler, Sparkles, Wind } from 'lucide-react';
+import type { FieldKey, FrameEvent, Hydro3DPropertyKey, TwoLayerConfig } from '../../contracts';
 import {
   COLORMAP_NAMES,
   computeFieldRange,
@@ -15,9 +15,27 @@ import {
   formatScientific,
   SURFACE_3D_FIELD_KEYS,
 } from './fieldMetadata';
-import { build3DQuiverSegments, build3DStreamlineSegments } from './surface3DVectorHelpers';
+import {
+  build3DIsosurfaceMesh,
+  build3DSliceCurtainMesh,
+  computeHydro3DVolumeRange,
+  extractHydro3DLayerSlice,
+  getHydro3DVolumeArray,
+  HYDRO3D_PROPERTY_KEYS,
+  HYDRO3D_PROPERTY_META,
+  sampleHydro3DVerticalSlice2D,
+} from './hydro3dVizHelpers';
+import {
+  build3DQuiverSegments,
+  build3DStreamlineSegments,
+  build3DVolumeQuiverSegments,
+  build3DVolumeStreamlineSegments,
+} from './surface3DVectorHelpers';
+import type { TransectEndpoints } from './telemetryStore';
 
 export type Layer3DDisplayMode = 'both' | 'l1' | 'l2';
+export type Hydro3DRenderMode = 'layers' | 'isosurface';
+export type Hydro3DLayerStackMode = 'stack' | 'single';
 
 export interface Surface3DViewportProps {
   nx: number;
@@ -34,6 +52,15 @@ export interface Surface3DViewportProps {
   twoLayer?: TwoLayerConfig | null;
   /** Optional callback notifying parent when 3D UV/streamline overlays need velocity fields streamed. */
   onVectorOverlayChange?: (enabled: boolean) => void;
+  /** Wave 8 v3.1: Full 3D hydrostatic/baroclinic rendering controls. */
+  stage2Enabled?: boolean;
+  hydro3dColorProp?: Hydro3DPropertyKey;
+  onChangeHydro3DColorProp?: (prop: Hydro3DPropertyKey) => void;
+  hydro3dIsoProp?: Hydro3DPropertyKey;
+  onChangeHydro3DIsoProp?: (prop: Hydro3DPropertyKey) => void;
+  hydro3dLayerK?: number;
+  sharedTransect?: TransectEndpoints | null;
+  onChangeTransect?: (next: TransectEndpoints | null) => void;
 }
 
 type CameraPreset = 'oblique' | 'top' | 'coastal';
@@ -160,6 +187,11 @@ interface SceneHandles {
   pycnoclineMesh: THREE.Mesh | null;
   pycnoclineMaterial: THREE.ShaderMaterial | null;
   pycLutTexture: THREE.DataTexture | null;
+  hydro3dLayerMeshes: THREE.Mesh[];
+  hydro3dIsoMesh: THREE.Mesh | null;
+  hydro3dIsoMaterial: THREE.ShaderMaterial | null;
+  hydro3dSliceMesh: THREE.Mesh | null;
+  hydro3dSliceMaterial: THREE.ShaderMaterial | null;
   quiversL1: THREE.LineSegments | null;
   streamlinesL1: THREE.LineSegments | null;
   quiversL2: THREE.LineSegments | null;
@@ -202,9 +234,64 @@ export function Surface3DViewport({
   onOpenLexicon,
   twoLayer = null,
   onVectorOverlayChange,
+  stage2Enabled = false,
+  hydro3dColorProp: controlledColorProp,
+  onChangeHydro3DColorProp,
+  hydro3dIsoProp: controlledIsoProp,
+  onChangeHydro3DIsoProp,
+  hydro3dLayerK = 0,
+  sharedTransect,
+  onChangeTransect,
 }: Surface3DViewportProps) {
   const twoLayerEnabled = Boolean(twoLayer?.enabled);
-  const descriptor = FIELD_DESCRIPTORS[activeField];
+  const hydro3dVol = frame?.hydro3dVolume ?? null;
+  const hydro3dActive = stage2Enabled && hydro3dVol !== null;
+
+  const [internalColorProp, setInternalColorProp] = useState<Hydro3DPropertyKey>('temp');
+  const [internalIsoProp, setInternalIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
+  const activeColorProp = controlledColorProp ?? internalColorProp;
+  const setActiveColorProp = useCallback(
+    (next: Hydro3DPropertyKey) => {
+      setInternalColorProp(next);
+      onChangeHydro3DColorProp?.(next);
+    },
+    [onChangeHydro3DColorProp],
+  );
+  const activeIsoProp = controlledIsoProp ?? internalIsoProp;
+  const setActiveIsoProp = useCallback(
+    (next: Hydro3DPropertyKey) => {
+      setInternalIsoProp(next);
+      onChangeHydro3DIsoProp?.(next);
+    },
+    [onChangeHydro3DIsoProp],
+  );
+
+  const [hydro3dRenderMode, setHydro3dRenderMode] = useState<Hydro3DRenderMode>('layers');
+  const [hydro3dStackMode, setHydro3dStackMode] = useState<Hydro3DLayerStackMode>('stack');
+  const [isoNormalizedLevel, setIsoNormalizedLevel] = useState<number>(0.45);
+  const [isoMultiShell, setIsoMultiShell] = useState<boolean>(false);
+  const [show3DSliceCurtain, setShow3DSliceCurtain] = useState<boolean>(false);
+  const [localSliceAxis, setLocalSliceAxis] = useState<'xz' | 'yz'>('xz');
+
+  const colorPropMeta = HYDRO3D_PROPERTY_META[activeColorProp];
+  const baseDescriptor = FIELD_DESCRIPTORS[activeField];
+  const descriptor = useMemo(
+    () =>
+      stage2Enabled
+        ? {
+            ...baseDescriptor,
+            label: colorPropMeta.label,
+            shortLabel: colorPropMeta.shortLabel,
+            symbol: colorPropMeta.symbol,
+            units: colorPropMeta.units,
+            defaultColormap: colorPropMeta.defaultColormap,
+            diverging: colorPropMeta.diverging,
+            lexiconId: colorPropMeta.lexiconId,
+          }
+        : baseDescriptor,
+    [baseDescriptor, colorPropMeta, stage2Enabled],
+  );
+
   const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
   const [exaggeration, setExaggeration] = useState<number>(40);
   const [waterOpacity, setWaterOpacity] = useState<number>(0.84);
@@ -221,7 +308,7 @@ export function Surface3DViewport({
   const waterYRef = useRef<Float32Array>(new Float32Array(0));
   const pycYRef = useRef<Float32Array>(new Float32Array(0));
   const bedScaleRef = useRef<number>(0.015);
-  const prevFieldRef = useRef<FieldKey>(activeField);
+  const prevFieldRef = useRef<string>(stage2Enabled ? `3d:${activeColorProp}` : activeField);
   const pvBaselineRef = useRef<Float32Array | null>(null);
   const pvAnomalyBufRef = useRef<Float32Array>(new Float32Array(0));
 
@@ -229,13 +316,25 @@ export function Surface3DViewport({
     onVectorOverlayChange?.(showQuivers3D || showStreamlines3D);
   }, [onVectorOverlayChange, showQuivers3D, showStreamlines3D]);
 
-  // Sync default colormap when activeField changes
+  // Auto-enable 3D slice curtain when user draws a transect on the 2D Map
   useEffect(() => {
-    if (prevFieldRef.current !== activeField) {
-      prevFieldRef.current = activeField;
-      setColormap(FIELD_DESCRIPTORS[activeField].defaultColormap);
+    if (stage2Enabled && sharedTransect) {
+      setShow3DSliceCurtain(true);
     }
-  }, [activeField]);
+  }, [sharedTransect, stage2Enabled]);
+
+  // Sync default colormap when activeField or 3D color property changes
+  useEffect(() => {
+    const token = stage2Enabled ? `3d:${activeColorProp}` : activeField;
+    if (prevFieldRef.current !== token) {
+      prevFieldRef.current = token;
+      setColormap(
+        stage2Enabled
+          ? HYDRO3D_PROPERTY_META[activeColorProp].defaultColormap
+          : FIELD_DESCRIPTORS[activeField].defaultColormap,
+      );
+    }
+  }, [activeColorProp, activeField, stage2Enabled]);
 
   // Compute physical aspect and nice vertical bedScale from bathymetry
   const domainGeomInfo = useMemo(() => {
@@ -372,6 +471,11 @@ export function Surface3DViewport({
       pycnoclineMesh: null,
       pycnoclineMaterial: null,
       pycLutTexture: null,
+      hydro3dLayerMeshes: [],
+      hydro3dIsoMesh: null,
+      hydro3dIsoMaterial: null,
+      hydro3dSliceMesh: null,
+      hydro3dSliceMaterial: null,
       quiversL1,
       streamlinesL1,
       quiversL2,
@@ -418,6 +522,17 @@ export function Surface3DViewport({
       }
       handles.pycnoclineMaterial?.dispose();
       handles.pycLutTexture?.dispose();
+      for (const m of handles.hydro3dLayerMeshes) {
+        m.geometry.dispose();
+      }
+      if (handles.hydro3dIsoMesh) {
+        handles.hydro3dIsoMesh.geometry.dispose();
+      }
+      handles.hydro3dIsoMaterial?.dispose();
+      if (handles.hydro3dSliceMesh) {
+        handles.hydro3dSliceMesh.geometry.dispose();
+      }
+      handles.hydro3dSliceMaterial?.dispose();
       for (const ls of [
         handles.quiversL1,
         handles.streamlinesL1,
@@ -475,6 +590,29 @@ export function Surface3DViewport({
     if (h.pycLutTexture) {
       h.pycLutTexture.dispose();
       h.pycLutTexture = null;
+    }
+    for (const m of h.hydro3dLayerMeshes) {
+      h.scene.remove(m);
+      m.geometry.dispose();
+    }
+    h.hydro3dLayerMeshes = [];
+    if (h.hydro3dIsoMesh) {
+      h.scene.remove(h.hydro3dIsoMesh);
+      h.hydro3dIsoMesh.geometry.dispose();
+      h.hydro3dIsoMesh = null;
+    }
+    if (h.hydro3dIsoMaterial) {
+      h.hydro3dIsoMaterial.dispose();
+      h.hydro3dIsoMaterial = null;
+    }
+    if (h.hydro3dSliceMesh) {
+      h.scene.remove(h.hydro3dSliceMesh);
+      h.hydro3dSliceMesh.geometry.dispose();
+      h.hydro3dSliceMesh = null;
+    }
+    if (h.hydro3dSliceMaterial) {
+      h.hydro3dSliceMaterial.dispose();
+      h.hydro3dSliceMaterial = null;
     }
 
     const { widthX, depthZ, minD, maxD, bedScale } = domainGeomInfo;
@@ -596,6 +734,68 @@ export function Surface3DViewport({
     h.pycnoclineMesh = pycMesh;
     h.pycnoclineMaterial = pycMat;
     h.pycLutTexture = pycLutTex;
+
+    // 4. Wave 8 v3.1: Pool of 4 horizontal 3D Hydrostatic layer meshes sharing waterMat/lutTex
+    const layerPool: THREE.Mesh[] = [];
+    for (let slot = 0; slot < 4; slot++) {
+      const lGeom = buildGridGeometry(nx, ny, widthX, depthZ);
+      lGeom.setAttribute('aScalar', new THREE.BufferAttribute(new Float32Array(count), 1));
+      lGeom.setAttribute('aWet', new THREE.BufferAttribute(new Float32Array(count).fill(1), 1));
+      const lMesh = new THREE.Mesh(lGeom, waterMat);
+      lMesh.renderOrder = 1 + slot;
+      lMesh.visible = false;
+      h.scene.add(lMesh);
+      layerPool.push(lMesh);
+    }
+    h.hydro3dLayerMeshes = layerPool;
+
+    // 5. Wave 8 v3.1: 3D Marching Tetrahedra Isosurface Mesh (colored by ANY 3D heatmap property via lutTex)
+    const isoGeom = new THREE.BufferGeometry();
+    const isoMat = new THREE.ShaderMaterial({
+      vertexShader: WATER_VERTEX_SHADER,
+      fragmentShader: WATER_FRAGMENT_SHADER,
+      uniforms: {
+        uLut: { value: lutTex },
+        uMin: { value: -1 },
+        uMax: { value: 1 },
+        uOpacity: { value: Math.min(0.88, waterOpacity) },
+        uLightDir: { value: new THREE.Vector3(0.55, 0.85, 0.45).normalize() },
+      },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+      wireframe,
+    });
+    const isoMesh = new THREE.Mesh(isoGeom, isoMat);
+    isoMesh.renderOrder = 3;
+    isoMesh.visible = false;
+    h.scene.add(isoMesh);
+    h.hydro3dIsoMesh = isoMesh;
+    h.hydro3dIsoMaterial = isoMat;
+
+    // 6. Wave 8 v3.1: 3D Vertical 2D-Slice Curtain Mesh (synchronized with 2D Map A->B / X-Z / Y-Z slice)
+    const sliceGeom = new THREE.BufferGeometry();
+    const sliceMat = new THREE.ShaderMaterial({
+      vertexShader: WATER_VERTEX_SHADER,
+      fragmentShader: WATER_FRAGMENT_SHADER,
+      uniforms: {
+        uLut: { value: lutTex },
+        uMin: { value: -1 },
+        uMax: { value: 1 },
+        uOpacity: { value: 0.96 },
+        uLightDir: { value: new THREE.Vector3(0.35, 0.85, 0.45).normalize() },
+      },
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+      wireframe: false,
+    });
+    const sliceMesh = new THREE.Mesh(sliceGeom, sliceMat);
+    sliceMesh.renderOrder = 4;
+    sliceMesh.visible = false;
+    h.scene.add(sliceMesh);
+    h.hydro3dSliceMesh = sliceMesh;
+    h.hydro3dSliceMaterial = sliceMat;
   }, [bathymetry, domainGeomInfo, nx, ny, staticMask]); // colormap/opacity/wireframe updated without rebuilding geometry
 
   // Update LUT texture when colormap changes
@@ -612,20 +812,42 @@ export function Surface3DViewport({
   useEffect(() => {
     const h = handlesRef.current;
     if (!h?.waterMaterial) return;
-    // Automatically make upper surface translucent when viewing both 2.5D layers so pycnocline shows cleanly
+    // Automatically make stacked layers translucent so interior layers/isosurfaces read clearly
     const effectiveL1Alpha =
-      twoLayerEnabled && layer3DMode === 'both' ? Math.min(waterOpacity, 0.52) : waterOpacity;
+      stage2Enabled && hydro3dRenderMode === 'layers' && hydro3dStackMode === 'stack'
+        ? Math.min(waterOpacity, 0.46)
+        : twoLayerEnabled && layer3DMode === 'both'
+          ? Math.min(waterOpacity, 0.52)
+          : waterOpacity;
     h.waterMaterial.uniforms.uOpacity.value = effectiveL1Alpha;
     h.waterMaterial.depthWrite = effectiveL1Alpha > 0.95;
     h.waterMaterial.wireframe = wireframe;
     h.waterMaterial.needsUpdate = true;
+
+    if (h.hydro3dIsoMaterial) {
+      h.hydro3dIsoMaterial.uniforms.uOpacity.value = isoMultiShell
+        ? Math.min(waterOpacity, 0.56)
+        : Math.min(0.92, Math.max(0.45, waterOpacity));
+      h.hydro3dIsoMaterial.depthWrite = !isoMultiShell && waterOpacity > 0.72;
+      h.hydro3dIsoMaterial.wireframe = wireframe;
+      h.hydro3dIsoMaterial.needsUpdate = true;
+    }
 
     if (h.pycnoclineMaterial) {
       h.pycnoclineMaterial.wireframe = wireframe;
       h.pycnoclineMaterial.uniforms.uOpacity.value = layer3DMode === 'l2' ? 0.92 : 0.84;
       h.pycnoclineMaterial.needsUpdate = true;
     }
-  }, [layer3DMode, twoLayerEnabled, waterOpacity, wireframe]);
+  }, [
+    hydro3dRenderMode,
+    hydro3dStackMode,
+    isoMultiShell,
+    layer3DMode,
+    stage2Enabled,
+    twoLayerEnabled,
+    waterOpacity,
+    wireframe,
+  ]);
 
   // Resolve active 3D scalar field (for pv_t in Δq Anomaly mode, subtract background PV so waves & eddies pop)
   const resolvedScalar = useMemo<Float32Array | null>(() => {
@@ -657,8 +879,39 @@ export function Surface3DViewport({
     pvBaselineRef.current = null;
   }, [nx, ny, bathymetry]);
 
+  // Compute 3D volume color range and iso-property range when Stage 2 is active
+  const hydro3dColorRange = useMemo(() => {
+    if (!hydro3dActive || !hydro3dVol) return { min: -1, max: 1 };
+    const colArr = getHydro3DVolumeArray(hydro3dVol, activeColorProp);
+    return computeHydro3DVolumeRange(
+      colArr,
+      hydro3dVol.nx,
+      hydro3dVol.ny,
+      hydro3dVol.nz,
+      staticMask,
+      HYDRO3D_PROPERTY_META[activeColorProp].diverging,
+    );
+  }, [activeColorProp, hydro3dActive, hydro3dVol, staticMask]);
+
+  const hydro3dIsoRange = useMemo(() => {
+    if (!hydro3dActive || !hydro3dVol) return { min: -1, max: 1 };
+    const isoArr = getHydro3DVolumeArray(hydro3dVol, activeIsoProp);
+    return computeHydro3DVolumeRange(
+      isoArr,
+      hydro3dVol.nx,
+      hydro3dVol.ny,
+      hydro3dVol.nz,
+      staticMask,
+      false,
+    );
+  }, [activeIsoProp, hydro3dActive, hydro3dVol, staticMask]);
+
+  const currentIsoValue =
+    hydro3dIsoRange.min + isoNormalizedLevel * (hydro3dIsoRange.max - hydro3dIsoRange.min);
+
   // Compute scalar range for display colorbar + shader uniform
   const scalarRange = useMemo(() => {
+    if (hydro3dActive) return hydro3dColorRange;
     const data = resolvedScalar;
     if (!data) return { min: -1, max: 1 };
     const r = computeFieldRange(data, {
@@ -668,12 +921,247 @@ export function Surface3DViewport({
       symmetric: activeField === 'pv_t' ? pvAnomalyMode : descriptor.diverging,
     });
     return { min: r.min, max: r.max };
-  }, [activeField, descriptor.diverging, frame, pvAnomalyMode, resolvedScalar, staticMask]);
+  }, [
+    activeField,
+    descriptor.diverging,
+    frame,
+    hydro3dActive,
+    hydro3dColorRange,
+    pvAnomalyMode,
+    resolvedScalar,
+    staticMask,
+  ]);
 
-  // Update water surface, 2.5D pycnocline interface, and 3D UV/streamline overlays on every frame
+  // Update water surface, 2.5D pycnocline, OR full 3D layers/isosurfaces/slice curtain + 3D vectors on every frame
   useEffect(() => {
     const h = handlesRef.current;
     if (!h?.waterMesh || !h.waterMaterial || !frame) return;
+
+    const { widthX, depthZ } = domainGeomInfo;
+    const seabedY = seabedYRef.current;
+    const scale = bedScaleRef.current;
+    const count = nx * ny;
+
+    // =========================================================================
+    // PATH A: FULL 3D HYDROSTATIC / BAROCLINIC VOLUMETRIC RENDERING (Wave 8 v3.1)
+    // =========================================================================
+    if (hydro3dActive && hydro3dVol) {
+      h.waterMesh.visible = false;
+      if (h.pycnoclineMesh) h.pycnoclineMesh.visible = false;
+
+      const { nz } = hydro3dVol;
+      const colorVol = getHydro3DVolumeArray(hydro3dVol, activeColorProp) ?? hydro3dVol.u;
+      const isoVol = getHydro3DVolumeArray(hydro3dVol, activeIsoProp) ?? colorVol;
+
+      h.waterMaterial.uniforms.uMin.value = scalarRange.min;
+      h.waterMaterial.uniforms.uMax.value = scalarRange.max;
+      if (h.hydro3dIsoMaterial) {
+        h.hydro3dIsoMaterial.uniforms.uMin.value = scalarRange.min;
+        h.hydro3dIsoMaterial.uniforms.uMax.value = scalarRange.max;
+      }
+      if (h.hydro3dSliceMaterial) {
+        h.hydro3dSliceMaterial.uniforms.uMin.value = scalarRange.min;
+        h.hydro3dSliceMaterial.uniforms.uMax.value = scalarRange.max;
+      }
+
+      // 1. 3D Layers mode OR 3D Isosurfaces mode
+      if (hydro3dRenderMode === 'layers') {
+        if (h.hydro3dIsoMesh) h.hydro3dIsoMesh.visible = false;
+        const clampedK = Math.max(0, Math.min(nz - 1, Math.round(hydro3dLayerK)));
+        const layerSlots: number[] =
+          hydro3dStackMode === 'single' || nz <= 1
+            ? [clampedK]
+            : Array.from(
+                new Set([
+                  0,
+                  Math.round((nz - 1) / 3),
+                  Math.round((2 * (nz - 1)) / 3),
+                  nz - 1,
+                ]),
+              );
+
+        for (let slot = 0; slot < h.hydro3dLayerMeshes.length; slot++) {
+          const mesh = h.hydro3dLayerMeshes[slot];
+          if (slot >= layerSlots.length) {
+            mesh.visible = false;
+            continue;
+          }
+          const k = layerSlots[slot];
+          const fracK = nz > 1 ? k / (nz - 1) : 0.5;
+          const layerSlice = extractHydro3DLayerSlice(colorVol, nx, ny, nz, k);
+          const geom = mesh.geometry;
+          const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
+          const scAttr = geom.getAttribute('aScalar') as THREE.BufferAttribute;
+          const wAttr = geom.getAttribute('aWet') as THREE.BufferAttribute;
+
+          for (let idx = 0; idx < count; idx++) {
+            const isLand = staticMask.length > idx && staticMask[idx] === 0;
+            const val = layerSlice[idx];
+            const ok = !isLand && Number.isFinite(val);
+            const yBed = seabedY.length > idx ? seabedY[idx] : -1.5;
+            const yLayer = ok ? yBed + fracK * (0 - yBed) + 0.015 : yBed - 0.12;
+            posAttr.setY(idx, yLayer);
+            scAttr.setX(idx, ok ? val : 0);
+            wAttr.setX(idx, ok ? 1 : 0);
+          }
+          posAttr.needsUpdate = true;
+          scAttr.needsUpdate = true;
+          wAttr.needsUpdate = true;
+          geom.computeVertexNormals();
+          mesh.visible = true;
+        }
+      } else {
+        // Isosurfaces mode (Marching Tetrahedra colored by ANY chosen 3D heatmap property!)
+        for (const m of h.hydro3dLayerMeshes) m.visible = false;
+        if (h.hydro3dIsoMesh) {
+          const levels = isoMultiShell
+            ? [
+                hydro3dIsoRange.min + 0.25 * (hydro3dIsoRange.max - hydro3dIsoRange.min),
+                hydro3dIsoRange.min + 0.5 * (hydro3dIsoRange.max - hydro3dIsoRange.min),
+                hydro3dIsoRange.min + 0.75 * (hydro3dIsoRange.max - hydro3dIsoRange.min),
+              ]
+            : [currentIsoValue];
+
+          const meshes = levels.map((lv) =>
+            build3DIsosurfaceMesh(
+              isoVol,
+              colorVol,
+              nx,
+              ny,
+              nz,
+              widthX,
+              depthZ,
+              bathymetry,
+              scale,
+              lv,
+              staticMask,
+            ),
+          );
+          const totalVerts = meshes.reduce((acc, m) => acc + m.scalars.length, 0);
+          if (totalVerts > 0) {
+            const mergedPos = new Float32Array(totalVerts * 3);
+            const mergedNorm = new Float32Array(totalVerts * 3);
+            const mergedScal = new Float32Array(totalVerts);
+            const mergedWets = new Float32Array(totalVerts);
+            let vOff = 0;
+            for (const m of meshes) {
+              mergedPos.set(m.positions, vOff * 3);
+              mergedNorm.set(m.normals, vOff * 3);
+              mergedScal.set(m.scalars, vOff);
+              mergedWets.set(m.wets, vOff);
+              vOff += m.scalars.length;
+            }
+            const isoGeom = h.hydro3dIsoMesh.geometry;
+            isoGeom.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+            isoGeom.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
+            isoGeom.setAttribute('aScalar', new THREE.BufferAttribute(mergedScal, 1));
+            isoGeom.setAttribute('aWet', new THREE.BufferAttribute(mergedWets, 1));
+            isoGeom.computeBoundingSphere();
+            h.hydro3dIsoMesh.visible = true;
+          } else {
+            h.hydro3dIsoMesh.visible = false;
+          }
+        }
+      }
+
+      // 2. Optional 3D 2D-Slice Curtain (synced with 2D Map A->B transect or X-Z / Y-Z center plane)
+      if (h.hydro3dSliceMesh && show3DSliceCurtain) {
+        const endpoints: TransectEndpoints =
+          sharedTransect ??
+          (localSliceAxis === 'xz'
+            ? { x0: 0, y0: (ny - 1) * 0.5, x1: Math.max(1, nx - 1), y1: (ny - 1) * 0.5 }
+            : { x0: (nx - 1) * 0.5, y0: 0, x1: (nx - 1) * 0.5, y1: Math.max(1, ny - 1) });
+        const slice2D = sampleHydro3DVerticalSlice2D(
+          hydro3dVol,
+          activeColorProp,
+          bathymetry,
+          frame.fields.eta ?? null,
+          staticMask,
+          dx,
+          dy,
+          endpoints,
+          64,
+        );
+        const curtain = build3DSliceCurtainMesh(slice2D, nx, ny, widthX, depthZ, scale);
+        const sGeom = h.hydro3dSliceMesh.geometry;
+        sGeom.setAttribute('position', new THREE.BufferAttribute(curtain.positions, 3));
+        sGeom.setAttribute('normal', new THREE.BufferAttribute(curtain.normals, 3));
+        sGeom.setAttribute('aScalar', new THREE.BufferAttribute(curtain.scalars, 1));
+        sGeom.setAttribute('aWet', new THREE.BufferAttribute(curtain.wets, 1));
+        sGeom.setIndex(new THREE.BufferAttribute(curtain.indices, 1));
+        sGeom.computeBoundingSphere();
+        h.hydro3dSliceMesh.visible = true;
+      } else if (h.hydro3dSliceMesh) {
+        h.hydro3dSliceMesh.visible = false;
+      }
+
+      // 3. Full 3D Volumetric Quivers (u, v, w) & 3D RK2 Streamlines (Upper Cyan + Lower Amber!)
+      if (showQuivers3D || showStreamlines3D) {
+        const clampedK = Math.max(0, Math.min(nz - 1, Math.round(hydro3dLayerK)));
+        const upperLayers =
+          hydro3dRenderMode === 'layers' && hydro3dStackMode === 'single'
+            ? [clampedK]
+            : [nz - 1];
+        const lowerLayers =
+          hydro3dRenderMode === 'layers' && hydro3dStackMode === 'single'
+            ? []
+            : nz >= 3
+              ? [Math.max(0, Math.floor(nz / 6))]
+              : [];
+
+        const baseVec = {
+          nx,
+          ny,
+          nz,
+          widthX,
+          depthZ,
+          bathymetry,
+          bedScale: scale,
+          uVol: hydro3dVol.u,
+          vVol: hydro3dVol.v,
+          wVol: hydro3dVol.w,
+          staticMask,
+          wVerticalBoost: 30,
+        };
+
+        updateLineSegmentsGeometry(
+          h.quiversL1,
+          showQuivers3D ? build3DVolumeQuiverSegments({ ...baseVec, layerIndices: upperLayers }, 13) : new Float32Array(0),
+          showQuivers3D,
+        );
+        updateLineSegmentsGeometry(
+          h.streamlinesL1,
+          showStreamlines3D ? build3DVolumeStreamlineSegments({ ...baseVec, layerIndices: upperLayers }, 9, 16) : new Float32Array(0),
+          showStreamlines3D,
+        );
+        updateLineSegmentsGeometry(
+          h.quiversL2,
+          showQuivers3D && lowerLayers.length > 0
+            ? build3DVolumeQuiverSegments({ ...baseVec, layerIndices: lowerLayers }, 12)
+            : new Float32Array(0),
+          showQuivers3D && lowerLayers.length > 0,
+        );
+        updateLineSegmentsGeometry(
+          h.streamlinesL2,
+          showStreamlines3D && lowerLayers.length > 0
+            ? build3DVolumeStreamlineSegments({ ...baseVec, layerIndices: lowerLayers }, 8, 16)
+            : new Float32Array(0),
+          showStreamlines3D && lowerLayers.length > 0,
+        );
+      } else {
+        updateLineSegmentsGeometry(h.quiversL1, new Float32Array(0), false);
+        updateLineSegmentsGeometry(h.streamlinesL1, new Float32Array(0), false);
+        updateLineSegmentsGeometry(h.quiversL2, new Float32Array(0), false);
+        updateLineSegmentsGeometry(h.streamlinesL2, new Float32Array(0), false);
+      }
+
+      return;
+    }
+
+    // Hide Stage 2 meshes when in 2D / 2.5D mode
+    for (const m of h.hydro3dLayerMeshes) m.visible = false;
+    if (h.hydro3dIsoMesh) h.hydro3dIsoMesh.visible = false;
+    if (h.hydro3dSliceMesh) h.hydro3dSliceMesh.visible = false;
 
     const eta = frame.fields.eta;
     const wetMask = frame.fields.wet_mask;
@@ -687,9 +1175,6 @@ export function Surface3DViewport({
     const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
     const scalarAttr = geom.getAttribute('aScalar') as THREE.BufferAttribute;
     const wetAttr = geom.getAttribute('aWet') as THREE.BufferAttribute;
-    const seabedY = seabedYRef.current;
-    const scale = bedScaleRef.current;
-    const count = nx * ny;
     if (waterYRef.current.length !== count) {
       waterYRef.current = new Float32Array(count);
     }
@@ -783,7 +1268,6 @@ export function Surface3DViewport({
     }
 
     // 3D UV Vector Quivers & Streamlines draped onto L1 (free surface) and L2 (pycnocline)
-    const { widthX, depthZ } = domainGeomInfo;
     const u1 = frame.fields.u_t;
     const v1 = frame.fields.v_t;
     if (showL1 && (showQuivers3D || showStreamlines3D) && u1 && v1) {
@@ -844,16 +1328,33 @@ export function Surface3DViewport({
       updateLineSegmentsGeometry(h.streamlinesL2, new Float32Array(0), false);
     }
   }, [
+    activeColorProp,
     activeField,
+    activeIsoProp,
+    bathymetry,
+    currentIsoValue,
     domainGeomInfo,
+    dx,
+    dy,
     exaggeration,
     frame,
+    hydro3dActive,
+    hydro3dIsoRange.max,
+    hydro3dIsoRange.min,
+    hydro3dLayerK,
+    hydro3dRenderMode,
+    hydro3dStackMode,
+    hydro3dVol,
+    isoMultiShell,
     layer3DMode,
+    localSliceAxis,
     nx,
     ny,
     resolvedScalar,
     scalarRange.max,
     scalarRange.min,
+    sharedTransect,
+    show3DSliceCurtain,
     showQuivers3D,
     showStreamlines3D,
     staticMask,
@@ -864,26 +1365,102 @@ export function Surface3DViewport({
   const lut = getColormapLUT(colormap);
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2.5 py-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="flex items-center gap-1 font-semibold text-emerald-300">
             <Box className="h-3.5 w-3.5" />
-            3D Surface
+            {stage2Enabled ? '3D Volume' : '3D Surface'}
           </span>
-          <select
-            aria-label="3D Surface Color Field"
-            value={activeField}
-            onChange={(e) => onChangeField(e.target.value as FieldKey)}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
-          >
-            {SURFACE_3D_FIELD_KEYS.map((k) => (
-              <option key={k} value={k}>
-                Color: {FIELD_DESCRIPTORS[k].shortLabel} ({FIELD_DESCRIPTORS[k].units})
-              </option>
-            ))}
-          </select>
+          {stage2Enabled ? (
+            <select
+              aria-label="3D Surface Heatmap Property"
+              data-testid="surface3d-color-prop-select"
+              value={activeColorProp}
+              onChange={(e) => setActiveColorProp(e.target.value as Hydro3DPropertyKey)}
+              className="rounded border border-emerald-600/60 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-emerald-400 focus:outline-none"
+            >
+              {HYDRO3D_PROPERTY_KEYS.map((pk) => (
+                <option key={pk} value={pk}>
+                  Color: {HYDRO3D_PROPERTY_META[pk].shortLabel} ({HYDRO3D_PROPERTY_META[pk].units})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              aria-label="3D Surface Color Field"
+              value={activeField}
+              onChange={(e) => onChangeField(e.target.value as FieldKey)}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
+            >
+              {SURFACE_3D_FIELD_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  Color: {FIELD_DESCRIPTORS[k].shortLabel} ({FIELD_DESCRIPTORS[k].units})
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Stage 2 3D Render Mode: Layers Stack vs 3D Isosurfaces */}
+          {stage2Enabled && (
+            <div
+              className="inline-flex items-center overflow-hidden rounded border border-emerald-500/40 bg-slate-950 text-[10px]"
+              data-testid="hydro3d-3d-mode-switcher"
+            >
+              <button
+                type="button"
+                data-testid="hydro3d-mode-layers-btn"
+                onClick={() => setHydro3dRenderMode('layers')}
+                className={`px-1.5 py-0.5 font-semibold transition ${
+                  hydro3dRenderMode === 'layers'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+                title="Render stacked 3D horizontal layers painted with the selected heatmap property"
+              >
+                Layers
+              </button>
+              <button
+                type="button"
+                data-testid="hydro3d-mode-iso-btn"
+                onClick={() => setHydro3dRenderMode('isosurface')}
+                className={`px-1.5 py-0.5 font-semibold transition ${
+                  hydro3dRenderMode === 'isosurface'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+                title="Render 3D Marching Tetrahedra isosurfaces of any property painted with any heatmap property"
+              >
+                Isosurfaces
+              </button>
+            </div>
+          )}
+
+          {/* Stage 2 3D 2D-Slice Curtain Toggle */}
+          {stage2Enabled && (
+            <button
+              type="button"
+              data-testid="toggle-3d-slice-btn"
+              onClick={() => {
+                const next = !show3DSliceCurtain;
+                setShow3DSliceCurtain(next);
+                if (next && !sharedTransect && onChangeTransect) {
+                  const midY = (ny - 1) * 0.5;
+                  onChangeTransect({ x0: 0, y0: midY, x1: Math.max(1, nx - 1), y1: midY });
+                }
+              }}
+              title="Toggle 2D vertical cross-section slice curtain inside the 3D ocean volume"
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition ${
+                show3DSliceCurtain
+                  ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                  : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Ruler className="h-3 w-3" />
+              2D Slice
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenLexicon(descriptor.lexiconId)}
@@ -1020,21 +1597,119 @@ export function Surface3DViewport({
       </div>
 
       {/* Sliders Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-950/60 px-2.5 py-1 text-[11px]">
-        <label className="flex items-center gap-1.5 text-slate-300">
-          <span className="text-slate-400">η Exag:</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={Math.round(exaggerationToLogSlider(exaggeration))}
-            onChange={(e) => setExaggeration(logSliderToExaggeration(Number(e.target.value)))}
-            className="w-24 accent-emerald-500"
-            aria-label="Vertical exaggeration"
-          />
-          <span className="w-12 font-mono text-emerald-300">{exaggeration}×</span>
-        </label>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-2.5 py-1 text-[11px]">
+        {stage2Enabled ? (
+          <>
+            {hydro3dRenderMode === 'layers' ? (
+              <div className="inline-flex items-center gap-1">
+                <span className="text-slate-400">Layers:</span>
+                {(['stack', 'single'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setHydro3dStackMode(m)}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      hydro3dStackMode === m
+                        ? 'bg-emerald-600/80 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {m === 'stack' ? '4-Layer Stack' : `Active L${hydro3dLayerK + 1}`}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1 text-slate-300">
+                  <span className="text-slate-400">Iso:</span>
+                  <select
+                    aria-label="3D Isosurface Property"
+                    data-testid="surface3d-iso-prop-select"
+                    value={activeIsoProp}
+                    onChange={(e) => setActiveIsoProp(e.target.value as Hydro3DPropertyKey)}
+                    className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100"
+                  >
+                    {HYDRO3D_PROPERTY_KEYS.map((pk) => (
+                      <option key={pk} value={pk}>
+                        {HYDRO3D_PROPERTY_META[pk].shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!isoMultiShell && (
+                  <label className="flex items-center gap-1 text-slate-300">
+                    <input
+                      type="range"
+                      aria-label="3D Isosurface Level"
+                      min={5}
+                      max={95}
+                      step={2}
+                      value={Math.round(isoNormalizedLevel * 100)}
+                      onChange={(e) => setIsoNormalizedLevel(Number(e.target.value) / 100)}
+                      className="w-20 accent-emerald-400"
+                    />
+                    <span className="font-mono text-[10px] text-emerald-300">
+                      {formatScientific(currentIsoValue, 2)} {HYDRO3D_PROPERTY_META[activeIsoProp].units}
+                    </span>
+                  </label>
+                )}
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={isoMultiShell}
+                    onChange={(e) => setIsoMultiShell(e.target.checked)}
+                    className="accent-emerald-400"
+                  />
+                  3 Shells
+                </label>
+              </div>
+            )}
+
+            {show3DSliceCurtain && (
+              <div className="inline-flex items-center gap-1">
+                <span className="text-amber-300/90">Slice:</span>
+                {(['xz', 'yz'] as const).map((ax) => (
+                  <button
+                    key={ax}
+                    type="button"
+                    onClick={() => {
+                      setLocalSliceAxis(ax);
+                      if (onChangeTransect) {
+                        onChangeTransect(
+                          ax === 'xz'
+                            ? { x0: 0, y0: (ny - 1) * 0.5, x1: Math.max(1, nx - 1), y1: (ny - 1) * 0.5 }
+                            : { x0: (nx - 1) * 0.5, y0: 0, x1: (nx - 1) * 0.5, y1: Math.max(1, ny - 1) },
+                        );
+                      }
+                    }}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      localSliceAxis === ax
+                        ? 'bg-amber-600/80 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {ax === 'xz' ? 'X–Z' : 'Y–Z'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <label className="flex items-center gap-1.5 text-slate-300">
+            <span className="text-slate-400">η Exag:</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(exaggerationToLogSlider(exaggeration))}
+              onChange={(e) => setExaggeration(logSliderToExaggeration(Number(e.target.value)))}
+              className="w-24 accent-emerald-500"
+              aria-label="Vertical exaggeration"
+            />
+            <span className="w-12 font-mono text-emerald-300">{exaggeration}×</span>
+          </label>
+        )}
 
         <label className="flex items-center gap-1.5 text-slate-300">
           <span className="text-slate-400">Alpha:</span>
@@ -1079,7 +1754,11 @@ export function Surface3DViewport({
 
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] text-slate-400">
           Drag: Orbit · Right-Drag: Pan · Scroll: Zoom
-          {twoLayerEnabled ? ' · Cyan: L1 (η₁, u₁) · Amber: L2 (η₂, u₂)' : ' · Dry cells clipped'}
+          {stage2Enabled
+            ? ` · ${hydro3dRenderMode === 'isosurface' ? `Iso(${HYDRO3D_PROPERTY_META[activeIsoProp].symbol})` : '3D Layers'} colored by ${HYDRO3D_PROPERTY_META[activeColorProp].symbol} · Cyan: Upper · Amber: Lower`
+            : twoLayerEnabled
+              ? ' · Cyan: L1 (η₁, u₁) · Amber: L2 (η₂, u₂)'
+              : ' · Dry cells clipped'}
         </div>
       </div>
 

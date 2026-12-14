@@ -33,6 +33,7 @@ import type {
   ExportedSnapshot,
   FieldKey,
   FrameEvent,
+  Hydro3DPropertyKey,
   LivePerturbation,
   MooringProbeSpec,
   ScenarioConfig,
@@ -57,6 +58,7 @@ import {
   createNextProbe,
   FrameReplayBuffer,
   TelemetryHistoryBuffer,
+  type TransectEndpoints,
 } from './telemetryStore';
 import { TimeSeriesDashboard } from './TimeSeriesDashboard';
 
@@ -111,6 +113,13 @@ export function TelemetryLabWorkspace({
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
   const [active2DField, setActive2DField] = useState<FieldKey>('eta');
   const [active3DField, setActive3DField] = useState<FieldKey>('eta');
+  const [hydro3d2DProp, setHydro3d2DProp] = useState<Hydro3DPropertyKey>('temp');
+  const [hydro3d3DColorProp, setHydro3d3DColorProp] = useState<Hydro3DPropertyKey>('temp');
+  const [hydro3d3DIsoProp, setHydro3d3DIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
+  const [hydro3dLayerK, setHydro3dLayerK] = useState<number>(() =>
+    Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
+  );
+  const [sharedTransect, setSharedTransect] = useState<TransectEndpoints | null>(null);
   const [layers, setLayers] = useState<Map2DLayerFlags>({
     quivers: true,
     streamlines: false,
@@ -275,6 +284,28 @@ export function TelemetryLabWorkspace({
   useEffect(() => {
     workerClient.setActiveFields(activeFields);
   }, [activeFields, workerClient]);
+
+  // Reset 3D vertical layer to surface and clear transect when scenario changes
+  useEffect(() => {
+    setHydro3dLayerK(Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1));
+    setSharedTransect(null);
+  }, [scenario.id, scenario.stage2?.verticalGrid?.nz]);
+
+  // Synchronize requested 3D hydrostatic volume properties with worker whenever Stage 2 is enabled
+  useEffect(() => {
+    if (!scenario.stage2?.enabled) return;
+    const props = Array.from(
+      new Set<Hydro3DPropertyKey>([hydro3d2DProp, hydro3d3DColorProp, hydro3d3DIsoProp]),
+    );
+    sendWorkerV2({ type: 'SET_HYDRO3D_VOLUME_PROPS', props });
+  }, [
+    hydro3d2DProp,
+    hydro3d3DColorProp,
+    hydro3d3DIsoProp,
+    scenario.id,
+    scenario.stage2?.enabled,
+    sendWorkerV2,
+  ]);
 
   // Keep worker probes synchronized
   useEffect(() => {
@@ -845,8 +876,8 @@ export function TelemetryLabWorkspace({
       {/* Multi-Viewport Grid */}
       <div className="min-h-0 flex-1 overflow-auto p-2.5">
         {layout === 'split' && (
-          <div className="grid h-full min-h-[680px] grid-cols-1 gap-2.5 xl:grid-cols-12 xl:grid-rows-12">
-            <div data-shel-handle="telemetry.map2d" className="min-h-[360px] xl:col-span-7 xl:row-span-7">
+          <div className="grid h-full min-h-[760px] grid-cols-1 gap-2.5 xl:grid-cols-12 xl:grid-rows-12">
+            <div data-shel-handle="telemetry.map2d" className="min-h-[380px] overflow-hidden xl:col-span-7 xl:row-span-7">
               <Map2DViewport
                 ref={map2DRef}
                 scenario={scenario}
@@ -865,6 +896,12 @@ export function TelemetryLabWorkspace({
                 onAddProbe={handleAddProbe}
                 onRemoveProbe={handleRemoveProbe}
                 onOpenLexicon={onOpenLexicon}
+                hydro3dProp={hydro3d2DProp}
+                onChangeHydro3DProp={setHydro3d2DProp}
+                hydro3dLayerK={hydro3dLayerK}
+                onChangeHydro3DLayerK={setHydro3dLayerK}
+                sharedTransect={sharedTransect}
+                onChangeTransect={setSharedTransect}
                 canvasOverlay={
                   perturbMode !== 'inspect' ||
                   (displayedFrame?.drifters?.count ?? 0) > 0 ||
@@ -891,7 +928,7 @@ export function TelemetryLabWorkspace({
               />
             </div>
 
-            <div data-shel-handle="telemetry.surface3d" className="min-h-[360px] xl:col-span-5 xl:row-span-7">
+            <div data-shel-handle="telemetry.surface3d" className="min-h-[380px] overflow-hidden xl:col-span-5 xl:row-span-7">
               <Surface3DViewport
                 nx={gridState.nx}
                 ny={gridState.ny}
@@ -905,6 +942,14 @@ export function TelemetryLabWorkspace({
                 onOpenLexicon={onOpenLexicon}
                 twoLayer={scenario.twoLayer ?? null}
                 onVectorOverlayChange={setVector3DActive}
+                stage2Enabled={Boolean(scenario.stage2?.enabled)}
+                hydro3dColorProp={hydro3d3DColorProp}
+                onChangeHydro3DColorProp={setHydro3d3DColorProp}
+                hydro3dIsoProp={hydro3d3DIsoProp}
+                onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
+                hydro3dLayerK={hydro3dLayerK}
+                sharedTransect={sharedTransect}
+                onChangeTransect={setSharedTransect}
               />
             </div>
 
@@ -943,6 +988,12 @@ export function TelemetryLabWorkspace({
                 onAddProbe={handleAddProbe}
                 onRemoveProbe={handleRemoveProbe}
                 onOpenLexicon={onOpenLexicon}
+                hydro3dProp={hydro3d2DProp}
+                onChangeHydro3DProp={setHydro3d2DProp}
+                hydro3dLayerK={hydro3dLayerK}
+                onChangeHydro3DLayerK={setHydro3dLayerK}
+                sharedTransect={sharedTransect}
+                onChangeTransect={setSharedTransect}
                 canvasOverlay={
                   perturbMode !== 'inspect' ||
                   (displayedFrame?.drifters?.count ?? 0) > 0 ||
@@ -987,6 +1038,14 @@ export function TelemetryLabWorkspace({
                 onOpenLexicon={onOpenLexicon}
                 twoLayer={scenario.twoLayer ?? null}
                 onVectorOverlayChange={setVector3DActive}
+                stage2Enabled={Boolean(scenario.stage2?.enabled)}
+                hydro3dColorProp={hydro3d3DColorProp}
+                onChangeHydro3DColorProp={setHydro3d3DColorProp}
+                hydro3dIsoProp={hydro3d3DIsoProp}
+                onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
+                hydro3dLayerK={hydro3dLayerK}
+                sharedTransect={sharedTransect}
+                onChangeTransect={setSharedTransect}
               />
             </div>
           </div>

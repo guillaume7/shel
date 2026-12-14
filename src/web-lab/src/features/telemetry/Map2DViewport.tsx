@@ -25,6 +25,7 @@ import type {
   BoundaryKind,
   FieldKey,
   FrameEvent,
+  Hydro3DPropertyKey,
   MooringProbeSpec,
   ScenarioConfig,
   SideBoundaryConfig,
@@ -39,15 +40,23 @@ import { extractBathymetryContours } from './contours';
 import {
   ALL_FIELD_KEYS,
   BAROCLINIC_FIELD_KEYS,
-  HYDRO3D_FIELD_KEYS,
   FIELD_DESCRIPTORS,
   formatScientific,
 } from './fieldMetadata';
+import {
+  extractHydro3DLayerSlice,
+  getHydro3DVolumeArray,
+  HYDRO3D_PROPERTY_KEYS,
+  HYDRO3D_PROPERTY_META,
+  layerDepthMeters,
+  sampleHydro3DVerticalSlice2D,
+} from './hydro3dVizHelpers';
 import {
   bilinearSample,
   sampleTransect1D,
   type TransectEndpoints,
 } from './telemetryStore';
+import { VerticalSlice2DPanel } from './VerticalSlice2DPanel';
 import {
   createMap2DRenderer,
   type Map2DRenderBackend,
@@ -89,6 +98,14 @@ export interface Map2DViewportProps {
   compact?: boolean;
   /** Optional aligned overlay layer rendered inside the 2D canvas frame (e.g. Wave 4 B3 DrifterCanvasOverlay). */
   canvasOverlay?: ReactNode;
+  /** Wave 8 v3.1: Optional controlled 3D volumetric property & vertical layer k for Stage 2 3D models. */
+  hydro3dProp?: Hydro3DPropertyKey;
+  onChangeHydro3DProp?: (prop: Hydro3DPropertyKey) => void;
+  hydro3dLayerK?: number;
+  onChangeHydro3DLayerK?: (k: number) => void;
+  /** Optional synchronized transect endpoints shared between 2D Map vertical slice and 3D Map curtain. */
+  sharedTransect?: TransectEndpoints | null;
+  onChangeTransect?: (next: TransectEndpoints | null) => void;
 }
 
 interface StreamParticle {
@@ -153,10 +170,69 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       onOpenLexicon,
       compact = false,
       canvasOverlay,
+      hydro3dProp: controlledHydro3dProp,
+      onChangeHydro3DProp,
+      hydro3dLayerK: controlledHydro3dLayerK,
+      onChangeHydro3DLayerK,
+      sharedTransect,
+      onChangeTransect,
     },
     ref,
   ) {
-    const descriptor = FIELD_DESCRIPTORS[activeField];
+    const hydro3dEnabled = Boolean(scenario.stage2?.enabled);
+    const hydro3dVol = frame?.hydro3dVolume ?? null;
+    const hydro3dNz = hydro3dVol?.nz ?? scenario.stage2?.verticalGrid?.nz ?? 1;
+    const [internalHydro3dProp, setInternalHydro3dProp] = useState<Hydro3DPropertyKey>('temp');
+    const [internalHydro3dLayerK, setInternalHydro3dLayerK] = useState<number>(() =>
+      Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
+    );
+    const activeHydro3dProp = controlledHydro3dProp ?? internalHydro3dProp;
+    const setActiveHydro3dProp = useCallback(
+      (next: Hydro3DPropertyKey) => {
+        setInternalHydro3dProp(next);
+        onChangeHydro3DProp?.(next);
+      },
+      [onChangeHydro3DProp],
+    );
+    const activeHydro3dLayerK = Math.max(
+      0,
+      Math.min(hydro3dNz - 1, controlledHydro3dLayerK ?? internalHydro3dLayerK),
+    );
+    const setActiveHydro3dLayerK = useCallback(
+      (next: number) => {
+        const clamped = Math.max(0, Math.min(hydro3dNz - 1, Math.round(next)));
+        setInternalHydro3dLayerK(clamped);
+        onChangeHydro3DLayerK?.(clamped);
+      },
+      [hydro3dNz, onChangeHydro3DLayerK],
+    );
+
+    // Reset default layer to top surface when scenario / nz changes
+    useEffect(() => {
+      if (hydro3dEnabled && hydro3dNz > 0) {
+        setInternalHydro3dLayerK(hydro3dNz - 1);
+      }
+    }, [hydro3dEnabled, hydro3dNz, scenario.id]);
+
+    const activeHydro3dMeta = HYDRO3D_PROPERTY_META[activeHydro3dProp];
+    const baseDescriptor = FIELD_DESCRIPTORS[activeField];
+    const descriptor = useMemo(
+      () =>
+        hydro3dEnabled && hydro3dVol
+          ? {
+              ...baseDescriptor,
+              label: activeHydro3dMeta.label,
+              shortLabel: activeHydro3dMeta.shortLabel,
+              symbol: activeHydro3dMeta.symbol,
+              units: activeHydro3dMeta.units,
+              defaultColormap: activeHydro3dMeta.defaultColormap,
+              diverging: activeHydro3dMeta.diverging,
+              lexiconId: activeHydro3dMeta.lexiconId,
+            }
+          : baseDescriptor,
+      [activeHydro3dMeta, baseDescriptor, hydro3dEnabled, hydro3dVol],
+    );
+
     const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
     const [rangeMode, setRangeMode] = useState<RangeMode>(
       descriptor.diverging ? 'symmetric' : 'auto',
@@ -166,7 +242,26 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const [toolMode, setToolMode] = useState<MapToolMode>('inspect');
     const [rendererMode, setRendererMode] = useState<'webgl2' | 'canvas2d'>('webgl2');
     const [hoverInfo, setHoverInfo] = useState<HoverReadout | null>(null);
-    const [transect, setTransect] = useState<TransectEndpoints | null>(null);
+    const [localTransect, setLocalTransect] = useState<TransectEndpoints | null>(null);
+    const transect = sharedTransect !== undefined ? sharedTransect : localTransect;
+    const setTransect = useCallback(
+      (
+        next:
+          | TransectEndpoints
+          | null
+          | ((prev: TransectEndpoints | null) => TransectEndpoints | null),
+      ) => {
+        if (typeof next === 'function') {
+          const updated = next(transect);
+          setLocalTransect(updated);
+          onChangeTransect?.(updated);
+        } else {
+          setLocalTransect(next);
+          onChangeTransect?.(next);
+        }
+      },
+      [onChangeTransect, transect],
+    );
     const [draggingTransect, setDraggingTransect] = useState(false);
     const [exaggerateTransectEta, setExaggerateTransectEta] = useState(true);
     const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
@@ -244,21 +339,28 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       pvBaselineRef.current = null;
     }, [scenario.id, nx, ny, bathymetry]);
 
-    // Sync default colormap & range mode when user switches active field or PV anomaly mode
-    const prevFieldRef = useRef<FieldKey>(activeField);
+    // Sync default colormap & range mode when user switches active field, 3D property, or PV anomaly mode
+    const prevFieldRef = useRef<string>(hydro3dEnabled ? `3d:${activeHydro3dProp}` : activeField);
     useEffect(() => {
-      if (prevFieldRef.current !== activeField) {
-        prevFieldRef.current = activeField;
-        const nextDesc = FIELD_DESCRIPTORS[activeField];
-        if (activeField === 'pv_t') {
-          setColormap(pvAnomalyMode ? 'RdBu' : 'Viridis');
-          setRangeMode(pvAnomalyMode ? 'symmetric' : 'auto');
+      const token = hydro3dEnabled ? `3d:${activeHydro3dProp}` : activeField;
+      if (prevFieldRef.current !== token) {
+        prevFieldRef.current = token;
+        if (hydro3dEnabled) {
+          const meta = HYDRO3D_PROPERTY_META[activeHydro3dProp];
+          setColormap(meta.defaultColormap);
+          setRangeMode(meta.diverging ? 'symmetric' : 'auto');
         } else {
-          setColormap(nextDesc.defaultColormap);
-          setRangeMode(nextDesc.diverging ? 'symmetric' : 'auto');
+          const nextDesc = FIELD_DESCRIPTORS[activeField];
+          if (activeField === 'pv_t') {
+            setColormap(pvAnomalyMode ? 'RdBu' : 'Viridis');
+            setRangeMode(pvAnomalyMode ? 'symmetric' : 'auto');
+          } else {
+            setColormap(nextDesc.defaultColormap);
+            setRangeMode(nextDesc.diverging ? 'symmetric' : 'auto');
+          }
         }
       }
-    }, [activeField, pvAnomalyMode]);
+    }, [activeField, activeHydro3dProp, hydro3dEnabled, pvAnomalyMode]);
 
     // Expose PNG export composite of base WebGL2/Canvas2D + HUD overlay
     useImperativeHandle(
@@ -317,8 +419,14 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return () => ro.disconnect();
     }, [nx, ny, dx, dy]);
 
-    // Resolve active scalar data buffer (for pv_t in Δq Anomaly mode, subtract static background f/d or t=0 PV)
+    // Resolve active scalar data buffer (3D layer slice when Stage 2 active; PV anomaly mode when pv_t)
     const activeData = useMemo<Float32Array | null>(() => {
+      if (hydro3dEnabled && hydro3dVol) {
+        const volArr = getHydro3DVolumeArray(hydro3dVol, activeHydro3dProp);
+        if (volArr && volArr.length >= hydro3dVol.nz * nx * ny) {
+          return extractHydro3DLayerSlice(volArr, nx, ny, hydro3dVol.nz, activeHydro3dLayerK);
+        }
+      }
       if (activeField === 'd') return bathymetry.length === nx * ny ? bathymetry : null;
       const raw = frame?.fields[activeField] ?? null;
       if (!raw) return null;
@@ -360,7 +468,20 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         out[i] = raw[i] - base[i];
       }
       return out;
-    }, [activeField, bathymetry, dy, frame, nx, ny, pvAnomalyMode, scenario.physics.coriolis]);
+    }, [
+      activeField,
+      activeHydro3dLayerK,
+      activeHydro3dProp,
+      bathymetry,
+      dy,
+      frame,
+      hydro3dEnabled,
+      hydro3dVol,
+      nx,
+      ny,
+      pvAnomalyMode,
+      scenario.physics.coriolis,
+    ]);
 
     const wetMask = frame?.fields.wet_mask ?? null;
     const isBathy = activeField === 'd';
@@ -503,10 +624,20 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
         const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
         const currentFrame = latestFrameRef.current;
+        const currentVol = currentFrame?.hydro3dVolume ?? null;
         const isLayer2 = twoLayerEnabled && activeLayer2D === 2;
-        const uField = (isLayer2 ? currentFrame?.fields.u2_t : currentFrame?.fields.u_t) ?? null;
-        const vField = (isLayer2 ? currentFrame?.fields.v2_t : currentFrame?.fields.v_t) ?? null;
+        const is3DLowerLayer =
+          hydro3dEnabled && currentVol !== null && activeHydro3dLayerK < Math.floor(currentVol.nz / 2);
+        const uField =
+          hydro3dEnabled && currentVol
+            ? extractHydro3DLayerSlice(currentVol.u, nx, ny, currentVol.nz, activeHydro3dLayerK)
+            : (isLayer2 ? currentFrame?.fields.u2_t : currentFrame?.fields.u_t) ?? null;
+        const vField =
+          hydro3dEnabled && currentVol
+            ? extractHydro3DLayerSlice(currentVol.v, nx, ny, currentVol.nz, activeHydro3dLayerK)
+            : (isLayer2 ? currentFrame?.fields.v2_t : currentFrame?.fields.v_t) ?? null;
         const wet = currentFrame?.fields.wet_mask ?? null;
+        const warmVectorTint = isLayer2 || is3DLowerLayer;
 
         // 1. Sponge Zone Shading & OBC Edge Highlight Strips
         if (layers.obc) {
@@ -582,7 +713,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         // 3. Animated Advected Streamline Particles
         if (layers.streamlines && uField && vField && uField.length >= nx * ny) {
           let maxSpd = 0;
-          const speedField = currentFrame?.fields.speed;
+          const speedField =
+            !hydro3dEnabled && !isLayer2 ? currentFrame?.fields.speed : undefined;
           if (speedField) {
             for (let k = 0; k < speedField.length; k++) {
               if (speedField[k] > maxSpd) maxSpd = speedField[k];
@@ -590,7 +722,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           } else {
             for (let k = 0; k < uField.length; k++) {
               const s = Math.hypot(uField[k], vField[k]);
-              if (s > maxSpd) maxSpd = s;
+              if (Number.isFinite(s) && s > maxSpd) maxSpd = s;
             }
           }
           const speedNorm = Math.max(1e-4, maxSpd);
@@ -637,7 +769,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               const lifeFade = Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI);
               for (let t = 1; t < p.trail.length; t++) {
                 const alpha = (t / p.trail.length) * 0.72 * Math.max(0.2, lifeFade);
-                ctx.strokeStyle = isLayer2
+                ctx.strokeStyle = warmVectorTint
                   ? `rgba(253, 230, 138, ${alpha.toFixed(3)})`
                   : `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
                 ctx.lineWidth = 1.25;
@@ -669,10 +801,10 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           if (maxSpd > 1e-6) {
             const maxLenPx = Math.min((W / nx) * strideX, (H / ny) * strideY) * 0.85;
             ctx.save();
-            ctx.strokeStyle = isLayer2
+            ctx.strokeStyle = warmVectorTint
               ? 'rgba(253, 230, 138, 0.90)'
               : 'rgba(248, 250, 252, 0.85)';
-            ctx.fillStyle = isLayer2
+            ctx.fillStyle = warmVectorTint
               ? 'rgba(253, 230, 138, 0.90)'
               : 'rgba(248, 250, 252, 0.85)';
             ctx.lineWidth = 1.15;
@@ -818,6 +950,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         staticMask,
         transect,
         activeLayer2D,
+        activeHydro3dLayerK,
+        hydro3dEnabled,
         twoLayerEnabled,
       ],
     );
@@ -910,7 +1044,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       }
     };
 
-    // Live 1D Cross-Section Slicer computation
+    // Live 1D Cross-Section Slicer computation (2D models)
     const transectResult = useMemo(() => {
       if (!transect || bathymetry.length !== nx * ny) return null;
       return sampleTransect1D({
@@ -927,6 +1061,45 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       });
     }, [activeData, bathymetry, dx, dy, frame, nx, ny, transect, wetMask]);
 
+    // Live 2D Vertical Cross-Section computation (3D hydrostatic/baroclinic models)
+    const verticalSlice2D = useMemo(() => {
+      if (!hydro3dEnabled || !transect || !hydro3dVol) return null;
+      return sampleHydro3DVerticalSlice2D(
+        hydro3dVol,
+        activeHydro3dProp,
+        bathymetry,
+        frame?.fields.eta ?? null,
+        staticMask,
+        dx,
+        dy,
+        transect,
+        72,
+      );
+    }, [
+      activeHydro3dProp,
+      bathymetry,
+      dx,
+      dy,
+      frame?.fields.eta,
+      hydro3dEnabled,
+      hydro3dVol,
+      staticMask,
+      transect,
+    ]);
+
+    const handleSetAxisSlice = useCallback(
+      (axis: 'xz' | 'yz') => {
+        if (axis === 'xz') {
+          const midY = (ny - 1) * 0.5;
+          setTransect({ x0: 0, y0: midY, x1: Math.max(1, nx - 1), y1: midY });
+        } else {
+          const midX = (nx - 1) * 0.5;
+          setTransect({ x0: midX, y0: 0, x1: midX, y1: Math.max(1, ny - 1) });
+        }
+      },
+      [nx, ny, setTransect],
+    );
+
     const lut = getColormapLUT(colormap);
     const sides = scenario.boundaryConditions.sides;
 
@@ -942,43 +1115,100 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           : 'cursor-default';
 
     return (
-      <div className="flex h-full min-h-0 flex-col rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
         {/* Top Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2.5 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-cyan-300">2D Map</span>
-            <select
-              aria-label="2D Scalar Field"
-              value={activeField}
-              onChange={(e) => onChangeField(e.target.value as FieldKey)}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
-            >
-              <optgroup label="Core Fields">
-                {ALL_FIELD_KEYS.map((k) => (
-                  <option key={k} value={k}>
-                    {FIELD_DESCRIPTORS[k].label}
+            {hydro3dEnabled ? (
+              <select
+                aria-label="2D 3D-Layer Property"
+                data-testid="map2d-hydro3d-prop-select"
+                value={activeHydro3dProp}
+                onChange={(e) => setActiveHydro3dProp(e.target.value as Hydro3DPropertyKey)}
+                className="rounded border border-cyan-600/60 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                {HYDRO3D_PROPERTY_KEYS.map((pk) => (
+                  <option key={pk} value={pk}>
+                    {HYDRO3D_PROPERTY_META[pk].label} ({HYDRO3D_PROPERTY_META[pk].units})
                   </option>
                 ))}
-              </optgroup>
-              {twoLayerEnabled && (
-                <optgroup label="2.5D Baroclinic Layers">
-                  {BAROCLINIC_FIELD_KEYS.map((k) => (
+              </select>
+            ) : (
+              <select
+                aria-label="2D Scalar Field"
+                value={activeField}
+                onChange={(e) => onChangeField(e.target.value as FieldKey)}
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+              >
+                <optgroup label="Core Fields">
+                  {ALL_FIELD_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {FIELD_DESCRIPTORS[k].label}
                     </option>
                   ))}
                 </optgroup>
-              )}
-              {scenario.stage2?.enabled && (
-                <optgroup label="3D Hydrostatic (Stage 2)">
-                  {HYDRO3D_FIELD_KEYS.map((k) => (
-                    <option key={k} value={k}>
-                      {FIELD_DESCRIPTORS[k].label}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+                {twoLayerEnabled && (
+                  <optgroup label="2.5D Baroclinic Layers">
+                    {BAROCLINIC_FIELD_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {FIELD_DESCRIPTORS[k].label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
+
+            {hydro3dEnabled && hydro3dNz > 1 && (
+              <div
+                data-testid="layer-3d-stepper"
+                className="inline-flex items-center gap-1 rounded border border-cyan-500/50 bg-slate-950 px-1.5 py-0.5 text-[10px]"
+                title="Step up/down through 3D vertical layers (surface = top layer, seabed = Layer 1)"
+              >
+                <button
+                  type="button"
+                  data-testid="layer-3d-up-btn"
+                  disabled={activeHydro3dLayerK >= hydro3dNz - 1}
+                  onClick={() => setActiveHydro3dLayerK(activeHydro3dLayerK + 1)}
+                  title="Go Up one vertical layer (toward surface)"
+                  className="rounded p-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-35"
+                  aria-label="Go up one vertical layer"
+                >
+                  <ChevronUp className="h-3 w-3" />
+                </button>
+                <span className="font-mono font-semibold text-cyan-200">
+                  L{activeHydro3dLayerK + 1}/{hydro3dNz}
+                  <span className="ml-1 text-slate-400">
+                    ({layerDepthMeters(
+                      activeHydro3dLayerK,
+                      hydro3dNz,
+                      hydro3dVol?.domainDepthM ?? scenario.stage2?.verticalGrid?.domainDepthM ?? 80,
+                    ).toFixed(0)}m)
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  aria-label="3D Vertical Layer Slider"
+                  min={0}
+                  max={hydro3dNz - 1}
+                  value={activeHydro3dLayerK}
+                  onChange={(e) => setActiveHydro3dLayerK(Number(e.target.value))}
+                  className="w-14 accent-cyan-400"
+                />
+                <button
+                  type="button"
+                  data-testid="layer-3d-down-btn"
+                  disabled={activeHydro3dLayerK <= 0}
+                  onClick={() => setActiveHydro3dLayerK(activeHydro3dLayerK - 1)}
+                  title="Go Down one vertical layer (toward seabed)"
+                  className="rounded p-0.5 text-amber-300 hover:bg-slate-800 disabled:opacity-35"
+                  aria-label="Go down one vertical layer"
+                >
+                  <ChevronDown className="h-3 w-3" />
+                </button>
+              </div>
+            )}
 
             {twoLayerEnabled && (
               <div
@@ -1105,13 +1335,19 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               [
                 { id: 'inspect', label: 'Inspect', Icon: Crosshair },
                 { id: 'probe', label: 'Probe', Icon: MapPin },
-                { id: 'slicer', label: '1D Slice', Icon: Ruler },
+                { id: 'slicer', label: hydro3dEnabled ? '2D Slice' : '1D Slice', Icon: Ruler },
               ] as const
             ).map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => setToolMode(id)}
+                data-testid={id === 'slicer' ? 'map2d-slicer-btn' : undefined}
+                onClick={() => {
+                  setToolMode(id);
+                  if (id === 'slicer' && hydro3dEnabled && !transect) {
+                    handleSetAxisSlice('xz');
+                  }
+                }}
                 className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
                   toolMode === id
                     ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/50'
@@ -1166,7 +1402,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         {/* Main Canvas Viewport Area */}
         <div
           ref={containerRef}
-          className="relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-slate-950 p-2"
+          className={`relative flex ${transect ? 'min-h-[130px]' : 'min-h-[200px]'} flex-1 items-center justify-center overflow-hidden bg-slate-950 p-1.5`}
         >
           <div
             className="relative shadow-2xl ring-1 ring-slate-700/80"
@@ -1263,13 +1499,27 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             <div className="pointer-events-none absolute top-2 right-2 rounded bg-amber-950/85 px-2 py-0.5 text-[10px] text-amber-200 ring-1 ring-amber-500/40">
               {toolMode === 'probe'
                 ? 'Click map to place/remove mooring pin'
-                : 'Drag across domain to draw 1D cross-section'}
+                : hydro3dEnabled
+                  ? 'Drag across domain to draw 2D vertical cross-section A→B'
+                  : 'Drag across domain to draw 1D cross-section'}
             </div>
           )}
         </div>
 
-        {/* Inline Live 1D Cross-Section Slicer Panel */}
-        {transect && transectResult && (
+        {/* Inline Live 2D Vertical Cross-Section (3D models) OR 1D Cross-Section (2D models) */}
+        {hydro3dEnabled && verticalSlice2D ? (
+          <VerticalSlice2DPanel
+            slice={verticalSlice2D}
+            propKey={activeHydro3dProp}
+            colormap={colormap}
+            rangeMin={computedRange.min}
+            rangeMax={computedRange.max}
+            activeLayerK={activeHydro3dLayerK}
+            onSelectLayerK={setActiveHydro3dLayerK}
+            onPresetAxis={handleSetAxisSlice}
+            onClose={() => setTransect(null)}
+          />
+        ) : transect && transectResult ? (
           <div className="border-t border-slate-800 bg-slate-950/90 px-2.5 py-2">
             <div className="mb-1 flex items-center justify-between text-[11px]">
               <div className="flex items-center gap-2">
@@ -1305,7 +1555,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               exaggerateEta={exaggerateTransectEta}
             />
           </div>
-        )}
+        ) : null}
 
         {/* Colorbar Footer */}
         <div className="flex items-center gap-2 border-t border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[11px]">

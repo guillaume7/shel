@@ -56,6 +56,43 @@ export type Hydro3DFieldKey =
   | 'salt_surf_3d'
   | 'rho_prime_3d';
 
+/** Full 3D volumetric property keys packed via `ShelEngine::pack_hydro3d_volume_f32`. */
+export type Hydro3DPropertyKey =
+  | 'u'
+  | 'v'
+  | 'w'
+  | 'speed'
+  | 'temp'
+  | 'salt'
+  | 'rho_prime'
+  | 'nu_v'
+  | 'vorticity';
+
+export const HYDRO3D_PROP_ID_MAP: Record<Hydro3DPropertyKey, number> = {
+  u: 0,
+  v: 1,
+  w: 2,
+  speed: 3,
+  temp: 4,
+  salt: 5,
+  rho_prime: 6,
+  nu_v: 7,
+  vorticity: 8,
+};
+
+export interface Hydro3DVolumeSnapshot {
+  nx: number;
+  ny: number;
+  nz: number;
+  domainDepthM: number;
+  /** Dense [nz * ny * nx] T-centered velocities (k=0 seabed .. nz-1 surface), NaN on land/rock. */
+  u: Float32Array;
+  v: Float32Array;
+  w: Float32Array;
+  /** Dense [nz * ny * nx] requested 3D scalar volumes (transferred zero-copy). */
+  scalars: Partial<Record<Hydro3DPropertyKey, Float32Array>>;
+}
+
 export type FieldKey = CoreFieldKey | RhsFieldKey | BaroclinicFieldKey | Hydro3DFieldKey;
 
 export const FIELD_ID_MAP: Record<FieldKey, number> = {
@@ -189,6 +226,8 @@ export interface FrameEvent {
   stepMs: number;
   drifters?: DrifterSnapshot;
   baroclinicEnergy?: BaroclinicEnergyTelemetry;
+  /** Wave 8 v3.1: Full 3D hydrostatic/baroclinic volume arrays for layer stepping, 2D vertical slices, 3D isosurfaces & 3D vectors. */
+  hydro3dVolume?: Hydro3DVolumeSnapshot;
 }
 
 export interface StatusEvent {
@@ -243,7 +282,8 @@ export type WorkerCommandV2 =
   | { type: 'INJECT_PERTURBATION'; perturbation: LivePerturbation }
   | { type: 'SPAWN_DRIFTERS'; positions: Array<{ x: number; y: number }> }
   | { type: 'CLEAR_DRIFTERS' }
-  | { type: 'SET_RHS_ENABLED'; enabled: boolean };
+  | { type: 'SET_RHS_ENABLED'; enabled: boolean }
+  | { type: 'SET_HYDRO3D_VOLUME_PROPS'; props: Hydro3DPropertyKey[] };
 
 export type WorkerCommand =
   | { type: 'INIT'; scenario: ScenarioConfig }

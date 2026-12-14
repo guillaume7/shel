@@ -2554,6 +2554,146 @@ impl<B: BulkFloat> Core3D<B> {
             heap_bytes_3d: self.heap_bytes(),
         }
     }
+
+    /// Pack a dense 3D visualization volume `[nz_max][ny][nx]` (`k = 0` seabed .. `nz_max - 1` surface)
+    /// into `dst` as `f32` for interactive 2D layer stepping, 2D vertical cross-sections,
+    /// 3D multi-layer stacks, 3D isosurfaces, and 3D velocity quivers/streamlines.
+    ///
+    /// Property IDs (`prop_id`):
+    /// - `0`: `u` [m/s] (T-centered)
+    /// - `1`: `v` [m/s] (T-centered)
+    /// - `2`: `w` [m/s] (cell-center average of staggered vertical face velocity)
+    /// - `3`: `speed` = `sqrt(u^2 + v^2)` [m/s]
+    /// - `4`: `temp` = `T_ref + T'` [°C]
+    /// - `5`: `salt` = `S_ref + S'` [psu]
+    /// - `6`: `rho_prime` = `rho - rho_ref` [kg/m³]
+    /// - `7`: `nu_v` = vertical eddy viscosity [m²/s]
+    /// - `8`: `vorticity` = `dv/dx - du/dy` [1/s] per layer
+    ///
+    /// Returns `false` without allocating if `prop_id > 8` or `nz_max * ny * nx > 1_200_000`
+    /// (protecting `wasm32` RAM on giant `512x512x30` benchmarks).
+    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, dst: &mut Vec<f32>) -> bool {
+        if prop_id > 8 {
+            return false;
+        }
+        let nz_max = self.csr.nz_max;
+        let ny = grid.ny;
+        let nx = grid.nx;
+        let nt = ny * nx;
+        let total = nz_max.saturating_mul(nt);
+        if total == 0 || total > 1_200_000 {
+            return false;
+        }
+        dst.resize(total, f32::NAN);
+        dst.fill(f32::NAN);
+
+        let sample_u_t = |j: usize, i: usize, k_top: usize| -> f64 {
+            let iu_w = grid.idx_u(j, i);
+            let iu_e = grid.idx_u(j, i + 1);
+            let uw_nz = self.csr.u_col_nz[iu_w] as usize;
+            let ue_nz = self.csr.u_col_nz[iu_e] as usize;
+            let uw = if uw_nz > k_top {
+                self.u[(self.csr.u_col_offset[iu_w] as usize) + (uw_nz - 1 - k_top)].to_f64()
+            } else {
+                0.0
+            };
+            let ue = if ue_nz > k_top {
+                self.u[(self.csr.u_col_offset[iu_e] as usize) + (ue_nz - 1 - k_top)].to_f64()
+            } else {
+                0.0
+            };
+            0.5 * (uw + ue)
+        };
+
+        let sample_v_t = |j: usize, i: usize, k_top: usize| -> f64 {
+            let iv_s = grid.idx_v(j, i);
+            let iv_n = grid.idx_v(j + 1, i);
+            let vs_nz = self.csr.v_col_nz[iv_s] as usize;
+            let vn_nz = self.csr.v_col_nz[iv_n] as usize;
+            let vs = if vs_nz > k_top {
+                self.v[(self.csr.v_col_offset[iv_s] as usize) + (vs_nz - 1 - k_top)].to_f64()
+            } else {
+                0.0
+            };
+            let vn = if vn_nz > k_top {
+                self.v[(self.csr.v_col_offset[iv_n] as usize) + (vn_nz - 1 - k_top)].to_f64()
+            } else {
+                0.0
+            };
+            0.5 * (vs + vn)
+        };
+
+        for j in 0..ny {
+            for i in 0..nx {
+                let it = grid.idx_t(j, i);
+                let nz = self.csr.col_nz[it] as usize;
+                if nz == 0 {
+                    continue;
+                }
+                let off = self.csr.col_offset[it] as usize;
+                let k_shift = nz_max.saturating_sub(nz);
+
+                for k_loc in 0..nz {
+                    let k_glob = k_shift + k_loc;
+                    let k_top = nz - 1 - k_loc;
+                    let val: f64 = match prop_id {
+                        0 => sample_u_t(j, i, k_top),
+                        1 => sample_v_t(j, i, k_top),
+                        2 => {
+                            let w_hi = self.w[off + k_loc].to_f64();
+                            let w_lo = if k_loc > 0 {
+                                self.w[off + k_loc - 1].to_f64()
+                            } else {
+                                0.0
+                            };
+                            0.5 * (w_lo + w_hi)
+                        }
+                        3 => {
+                            let uc = sample_u_t(j, i, k_top);
+                            let vc = sample_v_t(j, i, k_top);
+                            (uc * uc + vc * vc).sqrt()
+                        }
+                        4 => {
+                            if self.baroclinic_enabled {
+                                self.temp_ref + self.temp[off + k_loc].to_f64()
+                            } else {
+                                0.0
+                            }
+                        }
+                        5 => {
+                            if self.baroclinic_enabled {
+                                self.salt_ref + self.salt[off + k_loc].to_f64()
+                            } else {
+                                0.0
+                            }
+                        }
+                        6 => {
+                            if self.baroclinic_enabled {
+                                self.rho_prime[off + k_loc].to_f64()
+                            } else {
+                                0.0
+                            }
+                        }
+                        7 => self.nu_v[off + k_loc].to_f64(),
+                        8 => {
+                            let im = i.saturating_sub(1);
+                            let ip = (i + 1).min(nx - 1);
+                            let jm = j.saturating_sub(1);
+                            let jp = (j + 1).min(ny - 1);
+                            let dx_span = ((ip - im) as f64).max(1.0) * grid.dx;
+                            let dy_span = ((jp - jm) as f64).max(1.0) * grid.dy;
+                            let dvdx = (sample_v_t(j, ip, k_top) - sample_v_t(j, im, k_top)) / dx_span;
+                            let dudy = (sample_u_t(jp, i, k_top) - sample_u_t(jm, i, k_top)) / dy_span;
+                            dvdx - dudy
+                        }
+                        _ => 0.0,
+                    };
+                    dst[k_glob * nt + it] = val as f32;
+                }
+            }
+        }
+        true
+    }
 }
 
 /// Static monomorphized enum dispatcher for `mixed_f64_f32` (`f32`) vs `strict_f64` (`f64`).
@@ -2612,6 +2752,20 @@ impl Hydro3DState {
         match self {
             Self::MixedF32(c) => c.pack_field_f32(field_id, grid, dst),
             Self::StrictF64(c) => c.pack_field_f32(field_id, grid, dst),
+        }
+    }
+
+    pub fn nz_max(&self) -> usize {
+        match self {
+            Self::MixedF32(c) => c.csr.nz_max,
+            Self::StrictF64(c) => c.csr.nz_max,
+        }
+    }
+
+    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, dst: &mut Vec<f32>) -> bool {
+        match self {
+            Self::MixedF32(c) => c.pack_volume_f32(prop_id, grid, dst),
+            Self::StrictF64(c) => c.pack_volume_f32(prop_id, grid, dst),
         }
     }
 

@@ -1179,4 +1179,27 @@ fn rpe_ape_discrete_3d_sorting_matches_analytical_and_tracks_verzicco_collapse()
         total_ke1,
         t0.ape_0_j
     );
+
+    // 3. Verify 3D volume packer (`prop_id = 0..=8`) returns nz*ny*nx finite f32s with anticyclonic top & cyclonic bottom
+    let nz = eng.hydro3d_nz();
+    assert_eq!(nz, 10);
+    let nt = eng.nx() * eng.ny();
+    let expected_len = nz * nt;
+    for prop_id in 0..=8u32 {
+        let ptr = eng.pack_hydro3d_volume_f32(prop_id);
+        let len = eng.hydro3d_volume_f32_len();
+        assert_eq!(len, expected_len, "prop_id={prop_id} expected len {expected_len}, got {len}");
+        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+        assert!(slice.iter().all(|v| v.is_finite()), "prop_id={prop_id} had non-finite voxel");
+    }
+    // Check vorticity volume (prop_id = 8): center cell at surface (k=nz-1) < 0, bottom (k=0) > 0
+    let ptr_vort = eng.pack_hydro3d_volume_f32(8);
+    let vort = unsafe { std::slice::from_raw_parts(ptr_vort, expected_len) };
+    let center_it = (eng.ny() / 2) * eng.nx() + (eng.nx() / 2);
+    let vort_top = vort[(nz - 1) * nt + center_it];
+    let vort_bot = vort[center_it];
+    assert!(
+        vort_top < -1.0e-6 && vort_bot > 1.0e-6,
+        "Expected 3D vorticity volume anticyclonic top ({vort_top:.3e}) & cyclonic bottom ({vort_bot:.3e})"
+    );
 }

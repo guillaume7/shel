@@ -12,11 +12,14 @@
 import initWasm, { ShelEngine, type InitOutput } from '../wasm-pkg/shel_wasm_engine.js';
 import {
   FIELD_ID_MAP,
+  HYDRO3D_PROP_ID_MAP,
   type BaroclinicEnergyTelemetry,
   type DrifterSnapshot,
   type ExportedSnapshot,
   type FieldKey,
   type FrameEvent,
+  type Hydro3DPropertyKey,
+  type Hydro3DVolumeSnapshot,
   type MooringProbeSpec,
   type ProbeSample,
   type ReadyEvent,
@@ -36,6 +39,7 @@ let engine: ShelEngine | null = null;
 let currentScenario: ScenarioConfig | null = null;
 
 let activeFields: FieldKey[] = ['eta', 'u_t', 'v_t', 'speed', 'tracer', 'wet_mask'];
+let hydro3dVolumeProps: Hydro3DPropertyKey[] = ['temp', 'rho_prime', 'speed', 'vorticity'];
 let probes: MooringProbeSpec[] = [];
 let running = false;
 let isUnstable = false;
@@ -193,6 +197,22 @@ function extractFieldF32(eng: ShelEngine, exports: InitOutput, key: FieldKey): F
   return out;
 }
 
+function extractHydro3DVolumeF32(
+  eng: ShelEngine,
+  exports: InitOutput,
+  propKey: Hydro3DPropertyKey,
+): Float32Array | null {
+  if (typeof eng.pack_hydro3d_volume_f32 !== 'function') return null;
+  const propId = HYDRO3D_PROP_ID_MAP[propKey];
+  const ptr = eng.pack_hydro3d_volume_f32(propId);
+  const len = eng.hydro3d_volume_f32_len();
+  if (len === 0) return null;
+  const wasmView = new Float32Array(exports.memory.buffer, ptr, len);
+  const out = new Float32Array(len);
+  out.set(wasmView);
+  return out;
+}
+
 function extractStaticMask(eng: ShelEngine, exports: InitOutput): Uint8Array {
   const nt = eng.nx() * eng.ny();
   const ptr = eng.mask_t_ptr();
@@ -290,6 +310,50 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     }
   }
 
+  // Wave 8 v3.1: Attach full 3D hydrostatic/baroclinic volume arrays when Stage 2 is enabled
+  let hydro3dVolume: Hydro3DVolumeSnapshot | undefined;
+  if (
+    currentScenario.stage2?.enabled &&
+    typeof engine.hydro3d_nz === 'function' &&
+    engine.hydro3d_nz() > 0
+  ) {
+    const nz = engine.hydro3d_nz();
+    const uVol = extractHydro3DVolumeF32(engine, wasmExports, 'u');
+    const vVol = extractHydro3DVolumeF32(engine, wasmExports, 'v');
+    const wVol = extractHydro3DVolumeF32(engine, wasmExports, 'w');
+    if (uVol && vVol && wVol) {
+      transfer.push(uVol.buffer, vVol.buffer, wVol.buffer);
+      const scalars: Partial<Record<Hydro3DPropertyKey, Float32Array>> = {
+        u: uVol,
+        v: vVol,
+        w: wVol,
+      };
+      const seenProps = new Set<Hydro3DPropertyKey>(['u', 'v', 'w']);
+      for (const prop of hydro3dVolumeProps) {
+        if (seenProps.has(prop)) continue;
+        seenProps.add(prop);
+        const vol = extractHydro3DVolumeF32(engine, wasmExports, prop);
+        if (vol) {
+          scalars[prop] = vol;
+          transfer.push(vol.buffer);
+        }
+      }
+      hydro3dVolume = {
+        nx: engine.nx(),
+        ny: engine.ny(),
+        nz,
+        domainDepthM:
+          currentScenario.stage2.verticalGrid?.domainDepthM ??
+          currentScenario.bathymetry.params?.depth0 ??
+          80,
+        u: uVol,
+        v: vVol,
+        w: wVol,
+        scalars,
+      };
+    }
+  }
+
   const frame: FrameEvent = {
     type: 'FRAME',
     step: Number(engine.step_count()),
@@ -302,6 +366,7 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     stepMs,
     ...(drifters ? { drifters } : {}),
     ...(baroclinicEnergy ? { baroclinicEnergy } : {}),
+    ...(hydro3dVolume ? { hydro3dVolume } : {}),
   };
 
   postEvent(frame, transfer);
@@ -542,6 +607,12 @@ ctx.onmessage = (ev: MessageEvent<WorkerCommand>) => {
             if (!running && !isUnstable) {
               emitCurrentFrame(0, true);
             }
+          }
+          break;
+        case 'SET_HYDRO3D_VOLUME_PROPS':
+          hydro3dVolumeProps = Array.isArray(cmd.props) ? cmd.props : [];
+          if (engine && !running && !isUnstable && currentScenario?.stage2?.enabled) {
+            emitCurrentFrame(0, true);
           }
           break;
       }
