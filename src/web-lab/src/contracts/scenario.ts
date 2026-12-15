@@ -377,8 +377,13 @@ export interface Stage2ConfigV3 {
   };
   baroclinic3D?: {
     enabled: boolean;
-    eos?: 'unesco_1983' | 'teos10';
-    initial3dPreset?: 'stratified_linear' | 'ows_papa' | 'verzicco_cylinder' | 'mahdinia_gaussian';
+    eos?: 'unesco_1983' | 'teos10' | 'tartinville_linear';
+    initial3dPreset?:
+      | 'stratified_linear'
+      | 'ows_papa'
+      | 'verzicco_cylinder'
+      | 'mahdinia_gaussian'
+      | 'tartinville_cylinder';
     coareHeatFlux?: boolean;
     surfaceHeatFluxWM2?: number;
     solarIrradianceWM2?: number;

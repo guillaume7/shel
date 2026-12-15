@@ -17,6 +17,7 @@ import {
   createMunkDoubleGyrePreset,
   createOwsPapa1DPreset,
   createStommelGyrePreset,
+  createTartinville1998FreshwaterCylinderPreset,
   createVerzicco1997VortexPreset,
   createVonKarmanSustainedPreset,
   registerGfdPresets,
@@ -151,7 +152,7 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(packs[0].id).toBe(GFD_PRESET_PACK_ID);
     expect(packs[0].presets).toHaveLength(5);
     expect(packs[1].id).toBe(HYDRO3D_PRESET_PACK_ID);
-    expect(packs[1].presets).toHaveLength(3);
+    expect(packs[1].presets).toHaveLength(4);
 
     const drawers = registry.listLiveLabDrawers();
     expect(drawers).toHaveLength(1);
@@ -162,12 +163,13 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(registry.listLiveLabDrawers()).toHaveLength(0);
   });
 
-  it('exports all 3 peer-reviewed Stage 2 1D/3D hydrostatic presets (OWS Papa, Verzicco 1997, Mahdinia 2017)', () => {
-    expect(HYDRO3D_PRESETS).toHaveLength(3);
+  it('exports all 4 peer-reviewed Stage 2 1D/3D hydrostatic presets (OWS Papa, Verzicco 1997, Mahdinia 2017, Tartinville 1998)', () => {
+    expect(HYDRO3D_PRESETS).toHaveLength(4);
     expect(HYDRO3D_PRESETS.map((p) => p.id)).toEqual([
       'papa-1d-vertical-mixing',
       'verzicco-1997-baroclinic-vortex',
       'mahdinia-2017-gaussian-vortex',
+      'tartinville-1998-freshwater-cylinder',
     ]);
 
     const papa = createOwsPapa1DPreset();
@@ -185,6 +187,14 @@ describe('B1 GFD Preset Pack & Analytical Scales', () => {
     expect(mahdinia.stage2?.enabled).toBe(true);
     expect(mahdinia.stage2?.baroclinic3D?.initial3dPreset).toBe('mahdinia_gaussian');
     expect(mahdinia.stage2?.baroclinic3D?.vortexPeakSpeedMs).toBeGreaterThan(0);
+
+    const tartinville = createTartinville1998FreshwaterCylinderPreset();
+    expect(tartinville.stage2?.enabled).toBe(true);
+    expect(tartinville.grid.nx).toBe(38);
+    expect(tartinville.stage2?.verticalGrid?.nz).toBe(20);
+    expect(tartinville.stage2?.baroclinic3D?.eos).toBe('tartinville_linear');
+    expect(tartinville.stage2?.baroclinic3D?.initial3dPreset).toBe('tartinville_cylinder');
+    expect(tartinville.physics.coriolis.f0).toBeCloseTo(1.15e-4, 8);
   });
 
   it('renders GfdTheoryBadge cleanly in both full and compact modes', () => {

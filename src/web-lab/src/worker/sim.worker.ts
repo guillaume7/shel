@@ -19,6 +19,7 @@ import {
   type FieldKey,
   type FrameEvent,
   type Hydro3DPropertyKey,
+  type Hydro3DTelemetrySummary,
   type Hydro3DVolumeSnapshot,
   type MooringProbeSpec,
   type ProbeSample,
@@ -354,6 +355,22 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     }
   }
 
+  // Wave 8 v3.2: Attach live 3D hydrostatic RPE/APE & KE energetics telemetry when Stage 2 is enabled
+  let hydro3dTelemetry: Hydro3DTelemetrySummary | undefined;
+  if (
+    currentScenario.stage2?.enabled &&
+    typeof engine.hydro3d_telemetry_json === 'function'
+  ) {
+    try {
+      const raw = JSON.parse(engine.hydro3d_telemetry_json()) as Hydro3DTelemetrySummary | null;
+      if (raw && typeof raw === 'object' && Number.isFinite(raw.apeJ)) {
+        hydro3dTelemetry = raw;
+      }
+    } catch {
+      // Ignore malformed 3D telemetry JSON
+    }
+  }
+
   const frame: FrameEvent = {
     type: 'FRAME',
     step: Number(engine.step_count()),
@@ -367,6 +384,7 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     ...(drifters ? { drifters } : {}),
     ...(baroclinicEnergy ? { baroclinicEnergy } : {}),
     ...(hydro3dVolume ? { hydro3dVolume } : {}),
+    ...(hydro3dTelemetry ? { hydro3dTelemetry } : {}),
   };
 
   postEvent(frame, transfer);

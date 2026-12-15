@@ -278,14 +278,39 @@ export function TimeSeriesDashboard({
   }, [expanded]);
 
   const tel = latestFrame?.telemetry;
+  const h3 = latestFrame?.hydro3dTelemetry ?? null;
+  const hasHydro3D = Boolean(h3 && h3.baroclinicEnabled);
+  const hasAnalyticalCyl = Boolean(h3?.analyticalCylinder);
   const lastDrift =
     history.relativeEnergyDrift.length > 0
       ? history.relativeEnergyDrift[history.relativeEnergyDrift.length - 1]
       : 0;
+  const ke3dNow = h3 ? h3.baroclinicKeJ + h3.barotropicKeJ : 0;
+  const tartinvilleRatioH = h3 && h3.apeJ > 1e-12 ? ke3dNow / h3.apeJ : 0;
 
   // Aligned uPlot datasets (references updated per historyVersion)
   const energyData = useMemo<uPlot.AlignedData>(
     () => [history.time, history.kineticEnergy, history.potentialEnergy, history.totalEnergy],
+    [history, historyVersion],
+  );
+
+  const hydro3dApeKeData = useMemo<uPlot.AlignedData>(
+    () =>
+      hasAnalyticalCyl
+        ? [
+            history.time,
+            history.ape3d,
+            history.ke3dTotal,
+            history.deltaRpe3d,
+            history.apeInfTarget3d,
+            history.keInfTarget3d,
+          ]
+        : [history.time, history.ape3d, history.ke3dTotal, history.deltaRpe3d],
+    [hasAnalyticalCyl, history, historyVersion],
+  );
+
+  const hydro3dRpeData = useMemo<uPlot.AlignedData>(
+    () => [history.time, history.rpeAnom3d, history.deltaRpe3d, history.rpeMixingRateW],
     [history, historyVersion],
   );
 
@@ -391,73 +416,179 @@ export function TimeSeriesDashboard({
       {/* Scrollable Charts Body */}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
         {showEnergy && (
-          <section className="space-y-2">
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-              <MetricCard
-                label="Kinetic Energy (Ek)"
-                value={tel ? formatScientific(tel.kineticEnergy, 3) : '—'}
-                unit="J"
-                accentClass="text-cyan-300"
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-              />
-              <MetricCard
-                label="Potential Energy (Ep)"
-                value={tel ? formatScientific(tel.potentialEnergy, 3) : '—'}
-                unit="J"
-                accentClass="text-amber-300"
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-              />
-              <MetricCard
-                label="Total Energy (Et)"
-                value={tel ? formatScientific(tel.totalEnergy, 3) : '—'}
-                unit="J"
-                accentClass="text-emerald-300"
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-              />
-              <MetricCard
-                label="Rel. Drift (ΔE/E₀)"
-                value={`${lastDrift >= 0 ? '+' : ''}${lastDrift.toFixed(3)}`}
-                unit="%"
-                accentClass={Math.abs(lastDrift) > 5 ? 'text-rose-400' : 'text-sky-300'}
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-              />
-            </div>
+          <section className="space-y-2" data-testid="energy-telemetry-section">
+            {hasHydro3D && h3 ? (
+              <>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <MetricCard
+                    label={
+                      h3.analyticalCylinder
+                        ? `3D APE (APE∞ ≈ ${formatScientific(h3.analyticalCylinder.apeInfJ, 2)} J)`
+                        : '3D Available PE (APE)'
+                    }
+                    value={formatScientific(h3.apeJ, 3)}
+                    unit="J"
+                    accentClass="text-amber-300"
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label={`3D RPE Mixing ΔRPE (M=${formatScientific(h3.rpeMixingRateW, 2)} W)`}
+                    value={`${h3.deltaRpeJ >= 0 ? '+' : ''}${formatScientific(h3.deltaRpeJ, 3)}`}
+                    unit="J"
+                    accentClass="text-fuchsia-300"
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label={
+                      h3.analyticalCylinder
+                        ? `3D KE (KE∞ ≈ ${formatScientific(h3.analyticalCylinder.keInfJ, 2)} J)`
+                        : '3D Kinetic Energy (KE)'
+                    }
+                    value={formatScientific(ke3dNow, 3)}
+                    unit="J"
+                    accentClass="text-cyan-300"
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label={
+                      h3.analyticalCylinder
+                        ? `H = KE/APE (Bu=${h3.analyticalCylinder.burgerNumber.toFixed(2)}, Rd=${(h3.analyticalCylinder.rdM / 1000).toFixed(2)}km)`
+                        : 'KE / APE Ratio (H)'
+                    }
+                    value={tartinvilleRatioH.toFixed(3)}
+                    unit={tartinvilleRatioH > 0.02 ? `n≈${Math.sqrt(2 / tartinvilleRatioH).toFixed(1)}` : ''}
+                    accentClass="text-emerald-300"
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                </div>
 
-            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-              <UPlotPanel
-                title="Energy Budget: Ek(t), Ep(t), Et(t)"
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-                height={chartH}
-                data={energyData}
-                version={historyVersion}
-                series={[
-                  { label: 'Ek', stroke: '#22d3ee', unit: 'J' },
-                  { label: 'Ep', stroke: '#facc15', unit: 'J' },
-                  { label: 'Et', stroke: '#4ade80', width: 2.1, unit: 'J' },
-                ]}
-              />
-              <UPlotPanel
-                title="Relative Energy Drift ΔE / E₀ (%)"
-                lexiconId="eq-energy"
-                onOpenLexicon={onOpenLexicon}
-                height={chartH}
-                data={driftData}
-                version={historyVersion}
-                series={[
-                  {
-                    label: 'ΔE/E₀',
-                    stroke: '#38bdf8',
-                    fill: 'rgba(56, 189, 248, 0.12)',
-                    unit: '%',
-                  },
-                ]}
-              />
-            </div>
+                <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                  <UPlotPanel
+                    title={
+                      hasAnalyticalCyl
+                        ? '3D Baroclinic Energetics: APE(t), KE(t), ΔRPE(t) & Bessel Targets'
+                        : '3D Baroclinic Energetics: APE(t), KE(t), ΔRPE(t)'
+                    }
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                    height={chartH}
+                    data={hydro3dApeKeData}
+                    version={historyVersion}
+                    leftAxisLabel="J"
+                    series={
+                      hasAnalyticalCyl
+                        ? [
+                            { label: 'APE', stroke: '#facc15', width: 2.0, unit: 'J' },
+                            { label: 'KE (3D)', stroke: '#22d3ee', width: 1.9, unit: 'J' },
+                            { label: 'ΔRPE', stroke: '#e879f9', width: 1.7, unit: 'J' },
+                            { label: 'APE∞ (Bessel)', stroke: '#f59e0b', dash: [5, 4], width: 1.3, unit: 'J' },
+                            { label: 'KE∞ (Bessel)', stroke: '#06b6d4', dash: [5, 4], width: 1.3, unit: 'J' },
+                          ]
+                        : [
+                            { label: 'APE', stroke: '#facc15', width: 2.0, unit: 'J' },
+                            { label: 'KE (3D)', stroke: '#22d3ee', width: 1.9, unit: 'J' },
+                            { label: 'ΔRPE', stroke: '#e879f9', width: 1.7, unit: 'J' },
+                          ]
+                    }
+                  />
+                  <UPlotPanel
+                    title="Reference Potential Energy RPE(t) & Diapycnal Mixing M_num(t)"
+                    lexiconId="diag-rpe-ape"
+                    onOpenLexicon={onOpenLexicon}
+                    height={chartH}
+                    data={hydro3dRpeData}
+                    version={historyVersion}
+                    leftAxisLabel="RPE (J)"
+                    rightAxisLabel="M (W)"
+                    series={[
+                      { label: 'RPE (anom)', stroke: '#a78bfa', width: 1.9, unit: 'J', scale: 'y' },
+                      {
+                        label: 'ΔRPE',
+                        stroke: '#f472b6',
+                        fill: 'rgba(244, 114, 182, 0.10)',
+                        width: 1.6,
+                        unit: 'J',
+                        scale: 'y',
+                      },
+                      { label: 'M_num', stroke: '#34d399', dash: [4, 3], width: 1.5, unit: 'W', scale: 'y2' },
+                    ]}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <MetricCard
+                    label="Kinetic Energy (Ek)"
+                    value={tel ? formatScientific(tel.kineticEnergy, 3) : '—'}
+                    unit="J"
+                    accentClass="text-cyan-300"
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label="Potential Energy (Ep)"
+                    value={tel ? formatScientific(tel.potentialEnergy, 3) : '—'}
+                    unit="J"
+                    accentClass="text-amber-300"
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label="Total Energy (Et)"
+                    value={tel ? formatScientific(tel.totalEnergy, 3) : '—'}
+                    unit="J"
+                    accentClass="text-emerald-300"
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                  <MetricCard
+                    label="Rel. Drift (ΔE/E₀)"
+                    value={`${lastDrift >= 0 ? '+' : ''}${lastDrift.toFixed(3)}`}
+                    unit="%"
+                    accentClass={Math.abs(lastDrift) > 5 ? 'text-rose-400' : 'text-sky-300'}
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                  <UPlotPanel
+                    title="Energy Budget: Ek(t), Ep(t), Et(t)"
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                    height={chartH}
+                    data={energyData}
+                    version={historyVersion}
+                    series={[
+                      { label: 'Ek', stroke: '#22d3ee', unit: 'J' },
+                      { label: 'Ep', stroke: '#facc15', unit: 'J' },
+                      { label: 'Et', stroke: '#4ade80', width: 2.1, unit: 'J' },
+                    ]}
+                  />
+                  <UPlotPanel
+                    title="Relative Energy Drift ΔE / E₀ (%)"
+                    lexiconId="eq-energy"
+                    onOpenLexicon={onOpenLexicon}
+                    height={chartH}
+                    data={driftData}
+                    version={historyVersion}
+                    series={[
+                      {
+                        label: 'ΔE/E₀',
+                        stroke: '#38bdf8',
+                        fill: 'rgba(56, 189, 248, 0.12)',
+                        unit: '%',
+                      },
+                    ]}
+                  />
+                </div>
+              </>
+            )}
           </section>
         )}
 

@@ -113,8 +113,10 @@ export function TelemetryLabWorkspace({
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
   const [active2DField, setActive2DField] = useState<FieldKey>('eta');
   const [active3DField, setActive3DField] = useState<FieldKey>('eta');
-  const [hydro3d2DProp, setHydro3d2DProp] = useState<Hydro3DPropertyKey>('temp');
-  const [hydro3d3DColorProp, setHydro3d3DColorProp] = useState<Hydro3DPropertyKey>('temp');
+  const defaultHydro3dProp: Hydro3DPropertyKey =
+    scenario.stage2?.baroclinic3D?.initial3dPreset === 'tartinville_cylinder' ? 'salt' : 'temp';
+  const [hydro3d2DProp, setHydro3d2DProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
+  const [hydro3d3DColorProp, setHydro3d3DColorProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
   const [hydro3d3DIsoProp, setHydro3d3DIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
   const [hydro3dLayerK, setHydro3dLayerK] = useState<number>(() =>
     Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
@@ -285,11 +287,19 @@ export function TelemetryLabWorkspace({
     workerClient.setActiveFields(activeFields);
   }, [activeFields, workerClient]);
 
-  // Reset 3D vertical layer to surface and clear transect when scenario changes
+  // Reset 3D vertical layer to surface, default salinity/temp property, and clear transect when scenario changes
   useEffect(() => {
     setHydro3dLayerK(Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1));
+    const nextProp: Hydro3DPropertyKey =
+      scenario.stage2?.baroclinic3D?.initial3dPreset === 'tartinville_cylinder' ? 'salt' : 'temp';
+    setHydro3d2DProp(nextProp);
+    setHydro3d3DColorProp(nextProp);
     setSharedTransect(null);
-  }, [scenario.id, scenario.stage2?.verticalGrid?.nz]);
+  }, [
+    scenario.id,
+    scenario.stage2?.baroclinic3D?.initial3dPreset,
+    scenario.stage2?.verticalGrid?.nz,
+  ]);
 
   // Synchronize requested 3D hydrostatic volume properties with worker whenever Stage 2 is enabled
   useEffect(() => {

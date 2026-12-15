@@ -35,8 +35,13 @@ const CP_SEAWATER: f64 = 3985.0;
 /// when serialized into `f32` bulk CSR buffers.
 #[inline]
 pub fn eos_density_anomaly_kg_m3(temp_c: f64, salt_psu: f64, rho0: f64, eos: &str) -> f64 {
-    let t = temp_c.clamp(-2.0, 45.0);
     let s = salt_psu.max(0.0);
+    if eos.eq_ignore_ascii_case("tartinville_linear") {
+        // Tartinville et al. (1998) Eq. (2): rho(S) = 1025 + 0.78 * (S - 33.75) [kg/m^3]
+        let rho = 1025.0 + 0.78 * (s - 33.75);
+        return rho - rho0;
+    }
+    let t = temp_c.clamp(-2.0, 45.0);
     let s_eff = if eos.eq_ignore_ascii_case("teos10") {
         // TEOS-10 Reference Salinity S_A = (35.16504 / 35.0) * S_P
         s * (35.16504 / 35.0)
@@ -400,6 +405,15 @@ impl<B: BulkFloat> Core3D<B> {
                 rho0 * f0_abs * l_vort * (std::f64::consts::E * 0.5).sqrt() * bc.vortex_peak_speed_ms;
             let pert_m = bc.perturb_mode as f64;
             let pert_eps = bc.perturb_amp;
+            // Tartinville et al. (1998) Sec. 3: patch centered exactly on a scalar T-cell (half-grid shift)
+            let it_center = grid.idx_t(grid.ny / 2, grid.nx / 2);
+            let x_t_center = grid.x_t[it_center];
+            let y_t_center = grid.y_t[it_center];
+            let tartinville_ds = if bc.salt_strat_delta_psu.abs() > 1.0e-6 {
+                bc.salt_strat_delta_psu.abs()
+            } else {
+                1.1
+            };
 
             for j in 0..grid.ny {
                 for i in 0..grid.nx {
@@ -457,6 +471,23 @@ impl<B: BulkFloat> Core3D<B> {
                                 let t_bg = bc.initial_temp_c + bc.temp_strat_delta_c * s_rel;
                                 let s_bg = (bc.initial_salt_psu + bc.salt_strat_delta_psu * s_rel).max(0.0);
                                 (t_bg + bc.vortex_delta_t_c * f_rad * f_vert, s_bg)
+                            }
+                            "tartinville_cylinder" => {
+                                // Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998)
+                                // Appl. Math. Modelling 22(3), 165-182, Eq. (1):
+                                // Upper 10 m freshwater cylinder (R0 = 3 km) centered on a scalar T-cell:
+                                //   S(r) = 1.1 * (r / R0)^8 + 33.75   for r <= R0, depth <= H0
+                                //   S    = 34.85                      outside
+                                let r_t = (grid.x_t[it] - x_t_center).hypot(grid.y_t[it] - y_t_center);
+                                let s_amb = bc.initial_salt_psu;
+                                let s_core = (s_amb - tartinville_ds).max(0.0);
+                                let sk = if depth_below_surf <= bc.vortex_thickness_m && r_t <= l_vort {
+                                    let ratio = (r_t / l_vort).clamp(0.0, 1.0);
+                                    s_core + tartinville_ds * ratio.powi(8)
+                                } else {
+                                    s_amb
+                                };
+                                (bc.initial_temp_c, sk)
                             }
                             "mahdinia_gaussian" => {
                                 // Mahdinia, Hassanzadeh, Marcus & Jiang (2017):
@@ -619,16 +650,29 @@ impl<B: BulkFloat> Core3D<B> {
                 grid,
                 cfg.physics.gravity,
             );
-            let ana = if bc.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder") && n_wet > 0 {
+            let ana = if (bc.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder")
+                || bc.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder"))
+                && n_wet > 0
+            {
                 let basin_area = (n_wet as f64) * grid.dx * grid.dy;
                 let basin_depth = mean_h / (n_wet as f64);
+                let is_tartinville = bc.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder");
                 let rho_amb = eos_density_anomaly_kg_m3(bc.initial_temp_c, bc.initial_salt_psu, 0.0, &bc.eos);
-                let rho_cyl = eos_density_anomaly_kg_m3(
-                    bc.initial_temp_c + bc.vortex_delta_t_c,
-                    bc.initial_salt_psu,
-                    0.0,
-                    &bc.eos,
-                );
+                let rho_cyl = if is_tartinville {
+                    let ds = if bc.salt_strat_delta_psu.abs() > 1.0e-6 {
+                        bc.salt_strat_delta_psu.abs()
+                    } else {
+                        1.1
+                    };
+                    eos_density_anomaly_kg_m3(bc.initial_temp_c, (bc.initial_salt_psu - ds).max(0.0), 0.0, &bc.eos)
+                } else {
+                    eos_density_anomaly_kg_m3(
+                        bc.initial_temp_c + bc.vortex_delta_t_c,
+                        bc.initial_salt_psu,
+                        0.0,
+                        &bc.eos,
+                    )
+                };
                 let drho = (rho_amb - rho_cyl).abs();
                 Some(analytical_cylinder_adjustment(
                     bc.vortex_radius_m,
@@ -947,7 +991,11 @@ impl<B: BulkFloat> Core3D<B> {
             && s2
                 .baroclinic_3d
                 .as_ref()
-                .map(|b| b.enabled && b.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder"))
+                .map(|b| {
+                    b.enabled
+                        && (b.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder")
+                            || b.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder"))
+                })
                 .unwrap_or(false);
         let _ = sim_time;
 
@@ -1981,6 +2029,9 @@ impl<B: BulkFloat> Core3D<B> {
         };
         let solar_i0 = bc.solar_irradiance_w_m2.max(0.0);
         let implicit_v = s2.vertical_mixing.implicit_thomas_vertical;
+        let tartinville_sponge =
+            bc.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder") && nx >= 20 && ny >= 20;
+        const TARTINVILLE_LAMBDA: [f64; 4] = [1.0, 0.5625, 0.25, 0.0625];
 
         for j in 0..ny {
             for i in 0..nx {
@@ -2066,11 +2117,26 @@ impl<B: BulkFloat> Core3D<B> {
                     );
                 }
 
+                let relax_lam = if tartinville_sponge {
+                    let dist_edge = i.min(nx - 1 - i).min(j).min(ny - 1 - j);
+                    if dist_edge < 4 {
+                        TARTINVILLE_LAMBDA[dist_edge]
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+
                 for k in 0..nz {
                     let t_anom = self.scratch.col_a[k];
                     let s_anom = self.scratch.col_b[k].max(-self.salt_ref);
                     let tk = self.temp_ref + t_anom;
-                    let sk = (self.salt_ref + s_anom).max(0.0);
+                    let mut sk = (self.salt_ref + s_anom).max(0.0);
+                    if relax_lam > 0.0 {
+                        // Tartinville et al. (1998) Eq. (3): 4-point parabolic boundary salinity relaxation
+                        sk = relax_lam * bc.initial_salt_psu + (1.0 - relax_lam) * sk;
+                    }
                     let rp = eos_density_anomaly_kg_m3(tk, sk, self.rho_ref, &bc.eos);
                     self.temp[off + k] = B::from_f64(t_anom);
                     self.salt[off + k] = B::from_f64(sk - self.salt_ref);

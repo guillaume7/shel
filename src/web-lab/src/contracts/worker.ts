@@ -214,6 +214,47 @@ export interface BaroclinicEnergyTelemetry {
   rdInternal: number;
 }
 
+export interface CylinderAdjustmentAnalyticalSummary {
+  r0M: number;
+  h0M: number;
+  deltaRhoKgM3: number;
+  gPrimeMs2: number;
+  rdM: number;
+  burgerNumber: number;
+  ape0ExactJ: number;
+  ape0WideJ: number;
+  rfM: number;
+  rfOverR0: number;
+  hCenterM: number;
+  apeInfJ: number;
+  keInfJ: number;
+  waveLossJ: number;
+  apeRetentionFrac: number;
+  keConversionFrac: number;
+  waveLossFrac: number;
+}
+
+export interface Hydro3DTelemetrySummary {
+  time: number;
+  nzMax: number;
+  baroclinicEnabled: boolean;
+  barotropicKeJ: number;
+  baroclinicKeJ: number;
+  peAnomJ: number;
+  rpeAnomJ: number;
+  apeJ: number;
+  peAbsJ: number;
+  rpeAbsJ: number;
+  rpe0AnomJ: number;
+  ape0J: number;
+  deltaRpeJ: number;
+  rpeMixingRateW: number;
+  mixedLayerDepthM: number;
+  surfaceVorticityCenterS1: number;
+  bottomVorticityCenterS1: number;
+  analyticalCylinder?: CylinderAdjustmentAnalyticalSummary;
+}
+
 export interface FrameEvent {
   type: 'FRAME';
   step: number;
@@ -228,6 +269,8 @@ export interface FrameEvent {
   baroclinicEnergy?: BaroclinicEnergyTelemetry;
   /** Wave 8 v3.1: Full 3D hydrostatic/baroclinic volume arrays for layer stepping, 2D vertical slices, 3D isosurfaces & 3D vectors. */
   hydro3dVolume?: Hydro3DVolumeSnapshot;
+  /** Wave 8 v3.2: Live 3D hydrostatic energetics (APE, RPE, ΔRPE, M_num, KE_BC, KE_BT, analytical Bessel cylinder). */
+  hydro3dTelemetry?: Hydro3DTelemetrySummary;
 }
 
 export interface StatusEvent {

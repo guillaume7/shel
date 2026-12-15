@@ -218,7 +218,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const baseDescriptor = FIELD_DESCRIPTORS[activeField];
     const descriptor = useMemo(
       () =>
-        hydro3dEnabled && hydro3dVol
+        hydro3dEnabled
           ? {
               ...baseDescriptor,
               label: activeHydro3dMeta.label,
@@ -230,7 +230,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               lexiconId: activeHydro3dMeta.lexiconId,
             }
           : baseDescriptor,
-      [activeHydro3dMeta, baseDescriptor, hydro3dEnabled, hydro3dVol],
+      [activeHydro3dMeta, baseDescriptor, hydro3dEnabled],
     );
 
     const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);

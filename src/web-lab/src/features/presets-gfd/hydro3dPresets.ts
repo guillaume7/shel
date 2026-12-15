@@ -218,10 +218,88 @@ export function createMahdinia2017GaussianVortexPreset(): ScenarioConfig {
   };
 }
 
+export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig {
+  // Exact Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998),
+  // Appl. Math. Modelling 22(3), 165-182 (NOMADS 5-model 3D coastal intercomparison):
+  // - 30 km x 30 km interior + 4-cell parabolic relaxation zone = 38 x 38 (dx = dy = 1 km)
+  // - Flat depth H = 20 m, 20 sigma levels, phi = 52 deg N (f0 = 1.15e-4 s^-1, Ti = 15.18 h)
+  // - Upper 10 m freshwater cylinder (R0 = 3 km) centered on a scalar T-cell:
+  //     S(r) = 1.1 * (r / 3000)^8 + 33.75 psu  (r <= 3 km, z >= -10 m),  S_amb = 34.85 psu
+  // - Linear EOS: rho(S) = 1025 + 0.78 * (S - 33.75) kg/m^3 (rho_core = 1025, rho_amb = 1025.858)
+  // - Zero wind, zero bottom friction, minimal diffusivity/viscosity, duration 144 h (9.5 Ti)
+  const openRelax = {
+    ...createDefaultSide('flather'),
+    sponge: { enabled: true, widthCells: 4, gamma: 0.25 },
+  };
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'tartinville-1998-freshwater-cylinder',
+    name: 'Tartinville et al. (1998): 3D Freshwater Cylinder (NOMADS)',
+    description:
+      'Exact 3D NOMADS coastal intercomparison from Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998, Appl. Math. Modelling 22:165–182): a 10 m deep, 3 km radius freshwater cylinder (S(r) = 1.1(r/R₀)⁸ + 33.75 psu in S_amb = 34.85 psu; linear EOS ρ = 1025 + 0.78(S − 33.75) kg/m³; R_d = 2.49 km, Bu = 0.69) in a 30×30 km (+4-cell relaxation), 20 m deep, 20-layer basin at 52°N (f₀ = 1.15×10⁻⁴ s⁻¹) with zero wind and zero bottom drag. Tracks near-inertial APE↔KE pulsing, H = KE/APE instability scaling (n ∝ √2 H⁻¹/²), and diapycnal RPE mixing.',
+    grid: { nx: 38, ny: 38, dx: 1000, dy: 1000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 60, numSteps: 8640, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.858,
+      coriolis: { enabled: true, mode: 'f_plane', f0: 1.15e-4, beta: 0, latitudeDeg: 52.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: openRelax, south: openRelax, east: openRelax, west: openRelax },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 20.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      horizontalViscosityNu: 1.0,
+      momentumAdvection3d: true,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 20.0,
+        layers: [],
+        nz: 20,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 1.0e-5,
+        nuVMax: 1.0e-5,
+        kvBg: 1.0e-6,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'tartinville_linear',
+        initial3dPreset: 'tartinville_cylinder',
+        initialTempC: 10.0,
+        initialSaltPsu: 34.85,
+        saltStratDeltaPsu: 1.1,
+        vortexRadiusM: 3000.0,
+        vortexThicknessM: 10.0,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
 export const HYDRO3D_PRESET_PACK_ID = 'e8-3d-hydrostatic-benchmarks';
 
 export const HYDRO3D_PRESETS: ScenarioConfig[] = [
   createOwsPapa1DPreset(),
   createVerzicco1997VortexPreset(),
   createMahdinia2017GaussianVortexPreset(),
+  createTartinville1998FreshwaterCylinderPreset(),
 ];

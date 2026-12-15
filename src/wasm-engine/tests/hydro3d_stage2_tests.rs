@@ -1203,3 +1203,123 @@ fn rpe_ape_discrete_3d_sorting_matches_analytical_and_tracks_verzicco_collapse()
         "Expected 3D vorticity volume anticyclonic top ({vort_top:.3e}) & cyclonic bottom ({vort_bot:.3e})"
     );
 }
+
+#[test]
+fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
+    // Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998),
+    // Applied Mathematical Modelling 22(3), 165-182:
+    // 30 km x 30 km interior + 4-cell parabolic relaxation zone = 38 x 38 grid (dx = dy = 1 km),
+    // H = 20 m, 20 sigma levels, phi = 52N (f0 = 1.15e-4 s^-1), zero wind & zero bottom stress,
+    // upper 10 m freshwater cylinder (R0 = 3 km) with S(r) = 1.1*(r/R0)^8 + 33.75 psu, S_amb = 34.85 psu,
+    // linearised EOS rho(S) = 1025 + 0.78*(S - 33.75) kg/m^3.
+    let mut cfg = minimal_basin_config(38, 38, 1000.0, 1000.0, 60.0, 600, 20.0, "semi_implicit_adi");
+    cfg.physics.rho0 = 1025.858;
+    cfg.physics.coriolis.enabled = true;
+    cfg.physics.coriolis.f0 = 1.15e-4;
+    cfg.physics.bottom_friction.scheme = "none".to_string();
+
+    let mut s2 = Stage2Config::default();
+    s2.enabled = true;
+    s2.precision_mode = "mixed_f64_f32".to_string();
+    s2.barotropic_coupling = false;
+    s2.horizontal_viscosity_nu = 1.0;
+    s2.momentum_advection_3d = true;
+    s2.vertical_grid = VerticalGridConfig {
+        kind: "sigma".to_string(),
+        domain_depth_m: 20.0,
+        layers: Vec::new(),
+        nz: 20,
+        remove_land_bottom_layers: true,
+    };
+    s2.vertical_mixing = VerticalMixingConfig {
+        scheme: "constant".to_string(),
+        nu_v0: 1.0e-5,
+        nu_v_max: 1.0e-5,
+        kv_bg: 1.0e-6,
+        implicit_thomas_vertical: true,
+    };
+    s2.baroclinic_3d = Some(Baroclinic3DConfig {
+        enabled: true,
+        eos: "tartinville_linear".to_string(),
+        initial_3d_preset: "tartinville_cylinder".to_string(),
+        initial_temp_c: 10.0,
+        initial_salt_psu: 34.85,
+        salt_strat_delta_psu: 1.1,
+        vortex_radius_m: 3000.0,
+        vortex_thickness_m: 10.0,
+        horizontal_diffusivity_k: 0.0,
+        advection_enabled: true,
+        ..Baroclinic3DConfig::default()
+    });
+    cfg.stage2 = Some(s2);
+
+    let mut eng = ShelEngine::from_config(cfg);
+
+    // 1. Verify exact Tartinville (1998) Eq. (1)-(2) initial profile & linear EOS
+    let prof_c = eng.hydro3d_column_profile(19, 19).unwrap();
+    let prof_amb = eng.hydro3d_column_profile(6, 6).unwrap();
+    assert_eq!(prof_c.nz, 20);
+    // Top layer at exact T-cell center: S = 33.75 psu, rho' = 1025.000 - 1025.858 = -0.858 kg/m^3
+    assert!(
+        (prof_c.salt_psu[19] - 33.75).abs() < 1.0e-4,
+        "Expected Tartinville center surface S=33.75 psu, got {:.5}",
+        prof_c.salt_psu[19]
+    );
+    assert!(
+        (prof_c.rho_prime_kg_m3[19] + 0.858).abs() < 1.0e-4,
+        "Expected Tartinville center rho'=-0.858 kg/m^3, got {:.5}",
+        prof_c.rho_prime_kg_m3[19]
+    );
+    // Lower half (k = 0..9, depth > 10 m) and ambient column: S = 34.85 psu, rho' = 0
+    assert!((prof_c.salt_psu[0] - 34.85).abs() < 1.0e-4);
+    assert!((prof_amb.salt_psu[19] - 34.85).abs() < 1.0e-4);
+
+    // 2. Verify initial APE_0 and analytical Bessel parameters (Rd ~ 2491 m, Bu ~ 0.689)
+    let t0 = eng.hydro3d_telemetry().unwrap();
+    let ana = t0.analytical_cylinder.as_ref().expect("Tartinville must populate analyticalCylinder");
+    assert!((ana.delta_rho_kg_m3 - 0.858).abs() < 1.0e-5);
+    assert!(
+        (ana.rd_m - 2491.0).abs() < 20.0,
+        "Expected Rd ~ 2491 m, got {:.1} m",
+        ana.rd_m
+    );
+    // With (r/R0)^8 profile, discrete initial APE_0 is ~7-11 GJ (matching Tartinville Fig. 2a!)
+    assert!(
+        t0.ape_0_j > 6.5e9 && t0.ape_0_j < 12.5e9,
+        "Expected Tartinville initial APE_0 in [6.5, 12.5] GJ, got {:.3e} J",
+        t0.ape_0_j
+    );
+
+    // 3. Integrate 360 steps (6 hours) and verify baroclinic geostrophic adjustment,
+    //    APE -> KE conversion, anticyclonic upper lens + cyclonic lower vortex, and positive dRPE
+    assert!(eng.step_n(360));
+    let t1 = eng.hydro3d_telemetry().unwrap();
+    let total_ke1 = t1.baroclinic_ke_j + t1.barotropic_ke_j;
+    assert!(
+        t1.ape_j > 0.0 && t1.ape_j < t0.ape_0_j,
+        "Expected Tartinville APE conversion: ape0={:.3e}, ape1={:.3e}",
+        t0.ape_0_j,
+        t1.ape_j
+    );
+    assert!(
+        total_ke1 > 0.2e9 && total_ke1 < t0.ape_0_j,
+        "Expected Tartinville 3D KE in physically bounded range, got {:.3e} J",
+        total_ke1
+    );
+    assert!(
+        t1.surface_vorticity_center_s1 < -1.0e-5 && t1.bottom_vorticity_center_s1 > 1.0e-5,
+        "Expected Tartinville anticyclonic upper core ({:.3e}) & cyclonic lower core ({:.3e})",
+        t1.surface_vorticity_center_s1,
+        t1.bottom_vorticity_center_s1
+    );
+    assert!(
+        t1.delta_rpe_j >= 0.0,
+        "Expected non-negative diapycnal mixing dRPE >= 0, got {:.3e} J",
+        t1.delta_rpe_j
+    );
+    let salt_drift = (t1.total_salt_mass_kg - t0.total_salt_mass_kg).abs() / t0.total_salt_mass_kg;
+    assert!(
+        salt_drift <= 1.0e-6,
+        "Expected Tartinville global salt conservation <= 1e-6, got {salt_drift:.3e}"
+    );
+}

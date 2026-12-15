@@ -1,5 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import type { Hydro3DVolumeSnapshot } from '../../../contracts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { FrameEvent, Hydro3DVolumeSnapshot } from '../../../contracts';
+import { TelemetryHistoryBuffer } from '../telemetryStore';
+
+vi.hoisted(() => {
+  if (typeof globalThis.matchMedia !== 'function') {
+    Object.defineProperty(globalThis, 'matchMedia', {
+      writable: true,
+      value: () => ({
+        matches: false,
+        media: '',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+      }),
+    });
+  }
+});
+
+import { TimeSeriesDashboard } from '../TimeSeriesDashboard';
 import {
   build3DIsosurfaceMesh,
   build3DSliceCurtainMesh,
@@ -211,5 +232,104 @@ describe('Wave 8 v3.1 — 3D Baroclinic Layer, Vertical Slice, Isosurface & 3D V
     );
     expect(streamlines.length).toBeGreaterThan(120);
     expect(streamlines.length % 6).toBe(0);
+  });
+
+  it('records 3D APE, RPE, ΔRPE, M_num, KE & Bessel targets in TelemetryHistoryBuffer and renders 3D Energy Dashboard', () => {
+    const history = new TelemetryHistoryBuffer(32);
+    const makeFrame = (step: number, time: number, apeJ: number, deltaRpeJ: number, keBc: number): FrameEvent => ({
+      type: 'FRAME',
+      step,
+      time,
+      cfl: 0.25,
+      unstable: false,
+      stepMs: 3.2,
+      fields: {},
+      probeSamples: {},
+      telemetry: {
+        step,
+        time,
+        volume: 0,
+        totalVolume: 2.88e10,
+        kineticEnergy: 0,
+        potentialEnergy: 0,
+        totalEnergy: 0,
+        enstrophy: 0,
+        sqStrain: 0,
+        okuboWeiss: 0,
+        momentumU: 0,
+        momentumV: 0,
+        maxEta: 0,
+        minEta: 0,
+        maxSpeed: 0.2,
+        cfl: 0.25,
+        wetCellFraction: 1,
+        tracerMass: 0,
+      },
+      hydro3dTelemetry: {
+        time,
+        nzMax: 20,
+        baroclinicEnabled: true,
+        barotropicKeJ: 1.5e7,
+        baroclinicKeJ: keBc,
+        peAnomJ: -9.0e10 + apeJ,
+        rpeAnomJ: -9.0e10 + deltaRpeJ,
+        apeJ,
+        peAbsJ: 5.0e15,
+        rpeAbsJ: 5.0e15 - apeJ,
+        rpe0AnomJ: -9.0e10,
+        ape0J: 9.0e9,
+        deltaRpeJ,
+        rpeMixingRateW: time > 0 ? deltaRpeJ / time : 0,
+        mixedLayerDepthM: 10,
+        surfaceVorticityCenterS1: -4e-5,
+        bottomVorticityCenterS1: 3e-5,
+        analyticalCylinder: {
+          r0M: 3000,
+          h0M: 10,
+          deltaRhoKgM3: 0.858,
+          gPrimeMs2: 0.008205,
+          rdM: 2491,
+          burgerNumber: 0.689,
+          ape0ExactJ: 1.15e10,
+          ape0WideJ: 1.19e10,
+          rfM: 5100,
+          rfOverR0: 1.7,
+          hCenterM: 6.1,
+          apeInfJ: 5.2e9,
+          keInfJ: 1.5e9,
+          waveLossJ: 5.2e9,
+          apeRetentionFrac: 0.44,
+          keConversionFrac: 0.13,
+          waveLossFrac: 0.43,
+        },
+      },
+    });
+
+    const f0 = makeFrame(0, 0, 9.0e9, 0, 0);
+    const f1 = makeFrame(60, 3600, 6.4e9, 4.5e8, 1.8e9);
+    history.push(f0);
+    history.push(f1);
+
+    expect(history.ape3d).toEqual([9.0e9, 6.4e9]);
+    expect(history.deltaRpe3d).toEqual([0, 4.5e8]);
+    expect(history.ke3dTotal[1]).toBeCloseTo(1.815e9, -5);
+    expect(history.apeInfTarget3d[1]).toBeCloseTo(5.2e9, -5);
+
+    const html = renderToStaticMarkup(
+      createElement(TimeSeriesDashboard, {
+        history,
+        historyVersion: 2,
+        latestFrame: f1,
+        probes: [],
+        onAddDefaultProbe: () => {},
+        onRemoveProbe: () => {},
+        onOpenLexicon: () => {},
+      }),
+    );
+    expect(html).toContain('3D APE');
+    expect(html).toContain('3D RPE Mixing');
+    expect(html).toContain('H = KE/APE');
+    expect(html).toContain('3D Baroclinic Energetics: APE(t), KE(t), ΔRPE(t)');
+    expect(html).toContain('Reference Potential Energy RPE(t)');
   });
 });

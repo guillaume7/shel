@@ -45,6 +45,16 @@ export class TelemetryHistoryBuffer {
   maxAbsEta: number[] = [];
   maxSpeed: number[] = [];
   cfl: number[] = [];
+  // Wave 8 v3.2: 3D Baroclinic Energetics (APE, RPE, ΔRPE, M_num, KE_3D, analytical Bessel targets)
+  ape3d: number[] = [];
+  rpeAnom3d: number[] = [];
+  deltaRpe3d: number[] = [];
+  ke3dTotal: number[] = [];
+  ke3dBaroclinic: number[] = [];
+  ke3dBarotropic: number[] = [];
+  rpeMixingRateW: number[] = [];
+  apeInfTarget3d: Array<number | null> = [];
+  keInfTarget3d: Array<number | null> = [];
 
   probes: Record<string, ProbeHistorySeries> = {};
 
@@ -75,6 +85,15 @@ export class TelemetryHistoryBuffer {
     this.maxAbsEta = [];
     this.maxSpeed = [];
     this.cfl = [];
+    this.ape3d = [];
+    this.rpeAnom3d = [];
+    this.deltaRpe3d = [];
+    this.ke3dTotal = [];
+    this.ke3dBaroclinic = [];
+    this.ke3dBarotropic = [];
+    this.rpeMixingRateW = [];
+    this.apeInfTarget3d = [];
+    this.keInfTarget3d = [];
     this.probes = {};
     this.initialTotalEnergy = null;
   }
@@ -136,6 +155,17 @@ export class TelemetryHistoryBuffer {
     this.maxAbsEta.push(Math.max(Math.abs(tel.maxEta), Math.abs(tel.minEta)));
     this.maxSpeed.push(tel.maxSpeed);
     this.cfl.push(frame.cfl);
+
+    const h3 = frame.hydro3dTelemetry;
+    this.ape3d.push(h3 ? h3.apeJ : 0);
+    this.rpeAnom3d.push(h3 ? h3.rpeAnomJ : 0);
+    this.deltaRpe3d.push(h3 ? h3.deltaRpeJ : 0);
+    this.ke3dBaroclinic.push(h3 ? h3.baroclinicKeJ : 0);
+    this.ke3dBarotropic.push(h3 ? h3.barotropicKeJ : 0);
+    this.ke3dTotal.push(h3 ? h3.baroclinicKeJ + h3.barotropicKeJ : 0);
+    this.rpeMixingRateW.push(h3 ? h3.rpeMixingRateW : 0);
+    this.apeInfTarget3d.push(h3?.analyticalCylinder ? h3.analyticalCylinder.apeInfJ : null);
+    this.keInfTarget3d.push(h3?.analyticalCylinder ? h3.analyticalCylinder.keInfJ : null);
 
     // Ensure every probe present in frame.probeSamples is tracked
     const existingLenBeforePush = this.time.length - 1;
@@ -202,6 +232,15 @@ export class TelemetryHistoryBuffer {
       this.maxAbsEta.splice(0, drop);
       this.maxSpeed.splice(0, drop);
       this.cfl.splice(0, drop);
+      this.ape3d.splice(0, drop);
+      this.rpeAnom3d.splice(0, drop);
+      this.deltaRpe3d.splice(0, drop);
+      this.ke3dTotal.splice(0, drop);
+      this.ke3dBaroclinic.splice(0, drop);
+      this.ke3dBarotropic.splice(0, drop);
+      this.rpeMixingRateW.splice(0, drop);
+      this.apeInfTarget3d.splice(0, drop);
+      this.keInfTarget3d.splice(0, drop);
       for (const series of Object.values(this.probes)) {
         series.eta.splice(0, drop);
         series.speed.splice(0, drop);

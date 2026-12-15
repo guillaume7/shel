@@ -14,6 +14,7 @@ export {
   HYDRO3D_PRESET_PACK_ID,
   createMahdinia2017GaussianVortexPreset,
   createOwsPapa1DPreset,
+  createTartinville1998FreshwaterCylinderPreset,
   createVerzicco1997VortexPreset,
 } from './hydro3dPresets';
 export { GfdTheoryBadge, type GfdTheoryBadgeProps } from './GfdTheoryBadge';
