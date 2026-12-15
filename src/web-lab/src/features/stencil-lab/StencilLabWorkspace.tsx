@@ -16,6 +16,7 @@ import { LEXICON_BY_ID } from '../lexicon/lexiconData';
 import { trackStencilExplored } from '../../telemetry/analytics';
 import { ArakawaCGridCanvas } from './ArakawaCGridCanvas';
 import { BoundaryCompass } from './BoundaryCompass';
+import { Hydro3DStencilPanel } from './Hydro3DStencilPanel';
 import { MethodBuilderPanel } from './MethodBuilderPanel';
 import { buildStencilSpec, getValidSubTerms } from './stencilGenerator';
 
@@ -78,6 +79,7 @@ export function StencilLabWorkspace({
     openBcScheme: initialPreset?.openBcScheme ?? 'radiative',
   }));
 
+  const [labMode, setLabMode] = useState<'2d' | '3d'>('2d');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showMethodBuilder, setShowMethodBuilder] = useState<boolean>(true);
@@ -143,30 +145,66 @@ export function StencilLabWorkspace({
             <Compass className="h-5 w-5 text-violet-400" />
             <div>
               <h2 className="text-sm font-semibold tracking-wide text-slate-100">
-                2D Arakawa C-Grid Stencil Lab &amp; Numerical Method Builder
+                Arakawa C-Grid Stencil Lab &amp; Numerical Method Builder
               </h2>
               <p className="text-xs text-slate-400">
-                Inspect all 4 properties across inner, 15 closed (no-slip / free-slip), 15 open (5
-                OBC schemes), and 15 dry-wet topologies.
+                {labMode === '2d'
+                  ? 'Inspect all 4 properties across inner, 15 closed (no-slip / free-slip), 15 open (5 OBC schemes), and 15 dry-wet topologies.'
+                  : 'Inspect 3D hydrostatic baroclinic schemes: Beckers n-th order advection (U1–U5/MP5 + SSP-RK3), 4th-order Kronecker Coriolis, div-free U/V CV, hydrostatic PG & SPD Thomas vertical diffusion.'}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowMethodBuilder((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
-              showMethodBuilder
-                ? 'border-violet-400 bg-violet-500/20 text-violet-200'
-                : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-            }`}
-          >
-            <Sliders className="h-3.5 w-3.5" />
-            {showMethodBuilder ? 'Hide Method Builder' : 'Show Method Builder'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 2D SWE vs 3D Baroclinic Mode Switch */}
+            <div
+              data-shel-handle="stencil.mode-switch"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setLabMode('2d')}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  labMode === '2d'
+                    ? 'bg-violet-600 text-white shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                2D SWE (484 Stencils)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLabMode('3d')}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  labMode === '3d'
+                    ? 'bg-cyan-500 text-slate-950 font-semibold shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                3D Baroclinic (Beckers &amp; CSR)
+              </button>
+            </div>
+
+            {labMode === '2d' && (
+              <button
+                type="button"
+                onClick={() => setShowMethodBuilder((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                  showMethodBuilder
+                    ? 'border-violet-400 bg-violet-500/20 text-violet-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <Sliders className="h-3.5 w-3.5" />
+                {showMethodBuilder ? 'Hide Method Builder' : 'Show Method Builder'}
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Row 1: Property Tabs */}
+        {/* Row 1 & Row 2: 2D Stencil Selectors */}
+        {labMode === '2d' && (
+          <>
         <div data-shel-handle="stencil.equation" className="flex flex-wrap items-center gap-1.5">
           {PROPERTY_TABS.map((p) => {
             const active = query.property === p.id;
@@ -274,10 +312,18 @@ export function StencilLabWorkspace({
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Main Workspace Grid */}
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        {labMode === '3d' ? (
+          <Hydro3DStencilPanel
+            scenario={scenario}
+            onApplyMethodToScenario={onApplyMethodToScenario}
+          />
+        ) : (
         <div
           className={`grid grid-cols-1 gap-5 ${
             showMethodBuilder ? 'xl:grid-cols-12' : 'lg:grid-cols-12'
@@ -430,6 +476,7 @@ export function StencilLabWorkspace({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

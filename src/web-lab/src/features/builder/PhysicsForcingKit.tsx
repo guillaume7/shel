@@ -1,6 +1,6 @@
 import { INTEGRATOR_LABELS } from '../../contracts/scenario';
 import { useRef, useState } from 'react';
-import { Clock, Globe2, Grid3X3, HelpCircle, Sliders, Wind } from 'lucide-react';
+import { Clock, Globe2, Grid3X3, HelpCircle, Layers, Sliders, Wind } from 'lucide-react';
 import type {
   AdvectionScheme,
   BottomFrictionScheme,
@@ -437,6 +437,9 @@ export function PhysicsForcingKit({
               >
                 <option value="centered_flux_matlab">Centered Flux (SHEL MATLAB)</option>
                 <option value="upwind_first">1st-Order Upwind</option>
+                {(scenario.twoLayer?.enabled || advection.scheme === 'beckers_u5') && (
+                  <option value="beckers_u5">5th-Order Beckers U5/MP5 + Cor4 (2.5D)</option>
+                )}
               </select>
             )}
           </div>
@@ -498,6 +501,167 @@ export function PhysicsForcingKit({
           )}
         </div>
       </section>
+
+      {/* 3b. 3D Hydrostatic Baroclinic Numerics (Beckers Vandermonde & Kronecker Coriolis) */}
+      {scenario.stage2?.enabled && (() => {
+        const s2 = scenario.stage2;
+        const advOrder = (s2.advectionOrder3d ?? 3) as 1 | 2 | 3 | 5;
+        const corOrder = (s2.coriolisOrder3d ?? 2) as 2 | 4;
+        const updateStage2 = (patch: Partial<NonNullable<ScenarioConfig['stage2']>>) => {
+          onChangeScenario({
+            ...scenario,
+            stage2: {
+              ...s2,
+              ...patch,
+            },
+          });
+        };
+        const orderMeta: Record<1 | 2 | 3 | 5, { short: string; detail: string }> = {
+          1: {
+            short: 'n=1 Upwind',
+            detail: '1st-order Donor-Cell Upwind (diffusive baseline, 1-cell stencil)',
+          },
+          2: {
+            short: 'n=2 MC-TVD',
+            detail: '2nd-order MUSCL-TVD (Monotonized Central limiter + SSP-RK3)',
+          },
+          3: {
+            short: 'n=3 U3 / Koren',
+            detail: '3rd-order Beckers Vandermonde U3 (momentum, C4 + biharmonic) + Koren DST3FL (T/S) + SSP-RK3',
+          },
+          5: {
+            short: 'n=5 U5 / MP5',
+            detail: '5th-order Beckers Vandermonde U5 (momentum, C6 + 6th-order hyper-dissipation) + Suresh–Huynh MP5 (T/S) + SSP-RK3',
+          },
+        };
+        return (
+          <section
+            data-shel-handle="builder.stage2-numerics"
+            className="space-y-3 rounded-lg border border-cyan-500/35 bg-cyan-950/15 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Layers className="h-4 w-4 text-cyan-400" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-200">
+                  3D Hydrostatic Numerics (Beckers Vandermonde)
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                  CSR 3D · nz={s2.verticalGrid?.nz ?? 20}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenLexicon('algo-beckers-vandermonde')}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                  title="Open Beckers n-th Order Vandermonde & Kronecker Coriolis in Lexicon"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Advection Order Toggle */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-200">3D Advection Order (Unsplit SSP-RK3)</span>
+                <span className="font-mono text-[10px] text-cyan-300">order = {advOrder}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {([1, 2, 3, 5] as const).map((ord) => {
+                  const active = advOrder === ord;
+                  return (
+                    <button
+                      key={ord}
+                      type="button"
+                      data-shel-handle={`builder.advection-order-${ord}`}
+                      onClick={() => updateStage2({ advectionOrder3d: ord })}
+                      className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-500/25 text-white shadow-sm'
+                          : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {orderMeta[ord].short}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] leading-relaxed text-slate-400">
+                {orderMeta[advOrder].detail}
+              </p>
+            </div>
+
+            {/* Coriolis Order Toggle */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-200">3D C-Grid Coriolis Stencil</span>
+                <span className="font-mono text-[10px] text-indigo-300">
+                  {corOrder === 4 ? 'I_x^(4) ⊗ I_y^(4) (16-pt)' : 'I_x^(2) ⊗ I_y^(2) (4-pt)'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {([2, 4] as const).map((ord) => {
+                  const active = corOrder === ord;
+                  return (
+                    <button
+                      key={ord}
+                      type="button"
+                      data-shel-handle={`builder.coriolis-order-${ord}`}
+                      onClick={() => updateStage2({ coriolisOrder3d: ord })}
+                      className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                        active
+                          ? 'border-indigo-400 bg-indigo-500/25 text-white shadow-sm'
+                          : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {ord === 2 ? '2nd-Order Bilinear (4-pt)' : '4th-Order Kronecker Skew-Sym (16-pt)'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3D Momentum Advection & Explicit Diffusion Knobs */}
+            <div className="grid grid-cols-1 gap-2 border-t border-cyan-500/20 pt-2 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-[11px] text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={s2.momentumAdvection3d !== false}
+                  onChange={(e) => updateStage2({ momentumAdvection3d: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-cyan-400"
+                />
+                <span>3D Momentum Adv.</span>
+              </label>
+              <NumericField
+                label="3D Horiz. ν_h (m²/s)"
+                value={s2.horizontalViscosityNu ?? 0}
+                min={0}
+                max={1000}
+                step={0.5}
+                onChange={(v) => updateStage2({ horizontalViscosityNu: Math.max(0, v) })}
+              />
+              {s2.baroclinic3D?.enabled && (
+                <NumericField
+                  label="3D Tracer K_h (m²/s)"
+                  value={s2.baroclinic3D.horizontalDiffusivityK ?? 0}
+                  min={0}
+                  max={1000}
+                  step={0.5}
+                  onChange={(v) =>
+                    updateStage2({
+                      baroclinic3D: {
+                        ...s2.baroclinic3D!,
+                        horizontalDiffusivityK: Math.max(0, v),
+                      },
+                    })
+                  }
+                />
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* 4. Interactive Wind-Rose Vector Dial */}
       <section className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">

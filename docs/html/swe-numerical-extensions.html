@@ -242,14 +242,14 @@
     </thead>
     <tbody>
       <tr><td>Biharmonic + No-Slip Wall Stress</td><td><code>momentum.rs</code></td><td>Eddy-resolving wakes ($\mathrm{Re} \ge 200$)</td><td>Zero-stress wall mask &amp; $-99\text{ m}$ land depth</td></tr>
-      <tr><td>MUSCL-TVD (MC) + SSP-RK2 Tracer</td><td><code>tracer.rs</code></td><td>Vortex dye filaments &amp; fronts</td><td>$K_{\text{num}} = \frac{1}{2}|u|\Delta x$ upwind smearing</td></tr>
+      <tr><td>Beckers MP5 / Koren U3 / TVD-MC Tracer</td><td><code>tracer.rs</code></td><td>Von Kármán dye filaments &amp; gyre fronts</td><td>$K_{\text{num}} = \frac{1}{2}|u|\Delta x$ upwind smearing &amp; peak clipping</td></tr>
       <tr><td>ROMS/Uchiyama Wetting &amp; Drying</td><td><code>wetdry.rs</code></td><td>Intertidal run-up &amp; drying flats</td><td>Non-conservative post-step depth clamping</td></tr>
       <tr><td>MUSCL–Audusse–HLL / Rusanov</td><td><code>fv_riemann.rs</code></td><td>Dam breaks &amp; bores ($\mathrm{Fr} \gtrsim 0.5$)</td><td>Gibbs shocks; avoid at $\mathrm{Fr} \ll 0.1$ wakes</td></tr>
       <tr><td>6-Term Momentum RHS Balance</td><td><code>rhs_diagnostics.rs</code></td><td>Geostrophic / boundary-layer audits</td><td>Nonlinear bottom-drag limiter residual</td></tr>
       <tr><td>Active Geostrophic Inflow + RK4 Drifters</td><td><code>forcing_presets.rs</code>, <code>drifters.rs</code></td><td>Sustained jets, gyres &amp; Lagrangian trapping</td><td>Passive Flather jet collapse; $2\Delta t$ pulse split</td></tr>
-      <tr><td>Two-Layer (2.5D) Baroclinic RK2</td><td><code>two_layer.rs</code></td><td>Pycnocline Kelvin waves &amp; shear</td><td>Barotropic $c_0$ CFL &amp; layer outcropping</td></tr>
+      <tr><td>Two-Layer (2.5D) Beckers U5/MP5 + Cor4 + SSP-RK3</td><td><code>two_layer.rs</code></td><td>Pycnocline Kelvin waves &amp; baroclinic shear meanders</td><td>Barotropic $c_0$ CFL, heavy Laplacian damping &amp; layer outcropping</td></tr>
       <tr><td>Krone–Partheniades + Benthic + Oil RW</td><td><code>sediments.rs</code>, <code>drifters.rs</code></td><td>Estuarine turbidity, SOD &amp; oil spills</td><td>Thin-cell Euler $C &lt; 0$ &amp; non-conserving bed erosion</td></tr>
-      <tr><td>3D Hydrostatic CSR + Mixed <code>Core3D&lt;B&gt;</code></td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, fronts &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM on dense 3D &amp; absolute $\rho$ <code>f32</code> cancellation</td></tr>
+      <tr><td>3D Hydrostatic CSR + Beckers $n$-th Order &amp; Cor4</td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, baroclinic vortices &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM, $m=4$ grid locking &amp; $\rho$ <code>f32</code> cancellation</td></tr>
       <tr><td>3D RPE/APE Sorting &amp; Bessel Adjustment</td><td><code>rpe_ape.rs</code></td><td>Baroclinic vortex energetics &amp; mixing audits</td><td>$\rho_0$ cancellation, rigid-lid heat drift &amp; giant-grid sort OOM</td></tr>
     </tbody>
   </table>

@@ -448,3 +448,48 @@ fn open_boundaries_radiate_cleanly() {
         "open boundaries should radiate internal APE out of the domain"
     );
 }
+
+/// Verify Beckers U5 momentum + MP5 continuity + 4th-order skew-symmetric Kronecker Coriolis
+/// conserves both layer volumes to machine precision (<= 1e-13) and remains crisp & finite.
+#[test]
+fn beckers_u5_two_layer_conserves_volume_and_sharpens_fronts() {
+    let mut cfg = make_base_config(48, 36, 2000.0, 2000.0, 8.0, 200.0);
+    cfg.physics.coriolis.enabled = true;
+    cfg.physics.coriolis.f0 = 1.0e-4;
+    cfg.physics.advection.enabled = true;
+    cfg.physics.advection.scheme = "beckers_u5".to_string();
+    cfg.physics.viscosity.enabled = true;
+    cfg.physics.viscosity.nu = 5.0;
+    cfg.two_layer = Some(default_two_layer(true, "shear_jet", 0.5, 10000.0));
+
+    let mut grid = Grid::new(&cfg.grid, &cfg.physics.coriolis);
+    let d = vec![200.0; grid.nt()];
+    grid.rebuild_masks_from_depth(&d, false, false);
+    let mut state = TwoLayerState::new(
+        &cfg,
+        &grid,
+        &d,
+        &vec![0.0; grid.nt()],
+        &vec![0.0; grid.nu()],
+        &vec![0.0; grid.nv()],
+    )
+    .expect("two-layer enabled");
+
+    let da = grid.dx * grid.dy;
+    let v1_0: f64 = state.h1.iter().sum::<f64>() * da;
+    let v2_0: f64 = state.h2.iter().sum::<f64>() * da;
+
+    for _ in 0..150 {
+        state.step_rk2(&cfg, &grid, &d, cfg.time.dt);
+    }
+    assert!(state.is_finite(), "beckers_u5 two-layer run must remain finite");
+
+    let v1_1: f64 = state.h1.iter().sum::<f64>() * da;
+    let v2_1: f64 = state.h2.iter().sum::<f64>() * da;
+    let rel_v1 = (v1_1 - v1_0).abs() / v1_0;
+    let rel_v2 = (v2_1 - v2_0).abs() / v2_0;
+    assert!(rel_v1 < 1.0e-13, "Layer 1 volume drift under Beckers U5/MP5: {rel_v1:e}");
+    assert!(rel_v2 < 1.0e-13, "Layer 2 volume drift under Beckers U5/MP5: {rel_v2:e}");
+    let max_shear = state.baroclinic_shear.iter().copied().fold(0.0_f64, f64::max);
+    assert!(max_shear > 0.05, "Expected active baroclinic shear jet, got {max_shear:.4}");
+}

@@ -1686,6 +1686,83 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-hydro3d-csr', 'algo-ekman-vertical-mixing', 'eq-geostrophic', 'eq-two-layer-baroclinic'],
   },
+  {
+    id: 'algo-beckers-vandermonde',
+    title: 'Beckers n-th Order Vandermonde Advection (U3/U5, Koren & MP5) + SSP-RK3',
+    category: 'algorithm',
+    symbolLatex: String.raw`\hat{c}^{U5}_{i+\frac{1}{2}} = \frac{2c_{i-2}-13c_{i-1}+47c_i+27c_{i+1}-3c_{i+2}}{60}`,
+    staggerLocation: 'U',
+    summary:
+      'Unified arbitrary-order finite-volume face reconstruction (Cushman-Roisin & Beckers 2011) driving 2D passive tracers (koren_u3, mp5), 2.5D two-layer baroclinic layers (beckers_u5), and full 3D hydrostatic momentum & T/S transport (advectionOrder3d = 1 | 2 | 3 | 5) under unsplit Shu–Osher SSP-RK3.',
+    equationsLatex: [
+      String.raw`\sum_{m \in \mathcal{S}_n(s)} w_m^{(n)}\left[\frac{(\xi_m + \frac{1}{2})^{q+1} - (\xi_m - \frac{1}{2})^{q+1}}{q+1}\right] = \delta_{q,0}, \qquad q = 0,\dots,n-1`,
+      String.raw`\hat{c}^{U3}_{i+\frac{1}{2}} = -\frac{1}{6}c_{i-1} + \frac{5}{6}c_i + \frac{1}{3}c_{i+1} = \underbrace{\hat{c}^{C4}}_{\text{4th-order centered}} - \underbrace{\frac{s}{12}\Delta^3 c}_{\text{biharmonic}}`,
+      String.raw`\hat{c}^{U5}_{i+\frac{1}{2}} = \frac{2c_{i-2}-13c_{i-1}+47c_i+27c_{i+1}-3c_{i+2}}{60} = \underbrace{\hat{c}^{C6}}_{\text{6th-order centered}} + \underbrace{\frac{s}{60}\Delta^5 c}_{\text{6th-order hyper-diff}}`,
+      String.raw`\mathbf{C}^{(1)} = \mathbf{C}^n - \Delta t\mathcal{L}(\mathbf{C}^n),\quad \mathbf{C}^{(2)} = \frac{3}{4}\mathbf{C}^n + \frac{1}{4}\!\left(\mathbf{C}^{(1)} - \Delta t\mathcal{L}(\mathbf{C}^{(1)})\right),\quad \mathbf{C}^{n+1} = \frac{1}{3}\mathbf{C}^n + \frac{2}{3}\!\left(\mathbf{C}^{(2)} - \Delta t\mathcal{L}(\mathbf{C}^{(2)})\right)`,
+    ],
+    numericalNotes: [
+      'Physics-split limiting: momentum uses unlimited odd-order U3/U5 (zero eddy peak-clipping, intrinsic scale-selective hyper-dissipation), while tracers and layer thicknesses use Koren/DST3FL (n=3) or Suresh & Huynh (1997) MP5 (n=5, preserving 5th-order accuracy even at smooth crests).',
+      'Unsplit 3-stage Shu–Osher SSP-RK3 is linearly stable along the imaginary axis up to |omega*dt| <= sqrt(3) ~ 1.732, preventing 3D directional-splitting distortion.',
+      'Reused from a single Rust source of truth (hydro3d.rs::beckers_face_reconstruct) across 2D tracer.rs, 2.5D two_layer.rs, and 3D hydro3d.rs with machine-precision telescopic mass/volume conservation (<= 1e-13).',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/wasm-engine/src/two_layer.rs',
+      'src/wasm-engine/src/tracer.rs',
+      'docs/markdown/swe-part4-extensions.md',
+    ],
+    relatedIds: ['algo-kronecker-coriolis4', 'recipe-divfree-uv-cv', 'algo-hydro3d-csr', 'diag-rpe-ape', 'algo-tvd-mc-tracer'],
+  },
+  {
+    id: 'algo-kronecker-coriolis4',
+    title: '4th-Order Skew-Symmetric Kronecker C-Grid Coriolis',
+    category: 'algorithm',
+    symbolLatex: String.raw`\bar{v}^{(4)}_U = \big(\mathcal{I}_x^{(4)} \otimes \mathcal{I}_y^{(4)}\big)\,v`,
+    staggerLocation: 'U',
+    summary:
+      'Tensor-product 16-point staggered C-grid Coriolis interpolation built from palindromic 1D Lagrange weights [-1/16, 9/16, 9/16, -1/16], guaranteeing exact discrete energy neutrality and 2.4x suppression of Cartesian m=4 square-grid anisotropy.',
+    equationsLatex: [
+      String.raw`\mathbf{w}^{(4)} = \left[-\frac{1}{16},\;\frac{9}{16},\;\frac{9}{16},\;-\frac{1}{16}\right], \qquad \mathcal{I}_y^{(4)} \otimes \mathcal{I}_x^{(4)} = \left(\mathcal{I}_x^{(4)} \otimes \mathcal{I}_y^{(4)}\right)^{\!\top}`,
+      String.raw`\sum_{i,j}\left(u_{i+\frac{1}{2},j}\,f\,\bar{v}^{(4)}_{i+\frac{1}{2},j} - v_{i,j+\frac{1}{2}}\,f\,\bar{u}^{(4)}_{i,j+\frac{1}{2}}\right) \equiv 0`,
+      String.raw`\text{Phase-speed dispersion error:}\quad \mathcal{O}\!\big((k\Delta x)^4\big)\ \text{vs.}\ \mathcal{O}\!\big((k\Delta x)^2\big)\ \text{(4-pt bilinear)}`,
+    ],
+    numericalNotes: [
+      'Because the 1D stencil is symmetric (palindromic), the U-to-V operator is the exact algebraic transpose of the V-to-U operator, ensuring zero spurious kinetic-energy production or damping on an f-plane.',
+      'Near coastal walls and land masks, the stencil tapers smoothly back to the 2nd-order 4-point average without out-of-bounds leakage.',
+      'On the 144h Tartinville (1998) freshwater cylinder benchmark, upgrading Cor2 -> Cor4 on top of U5/MP5 cuts m4/m0 from 0.130 to 0.054 (pure Mode-2 dominance m2/m4 = 3.04x) and lowers irreversible Delta-RPE by 27%.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/wasm-engine/src/two_layer.rs',
+      'src/web-lab/src/features/stencil-lab/Hydro3DStencilPanel.tsx',
+    ],
+    relatedIds: ['algo-beckers-vandermonde', 'algo-coriolis-4pt', 'algo-hydro3d-csr', 'diag-rpe-ape'],
+  },
+  {
+    id: 'recipe-divfree-uv-cv',
+    title: 'Secret Recipe #7: Divergence-Free 2-Point Advecting Velocities on U/V Control Volumes',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\nabla_{3D}\cdot\tilde{\mathbf{u}}\Big|_U = \frac{1}{2}\!\left(\nabla_{3D}\cdot\mathbf{u}\big|_{T_L} + \nabla_{3D}\cdot\mathbf{u}\big|_{T_R}\right) \equiv 0`,
+    staggerLocation: 'U',
+    summary:
+      'High-order momentum advection on a staggered C-grid must reconstruct ONLY the advected momentum component at order n, while keeping the advecting face velocities at exact 2-point symmetric averages so the shifted U/V control volume inherits exact discrete incompressibility.',
+    equationsLatex: [
+      String.raw`\tilde{u}_W = \frac{u_{i-1}+u_i}{2},\qquad \tilde{v}_N = \frac{v_{i-1,j+1}+v_{i,j+1}}{2},\qquad \tilde{w}_{\text{top}} = \frac{w_{i-1}+w_i}{2}`,
+      String.raw`\left.\frac{\partial u}{\partial t}\right|_{\text{adv}} = -\left(\frac{\tilde{u}_E\hat{u}^{(n)}_E - \tilde{u}_W\hat{u}^{(n)}_W}{\Delta x} + \frac{\tilde{v}_N\hat{u}^{(n)}_N - \tilde{v}_S\hat{u}^{(n)}_S}{\Delta y} + \frac{\tilde{w}_T\hat{u}^{(n)}_T - \tilde{w}_B\hat{u}^{(n)}_B}{\Delta z}\right)`,
+      String.raw`\text{2.5D compressible layer correction:}\quad -\big[\nabla_H\cdot(\tilde{\mathbf{u}}\hat{u}^{(5)}) - u_c(\nabla_H\cdot\tilde{\mathbf{u}})\big] \equiv 0\ \text{for } u = \text{const}`,
+    ],
+    numericalNotes: [
+      'Anti-pattern avoided: applying 4th- or 5th-order interpolation to the advecting face velocities (u_tilde, v_tilde, w_tilde) breaks the telescopic cancellation of T-cell continuity, injecting spurious divergence into uniform flow.',
+      'In 2.5D shallow-water layers (two_layer.rs) where horizontal divergence dh/dt != 0, subtracting u_c * div_H(u_tilde) restores exact constant-flow preservation at 5th-order accuracy.',
+      'Interactive schematic and algebraic proof are inspectable in 3. C-Grid Stencil Lab -> 3D Baroclinic (Beckers & CSR) -> Div-Free U/V Control Volume.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/wasm-engine/src/two_layer.rs',
+      'src/web-lab/src/features/stencil-lab/Hydro3DStencilPanel.tsx',
+    ],
+    relatedIds: ['algo-beckers-vandermonde', 'algo-hydro3d-csr', 'eq-two-layer-baroclinic', 'algo-cgrid'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1778,6 +1855,13 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'rpe': 'diag-rpe-ape',
   'ape': 'diag-rpe-ape',
   'rpe-ape': 'diag-rpe-ape',
+  'beckers': 'algo-beckers-vandermonde',
+  'beckers-vandermonde': 'algo-beckers-vandermonde',
+  'mp5': 'algo-beckers-vandermonde',
+  'koren': 'algo-beckers-vandermonde',
+  'kronecker-coriolis': 'algo-kronecker-coriolis4',
+  'coriolis4': 'algo-kronecker-coriolis4',
+  'divfree-uv': 'recipe-divfree-uv-cv',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

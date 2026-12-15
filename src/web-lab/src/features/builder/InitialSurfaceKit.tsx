@@ -388,11 +388,13 @@ export function InitialSurfaceKit({
                 value={tr.advectionScheme ?? 'tvd_mc'}
                 onChange={(e) =>
                   setTracerPatch({
-                    advectionScheme: e.target.value as 'tvd_mc' | 'upwind_first',
+                    advectionScheme: e.target.value as 'tvd_mc' | 'upwind_first' | 'koren_u3' | 'mp5',
                   })
                 }
                 className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
               >
+                <option value="mp5">5th-Order Beckers MP5 + SSP-RK3 (Crispest)</option>
+                <option value="koren_u3">3rd-Order Koren U3 + SSP-RK3</option>
                 <option value="tvd_mc">2nd-Order TVD-MC + SSP-RK2 (Sharp)</option>
                 <option value="upwind_first">1st-Order Upwind (Legacy MATLAB)</option>
               </select>

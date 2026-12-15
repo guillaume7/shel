@@ -180,7 +180,7 @@ export const SCENARIO_PRESETS: ScenarioPresetMeta[] = [
       id: 'island-wake-vortex',
       name: 'Island Wake & Vortex Street (256×128 Biharmonic Re≈347)',
       description:
-        'Sustained barotropic flow (U₀ = 0.65 m/s, D = 16 km, ν = 30 m²/s biharmonic → Re ≈ 347, Ro ≈ 1.63) past a circular no-slip island on a low-blockage 256×128 channel (L_y = 8D) with true no-slip wall shear stress, active geostrophic inflow/outflow OBCs, and a 2nd-order TVD-MC continuous dye rake.',
+        'Sustained barotropic flow (U₀ = 0.65 m/s, D = 16 km, ν = 30 m²/s biharmonic → Re ≈ 347, Ro ≈ 1.63) past a circular no-slip island on a low-blockage 256×128 channel (L_y = 8D) with true no-slip wall shear stress, active geostrophic inflow/outflow OBCs, and a 5th-order Beckers MP5 + SSP-RK3 continuous dye rake.',
       grid: { nx: 256, ny: 128, dx: 1000, dy: 1000, xOrigin: 0, yOrigin: 0 },
       time: { dt: 10, numSteps: 8640, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
       physics: {
@@ -225,7 +225,7 @@ export const SCENARIO_PRESETS: ScenarioPresetMeta[] = [
         enabled: true,
         diffusivityK: 4.0,
         initPreset: 'stripe',
-        advectionScheme: 'tvd_mc',
+        advectionScheme: 'mp5',
         params: { c0: 1.0, width: 6000, x_offset: -96000, y_offset: 0 },
       },
       dyeEmitters: [

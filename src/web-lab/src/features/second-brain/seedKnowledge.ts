@@ -647,7 +647,7 @@ Every \`verzicco_cylinder\` and \`tartinville_cylinder\` run automatically publi
     updatedAt: SEED_TIMESTAMP,
     bodyMarkdown: `# Beckers Vandermonde $n$-th Order 3D C-Grid Synthesis & Literature Novelty
 
-Inspired by **Cushman-Roisin & Beckers (2011, Ch. 6 & Appendix C.2)**, SHEL \`v3.3.0\` unifies arbitrary-order 3D finite-volume advection and staggered Arakawa C-grid face interpolation (\`hydro3d.rs\`, \`advectionOrder3d: 1 | 2 | 3 | 5\`, \`coriolisOrder3d: 2 | 4\`) with physics-matched operators:
+Inspired by **Cushman-Roisin & Beckers (2011, Ch. 6 & Appendix C.2)**, SHEL \`v3.3.0\`–\`v3.4.0\` unifies arbitrary-order finite-volume advection and staggered Arakawa C-grid face interpolation from a single Rust source of truth (\`hydro3d.rs::beckers_face_reconstruct\`) across **3D hydrostatic** (\`advectionOrder3d: 1 | 2 | 3 | 5\`, \`coriolisOrder3d: 2 | 4\`), **2.5D two-layer baroclinic** (\`two_layer.rs\` \`beckers_u5\`), and **2D barotropic tracers** (\`tracer.rs\` \`koren_u3\` / \`mp5\`):
 
 ## 1. Unified Vandermonde Face Reconstruction & Physics-Split Operators
 
@@ -673,10 +673,17 @@ Inspired by **Cushman-Roisin & Beckers (2011, Ch. 6 & Appendix C.2)**, SHEL \`v3
 ## 3. Literature Novelty & Attribution Boundary (Uncommon / Noteworthy)
 
 - **Established classics (not novel individually)**: Odd-order upwind-biased decomposition \`U3 = C4 + biharmonic\` / \`U5 = C6 + 6th-order\` (**Shchepetkin & McWilliams 1998**, ROMS; **Wicker & Skamarock 2002**, WRF; **Cushman-Roisin & Beckers 2011**), **Koren (1993)** / MITgcm \`DST3FL\`, **Suresh & Huynh (1997) MP5**, **Shu & Osher (1988) SSP-RK3**, energy-conserving C-grid Coriolis (**Arakawa & Lamb 1981**; **Sadourny 1975**), and **Winters et al. (1995) / Ilıcak et al. (2012)** \`RPE\` mixing diagnostics.
-- **What IS genuinely uncommon & noteworthy in SHEL \`v3.3.0\`**:
+- **What IS genuinely uncommon & noteworthy in SHEL \`v3.3.0\`–\`v3.4.0\`**:
   1. **No mainstream production 3D ocean model (\`ROMS\`, \`CROCO\`, \`MITgcm\`, \`NEMO\`, \`MOM6\`) natively combines all five operators out-of-the-box** (unified Vandermonde \`n = 1, 2, 3, 5\` physics-split unlimited \`U5\` momentum + \`MP5\` tracers on divergence-free 2-point advecting C-grid faces + unsplit 3D \`SSP-RK3\` + 4th-order skew-symmetric Kronecker Coriolis + live exact Winters \`RPE/APE\` telemetry).
   2. **No prior published study** evaluates this exact \`U5/MP5 + SSP-RK3 + Cor4 + Winters RPE\` constellation across $n = 1 \\to 5$ on the **Tartinville et al. (1998)** freshwater cylinder test case.
   3. **Concrete empirical finding**: Adding 4th-order skew-symmetric Kronecker Coriolis on top of \`U5/MP5\` **suppresses Cartesian square-grid $m=4$ imprinting by $2.4\\times$** (\`m4/m0: 0.130 → 0.054\`, yielding **$3.04\\times$ pure Mode-2 dominance** without any artificial mode-2 seed) while **cutting 144h irreversible diapycnal mixing $\\Delta\\mathrm{RPE}$ by an additional $27\\%$** (\`0.181 → 0.132 GJ\`, $4.85\\times$ below upwind) — all executing live inside a mixed-precision \`f64/f32\` CSR \`+simd128\` browser WebAssembly kernel.
+
+## 4. \`v3.4.0\` Cross-Dimensional Unification & Interactive Lab Controls
+
+- **2D Barotropic (\`tracer.rs\`)**: \`mp5\` (5th-order Suresh–Huynh MP5 + SSP-RK3) and \`koren_u3\` (3rd-order Koren/DST3FL + SSP-RK3) upgraded on **Von Kármán Sustained**, **Island Wake**, **Stommel Gyre**, and **Munk Double Gyre** (preserving \`4/4\` Octave golden parity untouched); **Coastal & Equatorial Kelvin** tighten \`asselinNu = 0.04\`.
+- **2.5D Two-Layer (\`two_layer.rs\`)**: \`beckers_u5\` pairs unlimited \`U5\` advective-form momentum ($-\\nabla_H\\cdot(\\tilde{\\mathbf{u}}\\hat{u}^{(5)}) + u_c\\nabla_H\\cdot\\tilde{\\mathbf{u}}$) + \`MP5\` telescopic layer continuity ($\\le 10^{-13}$ volume conservation) + 4th-order Kronecker Coriolis inside SSP-RK3 across all 3 baroclinic presets (\`B4-1\`, \`B4-2\`, \`B4-3\`).
+- **3D Baroclinic Presets**: **Verzicco (1997)** and **Mahdinia (2017)** upgraded to \`advectionOrder3d: 5, coriolisOrder3d: 4\` alongside **Tartinville (1998)**.
+- **Interactive UI**: \`1. Model Builder\` exposes live \`advectionOrder3d\` (\`1 | 2 | 3 | 5\`) & \`coriolisOrder3d\` (\`2 | 4\`) toggles on 3D scenarios; \`3. C-Grid Stencil Lab\` adds a \`3D Baroclinic (Beckers & CSR)\` mode with SVG stencils, KaTeX proofs, and one-click \`Apply to Scenario\`; \`4. Lexicon\` includes full entries for \`algo-beckers-vandermonde\`, \`algo-kronecker-coriolis4\`, and \`recipe-divfree-uv-cv\`.
 
 See [[science/hydrostatic-3d-papa-verzicco-mahdinia]], [[science/rpe-ape-baroclinic-energetics]], and [[numerics/arakawa-c-grid-staggering]].`,
   },

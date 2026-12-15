@@ -5,6 +5,7 @@
 //! - Python `src/python/shel/model/solvers/tracer/core.py` & `model_runner.py`
 
 use crate::grid::Grid;
+use crate::hydro3d::beckers_face_reconstruct;
 
 /// Maintain MATLAB `ComputeDiagnostics.m:86-87` running time-averaged velocity `(u_avg, v_avg)`.
 pub fn update_running_velocity_average(
@@ -186,8 +187,145 @@ fn tvd_mc_limited_delta(d_up: f64, d_down: f64) -> f64 {
     }
 }
 
+#[inline]
+fn parse_tracer_order(advection_scheme: &str) -> u8 {
+    if advection_scheme.eq_ignore_ascii_case("upwind_first") {
+        1
+    } else if advection_scheme.eq_ignore_ascii_case("koren_u3")
+        || advection_scheme.eq_ignore_ascii_case("u3")
+        || advection_scheme.eq_ignore_ascii_case("dst3fl")
+    {
+        3
+    } else if advection_scheme.eq_ignore_ascii_case("mp5")
+        || advection_scheme.eq_ignore_ascii_case("beckers_mp5")
+        || advection_scheme.eq_ignore_ascii_case("u5")
+    {
+        5
+    } else {
+        2
+    }
+}
+
+/// Sample a 6-cell 1D stencil `(c_m2, c_m1, c_0, c_1, c_2, c_3)` around the x-face between
+/// cell `(j, i_l)` and cell `(j, i_r)` with wet-cell clamping at walls and optional E-W periodicity.
+#[inline]
+fn sample_tracer_stencil_x(
+    src: &[f64],
+    mask_t: &[u8],
+    grid: &Grid,
+    j: usize,
+    i_l: usize,
+    i_r: usize,
+    periodic_ew: bool,
+) -> (f64, f64, f64, f64, f64, f64) {
+    let nx = grid.nx;
+    let c0 = src[grid.idx_t(j, i_l)];
+    let c1 = src[grid.idx_t(j, i_r)];
+
+    let step_left = |idx: usize| -> Option<usize> {
+        if idx > 0 {
+            let prev = idx - 1;
+            if mask_t[grid.idx_t(j, prev)] != 0 {
+                return Some(prev);
+            }
+        } else if periodic_ew && nx >= 2 {
+            let prev = nx - 1;
+            if mask_t[grid.idx_t(j, prev)] != 0 {
+                return Some(prev);
+            }
+        }
+        None
+    };
+
+    let step_right = |idx: usize| -> Option<usize> {
+        if idx + 1 < nx {
+            let next = idx + 1;
+            if mask_t[grid.idx_t(j, next)] != 0 {
+                return Some(next);
+            }
+        } else if periodic_ew && nx >= 2 {
+            if mask_t[grid.idx_t(j, 0)] != 0 {
+                return Some(0);
+            }
+        }
+        None
+    };
+
+    let (cm1, cm2) = match step_left(i_l) {
+        Some(im1) => {
+            let v1 = src[grid.idx_t(j, im1)];
+            let v2 = match step_left(im1) {
+                Some(im2) => src[grid.idx_t(j, im2)],
+                None => v1,
+            };
+            (v1, v2)
+        }
+        None => (c0, c0),
+    };
+
+    let (c2, c3) = match step_right(i_r) {
+        Some(ip2) => {
+            let v2 = src[grid.idx_t(j, ip2)];
+            let v3 = match step_right(ip2) {
+                Some(ip3) => src[grid.idx_t(j, ip3)],
+                None => v2,
+            };
+            (v2, v3)
+        }
+        None => (c1, c1),
+    };
+
+    (cm2, cm1, c0, c1, c2, c3)
+}
+
+/// Sample a 6-cell 1D stencil `(c_m2, c_m1, c_0, c_1, c_2, c_3)` around the y-face between
+/// cell `(j_s, i)` and cell `(j_n, i)` with wet-cell clamping at walls.
+#[inline]
+fn sample_tracer_stencil_y(
+    src: &[f64],
+    mask_t: &[u8],
+    grid: &Grid,
+    j_s: usize,
+    j_n: usize,
+    i: usize,
+) -> (f64, f64, f64, f64, f64, f64) {
+    let ny = grid.ny;
+    let c0 = src[grid.idx_t(j_s, i)];
+    let c1 = src[grid.idx_t(j_n, i)];
+
+    let (cm1, cm2) = if j_s > 0 && mask_t[grid.idx_t(j_s - 1, i)] != 0 {
+        let v1 = src[grid.idx_t(j_s - 1, i)];
+        let v2 = if j_s >= 2 && mask_t[grid.idx_t(j_s - 2, i)] != 0 {
+            src[grid.idx_t(j_s - 2, i)]
+        } else {
+            v1
+        };
+        (v1, v2)
+    } else {
+        (c0, c0)
+    };
+
+    let (c2, c3) = if j_n + 1 < ny && mask_t[grid.idx_t(j_n + 1, i)] != 0 {
+        let v2 = src[grid.idx_t(j_n + 1, i)];
+        let v3 = if j_n + 2 < ny && mask_t[grid.idx_t(j_n + 2, i)] != 0 {
+            src[grid.idx_t(j_n + 2, i)]
+        } else {
+            v2
+        };
+        (v2, v3)
+    } else {
+        (c1, c1)
+    };
+
+    (cm2, cm1, c0, c1, c2, c3)
+}
+
 /// Evaluate conservative tracer tendency `tr_rhs = -div(H * u * C - K * H * grad(C))`
-/// into `tr_rhs` using either 2nd-order MUSCL-TVD (`use_tvd = true`) or 1st-order upwind (`use_tvd = false`).
+/// into `tr_rhs` using:
+/// - `order == 1`: 1st-order upwind
+/// - `order == 2`: 2nd-order MUSCL-TVD (MC limiter)
+/// - `order == 3`: 3rd-order Beckers Vandermonde Koren / DST3FL
+/// - `order == 5`: 5th-order Beckers Vandermonde Suresh–Huynh MP5
 ///
 /// `open_sides = [west, east, south, north]`: closed outer sides (`false`) strictly zero
 /// outer-wall advective and diffusive flux (exact closed-basin mass conservation).
@@ -205,7 +343,7 @@ fn eval_tracer_rhs(
     mask_u: &[u8],
     mask_v: &[u8],
     diffusivity: f64,
-    use_tvd: bool,
+    order: u8,
     open_sides: [bool; 4],
     periodic_ew: bool,
     neumann_open: bool,
@@ -233,9 +371,15 @@ fn eval_tracer_rhs(
             let u_val = 0.5 * (u[iu_w] + u[iu_e]);
             let tr_l = src[it_l];
             let tr_r = src[it_r];
-            let tr_up = 0.5 * (u_val.abs() + u_val) * tr_l;
-            let tr_um = 0.5 * (u_val.abs() - u_val) * tr_r;
-            let adv_flux = tr_up - tr_um;
+            let adv_flux = if order >= 3 && nx >= 4 {
+                let (cm2, cm1, c0, c1, c2, c3) =
+                    sample_tracer_stencil_x(src, mask_t, grid, j, nx - 1, 0, true);
+                u_val * beckers_face_reconstruct(cm2, cm1, c0, c1, c2, c3, u_val, order, true)
+            } else {
+                let tr_up = 0.5 * (u_val.abs() + u_val) * tr_l;
+                let tr_um = 0.5 * (u_val.abs() - u_val) * tr_r;
+                tr_up - tr_um
+            };
             let tr_dif = tr_l - tr_r;
             let h_m = 0.5 * (h[it_l] + h[it_r]);
             periodic_flux = h_m * (adv_flux + k_dx * tr_dif) * inv_dx;
@@ -267,7 +411,11 @@ fn eval_tracer_rhs(
             let u_val = u[iu];
             let tr_l = src[it_l];
             let tr_r = src[it_r];
-            let adv_flux = if use_tvd {
+            let adv_flux = if order >= 3 {
+                let (cm2, cm1, c0, c1, c2, c3) =
+                    sample_tracer_stencil_x(src, mask_t, grid, j, i - 1, i, periodic_ew);
+                u_val * beckers_face_reconstruct(cm2, cm1, c0, c1, c2, c3, u_val, order, true)
+            } else if order == 2 {
                 if u_val >= 0.0 {
                     let c_face = if i >= 2
                         && mask_t[grid.idx_t(j, i - 2)] != 0
@@ -345,7 +493,11 @@ fn eval_tracer_rhs(
             let v_val = v[iv];
             let tr_s = src[it_s];
             let tr_n = src[it_n];
-            let adv_flux = if use_tvd {
+            let adv_flux = if order >= 3 {
+                let (cm2, cm1, c0, c1, c2, c3) =
+                    sample_tracer_stencil_y(src, mask_t, grid, j - 1, j, i);
+                v_val * beckers_face_reconstruct(cm2, cm1, c0, c1, c2, c3, v_val, order, true)
+            } else if order == 2 {
                 if v_val >= 0.0 {
                     let c_face = if j >= 2
                         && mask_t[grid.idx_t(j - 2, i)] != 0
@@ -516,7 +668,7 @@ pub fn compute_tracer_step_dt_bc_periodic(
     }
     let inv_dx = 1.0 / grid.dx;
     let inv_dy = 1.0 / grid.dy;
-    let use_tvd = !advection_scheme.eq_ignore_ascii_case("upwind_first");
+    let order = parse_tracer_order(advection_scheme);
 
     let mut u_max = 0.0f64;
     for &val in u {
@@ -535,13 +687,95 @@ pub fn compute_tracer_step_dt_bc_periodic(
     let adv_rate = u_max * inv_dx + v_max * inv_dy;
     let diff_rate = 2.0 * diffusivity.max(0.0) * (inv_dx * inv_dx + inv_dy * inv_dy);
     let max_rate = (adv_rate + diff_rate) * dt;
-    let cfl_cap = if use_tvd { 0.35 } else { 0.4 };
+    let cfl_cap = match order {
+        1 => 0.4,
+        2 => 0.35,
+        _ => 0.4,
+    };
     let substeps = ((max_rate / cfl_cap).ceil() as usize).clamp(1, 32);
     let sub_dt = dt / (substeps as f64);
     let nt = grid.nt();
 
     for _ in 0..substeps {
-        if use_tvd {
+        if order >= 3 {
+            // 3-stage Shu-Osher SSP-RK3 for 3rd-order Koren/U3 and 5th-order MP5
+            // Stage 1: C^(1) = C^n + dt * L(C^n)
+            eval_tracer_rhs(
+                tracer,
+                tr_rhs,
+                flux_u,
+                flux_v,
+                h,
+                u,
+                v,
+                mask_t,
+                mask_u,
+                mask_v,
+                diffusivity,
+                order,
+                open_sides,
+                periodic_ew,
+                neumann_open,
+                grid,
+            );
+            for it in 0..nt {
+                let safe_h = if h[it].abs() < 1.0e-12 { 1.0e-12 } else { h[it] };
+                let s1 = (mask_t[it] as f64) * (h[it] * tracer[it] + sub_dt * tr_rhs[it]) / safe_h;
+                tr_stage[it] = if s1.is_finite() { s1 } else { tracer[it] };
+            }
+            // Stage 2: C^(2) = 3/4 * C^n + 1/4 * (C^(1) + dt * L(C^(1)))
+            eval_tracer_rhs(
+                tr_stage,
+                tr_rhs,
+                flux_u,
+                flux_v,
+                h,
+                u,
+                v,
+                mask_t,
+                mask_u,
+                mask_v,
+                diffusivity,
+                order,
+                open_sides,
+                periodic_ew,
+                neumann_open,
+                grid,
+            );
+            for it in 0..nt {
+                let safe_h = if h[it].abs() < 1.0e-12 { 1.0e-12 } else { h[it] };
+                let e1 = (h[it] * tr_stage[it] + sub_dt * tr_rhs[it]) / safe_h;
+                let s2 = (mask_t[it] as f64) * (0.75 * tracer[it] + 0.25 * e1);
+                tr_stage[it] = if s2.is_finite() { s2 } else { tracer[it] };
+            }
+            // Stage 3: C^{n+1} = 1/3 * C^n + 2/3 * (C^(2) + dt * L(C^(2)))
+            eval_tracer_rhs(
+                tr_stage,
+                tr_rhs,
+                flux_u,
+                flux_v,
+                h,
+                u,
+                v,
+                mask_t,
+                mask_u,
+                mask_v,
+                diffusivity,
+                order,
+                open_sides,
+                periodic_ew,
+                neumann_open,
+                grid,
+            );
+            const ONE_THIRD: f64 = 1.0 / 3.0;
+            const TWO_THIRDS: f64 = 2.0 / 3.0;
+            for it in 0..nt {
+                let safe_h = if h[it].abs() < 1.0e-12 { 1.0e-12 } else { h[it] };
+                let e2 = (h[it] * tr_stage[it] + sub_dt * tr_rhs[it]) / safe_h;
+                let next = (mask_t[it] as f64) * (ONE_THIRD * tracer[it] + TWO_THIRDS * e2);
+                tracer[it] = if next.is_finite() { next } else { tracer[it] };
+            }
+        } else if order == 2 {
             // SSP-RK2 (Heun): strictly TVD & mass-conserving
             eval_tracer_rhs(
                 tracer,
@@ -555,7 +789,7 @@ pub fn compute_tracer_step_dt_bc_periodic(
                 mask_u,
                 mask_v,
                 diffusivity,
-                true,
+                2,
                 open_sides,
                 periodic_ew,
                 neumann_open,
@@ -578,7 +812,7 @@ pub fn compute_tracer_step_dt_bc_periodic(
                 mask_u,
                 mask_v,
                 diffusivity,
-                true,
+                2,
                 open_sides,
                 periodic_ew,
                 neumann_open,
@@ -603,7 +837,7 @@ pub fn compute_tracer_step_dt_bc_periodic(
                 mask_u,
                 mask_v,
                 diffusivity,
-                false,
+                1,
                 open_sides,
                 periodic_ew,
                 neumann_open,

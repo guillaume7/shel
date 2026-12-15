@@ -75,7 +75,7 @@ fn minmod4(a: f64, b: f64, c: f64, d: f64) -> f64 {
 ///        MP5 monotonicity-preserving for tracers (preserves 5th-order accuracy even at smooth crests).
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn beckers_face_reconstruct(
+pub(crate) fn beckers_face_reconstruct(
     c_m2: f64,
     c_m1: f64,
     c_0: f64,
@@ -144,7 +144,7 @@ fn beckers_face_reconstruct(
 
 /// 4th-order symmetric Lagrange face-interpolation weights `[-1/16, 9/16, 9/16, -1/16]`
 /// for skew-symmetric Kronecker C-grid Coriolis `I_x^(4) (x) I_y^(4)`.
-const CORIOLIS_W4: [f64; 4] = [-0.0625, 0.5625, 0.5625, -0.0625];
+pub(crate) const CORIOLIS_W4: [f64; 4] = [-0.0625, 0.5625, 0.5625, -0.0625];
 
 /// Compute 1-atmosphere seawater density anomaly `rho'(T, S) = rho(T, S, 0) - rho0` [kg/m^3] in `f64`.
 ///

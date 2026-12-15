@@ -301,3 +301,103 @@ fn tvd_mc_tracer_conserves_mass_preserves_positivity_and_sharpness_over_upwind()
         "Expected TVD-MC peak ({max_tvd:.3}) to stay much sharper than 1st-order upwind ({max_upw:.3})"
     );
 }
+
+#[test]
+fn beckers_mp5_and_koren_u3_tracer_conserve_mass_and_outperform_tvd_mc() {
+    let grid_cfg = GridConfig {
+        nx: 80,
+        ny: 12,
+        dx: 100.0,
+        dy: 100.0,
+        x_origin: 0.0,
+        y_origin: 0.0,
+    };
+    let cor_cfg = CoriolisConfig {
+        enabled: false,
+        mode: "f_plane".into(),
+        f0: 0.0,
+        beta: 0.0,
+        latitude_deg: None,
+    };
+    let grid = Grid::new(&grid_cfg, &cor_cfg);
+    let nt = grid.nt();
+    let h = vec![50.0; nt];
+    let mut mask_u = vec![1u8; grid.nu()];
+    let mut mask_v = vec![1u8; grid.nv()];
+    for j in 0..grid.ny {
+        mask_u[grid.idx_u(j, 0)] = 0;
+        mask_u[grid.idx_u(j, grid.nx)] = 0;
+    }
+    for i in 0..grid.nx {
+        mask_v[grid.idx_v(0, i)] = 0;
+        mask_v[grid.idx_v(grid.ny, i)] = 0;
+    }
+    let u: Vec<f64> = mask_u.iter().map(|&m| if m != 0 { 1.0 } else { 0.0 }).collect();
+    let v = vec![0.0; grid.nv()];
+
+    let mut tr_mp5 = vec![0.0; nt];
+    for j in 0..grid.ny {
+        for i in 0..grid.nx {
+            let it = grid.idx_t(j, i);
+            let dx = grid.x_t[it] - 2000.0;
+            tr_mp5[it] = (-dx * dx / (2.0 * 250.0 * 250.0)).exp();
+        }
+    }
+    let mut tr_u3 = tr_mp5.clone();
+    let mut tr_tvd = tr_mp5.clone();
+    let initial_mass: f64 = tr_mp5.iter().zip(h.iter()).map(|(&c, &hi)| c * hi).sum();
+    let initial_peak = tr_mp5.iter().copied().fold(0.0f64, f64::max);
+
+    let mut stage = vec![0.0; nt];
+    let mut rhs = vec![0.0; nt];
+    let mut fu = vec![0.0; grid.nu()];
+    let mut fv = vec![0.0; grid.nv()];
+
+    for _ in 0..200 {
+        for (buf, scheme) in [
+            (&mut tr_mp5, "mp5"),
+            (&mut tr_u3, "koren_u3"),
+            (&mut tr_tvd, "tvd_mc"),
+        ] {
+            compute_tracer_step_dt(
+                buf,
+                &mut stage,
+                &mut rhs,
+                &mut fu,
+                &mut fv,
+                &h,
+                &u,
+                &v,
+                &grid.mask_t,
+                &mask_u,
+                &mask_v,
+                0.0,
+                scheme,
+                20.0,
+                &grid,
+            );
+        }
+    }
+
+    for (label, buf) in [("mp5", &tr_mp5), ("koren_u3", &tr_u3)] {
+        let final_mass: f64 = buf.iter().zip(h.iter()).map(|(&c, &hi)| c * hi).sum();
+        let rel_err = (final_mass - initial_mass).abs() / initial_mass;
+        assert!(rel_err < 1.0e-13, "{label} mass error too high: {rel_err:e}");
+        let min_c = buf.iter().copied().fold(f64::INFINITY, f64::min);
+        let max_c = buf.iter().copied().fold(0.0f64, f64::max);
+        assert!(min_c >= -1.0e-10, "{label} undershoot detected: {min_c:e}");
+        assert!(max_c <= initial_peak + 1.0e-6, "{label} overshoot detected: {max_c}");
+    }
+
+    let max_mp5 = tr_mp5.iter().copied().fold(0.0f64, f64::max);
+    let max_u3 = tr_u3.iter().copied().fold(0.0f64, f64::max);
+    let max_tvd = tr_tvd.iter().copied().fold(0.0f64, f64::max);
+    assert!(
+        max_mp5 > max_tvd,
+        "Expected MP5 peak ({max_mp5:.4}) to beat 2nd-order TVD-MC ({max_tvd:.4})"
+    );
+    assert!(
+        max_u3 > max_tvd,
+        "Expected Koren U3 peak ({max_u3:.4}) to beat 2nd-order TVD-MC ({max_tvd:.4})"
+    );
+}

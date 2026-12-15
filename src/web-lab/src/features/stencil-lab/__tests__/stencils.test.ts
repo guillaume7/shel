@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import katex from 'katex';
 import { BOUNDARY_BIT, type StencilQuery } from '../../../contracts';
+import { createTartinville1998FreshwaterCylinderPreset } from '../../presets-gfd/hydro3dPresets';
 import { LEXICON_BY_ID } from '../../lexicon';
+import { Hydro3DStencilPanel } from '../Hydro3DStencilPanel';
 import {
   ALL_NONEMPTY_MASKS,
   ALL_OPEN_BC_SCHEMES,
@@ -286,5 +290,21 @@ describe('2D Arakawa C-Grid Stencil Generator — Exhaustive Matrix & SHEL Invar
     expect(vNoSlip.contributors.find((c) => c.id === 'tan-neg-vel')?.active).toBe(false);
     expect(vFreeSlip.contributors.find((c) => c.id === 'tan-pos-vel')?.active).toBe(true);
     expect(vFreeSlip.contributors.find((c) => c.id === 'tan-neg-vel')?.active).toBe(true);
+  });
+
+  it('renders 3D Baroclinic Stencil Lab panel cleanly with Beckers Vandermonde & Kronecker schemes', () => {
+    const html = renderToStaticMarkup(
+      createElement(Hydro3DStencilPanel, {
+        scenario: createTartinville1998FreshwaterCylinderPreset(),
+        onApplyMethodToScenario: () => {},
+      }),
+    );
+    expect(html).toContain('Beckers Vandermonde 1D Face Reconstruction');
+    expect(html).toContain('Kronecker Coriolis');
+    expect(html).toContain('Div-Free U/V Control Volume');
+    expect(html).toContain('Hydrostatic PG &amp; Continuity w');
+    expect(html).toContain('Implicit Vertical Thomas');
+    expect(html).toContain('Apply n=5 to Scenario');
+    expect(html).toContain('katex');
   });
 });

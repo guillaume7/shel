@@ -213,6 +213,7 @@ export function encodeScenarioToUrlToken(scenario: ScenarioConfig, includeLargeA
           enabled: scenario.tracer.enabled,
           diffusivityK: scenario.tracer.diffusivityK,
           initPreset: scenario.tracer.initPreset,
+          ...(scenario.tracer.advectionScheme ? { advectionScheme: scenario.tracer.advectionScheme } : {}),
           params: scenario.tracer.params,
         },
       }

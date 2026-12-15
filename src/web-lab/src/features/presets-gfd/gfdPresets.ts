@@ -184,6 +184,7 @@ export function createStommelGyrePreset(): ScenarioConfig {
       enabled: true,
       diffusivityK: 1500.0,
       initPreset: 'stripe',
+      advectionScheme: 'mp5',
       params: { c0: 1.0, width: 600000, x_offset: 0, y_offset: 0, horizontal: 1 },
     },
   };
@@ -230,6 +231,7 @@ export function createMunkDoubleGyrePreset(): ScenarioConfig {
       enabled: true,
       diffusivityK: 1500.0,
       initPreset: 'stripe',
+      advectionScheme: 'mp5',
       params: { c0: 1.0, width: 500000, x_offset: 0, y_offset: 0, horizontal: 1 },
     },
   };
@@ -243,7 +245,7 @@ export function createCoastalKelvinPreset(): ScenarioConfig {
     description:
       'Northern-Hemisphere coast-trapped Kelvin wave hugging the Southern wall with offshore exponential decay exp(−y/Rd) (Rd ≈ 99 km, c = √(gH) ≈ 9.9 m/s) and open East/West Flather boundaries. Flip f0 → −f0 to reverse propagation direction.',
     grid: { nx: 160, ny: 64, dx: 10000, dy: 10000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 250, numSteps: 800, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    time: { dt: 250, numSteps: 800, asselinNu: 0.04, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -287,7 +289,7 @@ export function createEquatorialKelvinPreset(): ScenarioConfig {
     description:
       'Equatorial β-plane Kelvin wave (f0 = 0, β = 2.28×10⁻¹¹ m⁻¹s⁻¹, L_eq = √(c/β) ≈ 659 km) trapped symmetrically around the equator with Gaussian meridional decay exp(−β(y−y_c)²/(2c)), propagating strictly Eastward at c = √(gH).',
     grid: { nx: 160, ny: 64, dx: 80000, dy: 80000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 2000, numSteps: 700, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+    time: { dt: 2000, numSteps: 700, asselinNu: 0.04, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -334,7 +336,7 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     id: 'b1-von-karman-sustained',
     name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 300)',
     description:
-      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 2nd-order TVD-MC upstream dye rake.',
+      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 5th-order Beckers MP5 + SSP-RK3 upstream dye rake.',
     grid: { nx: 256, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
     time: { dt: 0.1, numSteps: 8000, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
     physics: {
@@ -373,7 +375,7 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
       enabled: true,
       diffusivityK: 0.02,
       initPreset: 'stripe',
-      advectionScheme: 'tvd_mc',
+      advectionScheme: 'mp5',
       params: { c0: 1.0, width: 24.0, x_offset: -392.0, y_offset: 0.0 },
     },
     dyeEmitters: [
