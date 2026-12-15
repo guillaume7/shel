@@ -43,16 +43,108 @@ fn mc_limited_slope(d_l: f64, d_r: f64) -> f64 {
     }
 }
 
-/// Second-order MUSCL-TVD face reconstruction between cell `0` and cell `1`
-/// from 4-point stencil `(c_m1, c_0, c_1, c_2)` given face velocity `vel`.
+/// Two-argument minmod helper for Suresh & Huynh (1997) MP5 limiter.
 #[inline]
-fn muscl_face(c_m1: f64, c_0: f64, c_1: f64, c_2: f64, vel: f64) -> f64 {
-    if vel >= 0.0 {
-        c_0 + 0.5 * mc_limited_slope(c_0 - c_m1, c_1 - c_0)
+fn minmod2(a: f64, b: f64) -> f64 {
+    if a * b <= 0.0 {
+        0.0
+    } else if a.abs() < b.abs() {
+        a
     } else {
-        c_1 - 0.5 * mc_limited_slope(c_1 - c_0, c_2 - c_1)
+        b
     }
 }
+
+/// Four-argument minmod helper for Suresh & Huynh (1997) MP5 curvature bounds.
+#[inline]
+fn minmod4(a: f64, b: f64, c: f64, d: f64) -> f64 {
+    minmod2(minmod2(a, b), minmod2(c, d))
+}
+
+/// Unified Beckers (Cushman-Roisin & Beckers 2011) Vandermonde n-th order 1D finite-volume
+/// face reconstructor across the face between `c_0` and `c_1` from the 6-cell stencil
+/// `(c_m2, c_m1, c_0, c_1, c_2, c_3)` given face velocity `vel`.
+///
+/// Orders (`order`):
+/// - `1`: 1st-order upwind (`[1]`)
+/// - `2`: 2nd-order MUSCL-TVD (MC limiter)
+/// - `3`: 3rd-order Beckers Vandermonde U3 (`[-1/6, 5/6, 1/3]`) — unlimited for momentum
+///        (exact C4 + intrinsic biharmonic hyper-dissipation), or Koren/DST3FL TVD-clamped for tracers
+/// - `5`: 5th-order Beckers Vandermonde U5 (`[1/30, -13/60, 47/60, 9/20, -1/20]`) — unlimited for
+///        momentum (exact C6 + intrinsic 6th-order hyper-dissipation), or Suresh & Huynh (1997)
+///        MP5 monotonicity-preserving for tracers (preserves 5th-order accuracy even at smooth crests).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn beckers_face_reconstruct(
+    c_m2: f64,
+    c_m1: f64,
+    c_0: f64,
+    c_1: f64,
+    c_2: f64,
+    c_3: f64,
+    vel: f64,
+    order: u8,
+    limited: bool,
+) -> f64 {
+    // Orient 5-cell upwind-biased stencil `(q_m2, q_m1, q_0, q_p1, q_p2)` symmetrically across face
+    let (q_m2, q_m1, q_0, q_p1, q_p2) = if vel >= 0.0 {
+        (c_m2, c_m1, c_0, c_1, c_2)
+    } else {
+        (c_3, c_2, c_1, c_0, c_m1)
+    };
+
+    match order {
+        1 => q_0,
+        2 => q_0 + 0.5 * mc_limited_slope(q_0 - q_m1, q_p1 - q_0),
+        3 => {
+            if !limited {
+                // Exact 3rd-order Beckers Vandermonde U3: (-1/6)*q_m1 + (5/6)*q_0 + (1/3)*q_p1
+                (-q_m1 + 5.0 * q_0 + 2.0 * q_p1) / 6.0
+            } else {
+                // Koren (1993) / MITgcm DST3FL: exact U3 in smooth regions (1/4 <= r <= 4), strictly TVD on fronts
+                let d_l = q_0 - q_m1;
+                let d_r = q_p1 - q_0;
+                if d_l * d_r <= 0.0 {
+                    q_0
+                } else {
+                    let al = d_l.abs();
+                    let ar = d_r.abs();
+                    let s = d_r.signum() * (2.0 * al).min(2.0 * ar).min((al + 2.0 * ar) / 3.0);
+                    q_0 + 0.5 * s
+                }
+            }
+        }
+        _ => {
+            // Exact 5th-order Beckers Vandermonde U5: (2*q_m2 - 13*q_m1 + 47*q_0 + 27*q_p1 - 3*q_p2) / 60
+            let q_u5 = (2.0 * q_m2 - 13.0 * q_m1 + 47.0 * q_0 + 27.0 * q_p1 - 3.0 * q_p2) / 60.0;
+            if !limited {
+                q_u5
+            } else {
+                // Suresh & Huynh (1997) MP5: exact 5th-order at smooth flow & smooth extrema, strictly MP at fronts
+                let q_ul = q_0 + 4.0 * (q_0 - q_m1);
+                let q_mp = q_0 + minmod2(q_p1 - q_0, q_ul - q_0);
+                if (q_u5 - q_0) * (q_u5 - q_mp) <= 1.0e-30 {
+                    return q_u5;
+                }
+                let d_m1 = q_m2 - 2.0 * q_m1 + q_0;
+                let d_0 = q_m1 - 2.0 * q_0 + q_p1;
+                let d_p1 = q_0 - 2.0 * q_p1 + q_p2;
+                let d_m4_jp = minmod4(4.0 * d_0 - d_p1, 4.0 * d_p1 - d_0, d_0, d_p1);
+                let d_m4_jm = minmod4(4.0 * d_0 - d_m1, 4.0 * d_m1 - d_0, d_0, d_m1);
+                let q_av = 0.5 * (q_0 + q_p1);
+                let q_md = q_av - 0.5 * d_m4_jp;
+                let q_lc = q_0 + 0.5 * (q_0 - q_m1) + (4.0 / 3.0) * d_m4_jm;
+                let q_min = q_0.min(q_p1).min(q_md).max(q_0.min(q_ul).min(q_lc));
+                let q_max = q_0.max(q_p1).max(q_md).min(q_0.max(q_ul).max(q_lc));
+                q_u5.clamp(q_min, q_max)
+            }
+        }
+    }
+}
+
+/// 4th-order symmetric Lagrange face-interpolation weights `[-1/16, 9/16, 9/16, -1/16]`
+/// for skew-symmetric Kronecker C-grid Coriolis `I_x^(4) (x) I_y^(4)`.
+const CORIOLIS_W4: [f64; 4] = [-0.0625, 0.5625, 0.5625, -0.0625];
 
 /// Compute 1-atmosphere seawater density anomaly `rho'(T, S) = rho(T, S, 0) - rho0` [kg/m^3] in `f64`.
 ///
@@ -1137,6 +1229,11 @@ impl<B: BulkFloat> Core3D<B> {
                 // Coriolis acceleration on U-face: du/dt = +f * v_at_u
                 if cor_on {
                     let f_val = grid.f_u[iu];
+                    let use_cor4 = s2.coriolis_order_3d >= 4
+                        && i >= 2
+                        && i + 1 < nx
+                        && j >= 1
+                        && j + 2 <= ny;
                     let v_sw = grid.idx_v(j, i.saturating_sub(1));
                     let v_nw = grid.idx_v(j + 1, i.saturating_sub(1));
                     let v_se = grid.idx_v(j, i.min(nx - 1));
@@ -1145,17 +1242,43 @@ impl<B: BulkFloat> Core3D<B> {
 
                     for k in 0..nz {
                         let k_top = nz - 1 - k;
-                        let mut v_sum = 0.0;
-                        let mut v_cnt = 0.0;
-                        for &iv in &v_ids {
-                            let vnz = self.csr.v_col_nz[iv] as usize;
-                            if vnz > k_top {
-                                let voff = self.csr.v_col_offset[iv] as usize;
-                                v_sum += self.v[voff + (vnz - 1 - k_top)].to_f64();
-                                v_cnt += 1.0;
+                        let mut v_at_u = 0.0_f64;
+                        let mut ok4 = false;
+                        if use_cor4 {
+                            // 4th-order skew-symmetric Kronecker operator I_x^(4) (x) I_y^(4)
+                            let mut acc = 0.0_f64;
+                            ok4 = true;
+                            'outer_u: for (dj, &wy) in CORIOLIS_W4.iter().enumerate() {
+                                let jv = j + dj - 1;
+                                for (di, &wx) in CORIOLIS_W4.iter().enumerate() {
+                                    let iv_nb = grid.idx_v(jv, i + di - 2);
+                                    let vnz = self.csr.v_col_nz[iv_nb] as usize;
+                                    if vnz > k_top {
+                                        let voff = self.csr.v_col_offset[iv_nb] as usize;
+                                        acc += wy * wx * self.v[voff + (vnz - 1 - k_top)].to_f64();
+                                    } else {
+                                        ok4 = false;
+                                        break 'outer_u;
+                                    }
+                                }
+                            }
+                            if ok4 {
+                                v_at_u = acc;
                             }
                         }
-                        let v_at_u = if v_cnt > 0.0 { v_sum / v_cnt } else { 0.0 };
+                        if !ok4 {
+                            let mut v_sum = 0.0;
+                            let mut v_cnt = 0.0;
+                            for &iv in &v_ids {
+                                let vnz = self.csr.v_col_nz[iv] as usize;
+                                if vnz > k_top {
+                                    let voff = self.csr.v_col_offset[iv] as usize;
+                                    v_sum += self.v[voff + (vnz - 1 - k_top)].to_f64();
+                                    v_cnt += 1.0;
+                                }
+                            }
+                            v_at_u = if v_cnt > 0.0 { v_sum / v_cnt } else { 0.0 };
+                        }
                         // Symplectic Forward-Backward Coriolis (exact steady-state Ekman balance, zero dt drag)
                         self.scratch.col_a[k] += dt * f_val * v_at_u;
                     }
@@ -1339,6 +1462,11 @@ impl<B: BulkFloat> Core3D<B> {
                 // Coriolis acceleration on V-face: dv/dt = -f * u_at_v
                 if cor_on {
                     let f_val = grid.f_v[iv];
+                    let use_cor4 = s2.coriolis_order_3d >= 4
+                        && i >= 1
+                        && i + 2 <= nx
+                        && j >= 2
+                        && j + 1 < ny;
                     let u_sw = grid.idx_u(j.saturating_sub(1), i);
                     let u_se = grid.idx_u(j.saturating_sub(1), i + 1);
                     let u_nw = grid.idx_u(j.min(ny - 1), i);
@@ -1347,17 +1475,43 @@ impl<B: BulkFloat> Core3D<B> {
 
                     for k in 0..nz {
                         let k_top = nz - 1 - k;
-                        let mut u_sum = 0.0;
-                        let mut u_cnt = 0.0;
-                        for &iu in &u_ids {
-                            let unz = self.csr.u_col_nz[iu] as usize;
-                            if unz > k_top {
-                                let uoff = self.csr.u_col_offset[iu] as usize;
-                                u_sum += self.u[uoff + (unz - 1 - k_top)].to_f64();
-                                u_cnt += 1.0;
+                        let mut u_at_v = 0.0_f64;
+                        let mut ok4 = false;
+                        if use_cor4 {
+                            // 4th-order skew-symmetric Kronecker operator I_x^(4) (x) I_y^(4) (exact transpose)
+                            let mut acc = 0.0_f64;
+                            ok4 = true;
+                            'outer_v: for (dj, &wy) in CORIOLIS_W4.iter().enumerate() {
+                                let ju = j + dj - 2;
+                                for (di, &wx) in CORIOLIS_W4.iter().enumerate() {
+                                    let iu_nb = grid.idx_u(ju, i + di - 1);
+                                    let unz = self.csr.u_col_nz[iu_nb] as usize;
+                                    if unz > k_top {
+                                        let uoff = self.csr.u_col_offset[iu_nb] as usize;
+                                        acc += wy * wx * self.u[uoff + (unz - 1 - k_top)].to_f64();
+                                    } else {
+                                        ok4 = false;
+                                        break 'outer_v;
+                                    }
+                                }
+                            }
+                            if ok4 {
+                                u_at_v = acc;
                             }
                         }
-                        let u_at_v = if u_cnt > 0.0 { u_sum / u_cnt } else { 0.0 };
+                        if !ok4 {
+                            let mut u_sum = 0.0;
+                            let mut u_cnt = 0.0;
+                            for &iu in &u_ids {
+                                let unz = self.csr.u_col_nz[iu] as usize;
+                                if unz > k_top {
+                                    let uoff = self.csr.u_col_offset[iu] as usize;
+                                    u_sum += self.u[uoff + (unz - 1 - k_top)].to_f64();
+                                    u_cnt += 1.0;
+                                }
+                            }
+                            u_at_v = if u_cnt > 0.0 { u_sum / u_cnt } else { 0.0 };
+                        }
                         // Symplectic Forward-Backward Coriolis using updated u^{n+1}
                         self.scratch.col_b[k] -= dt * f_val * u_at_v;
                     }
@@ -1435,7 +1589,7 @@ impl<B: BulkFloat> Core3D<B> {
             }
         }
 
-        // 2c. Optional 3D MUSCL-TVD (MC) + SSP-RK2 horizontal & vertical momentum advection + Laplacian viscosity
+        // 2c. Optional Beckers n-th order (U1/MC/U3/U5) + unsplit 3D Shu-Osher SSP-RK3 momentum advection + Laplacian
         if s2.horizontal_viscosity_nu > 0.0 || s2.momentum_advection_3d {
             let linearize_margin = s2
                 .baroclinic_3d
@@ -1454,6 +1608,7 @@ impl<B: BulkFloat> Core3D<B> {
                 grid,
                 s2.horizontal_viscosity_nu.max(0.0),
                 s2.momentum_advection_3d,
+                s2.advection_order_3d,
                 linearize_margin,
                 dt,
             );
@@ -1540,8 +1695,12 @@ impl<B: BulkFloat> Core3D<B> {
         }
     }
 
-    /// High-order 3D MUSCL-TVD (MC limiter) + SSP-RK2 horizontal & vertical momentum advection
-    /// plus optional horizontal Laplacian viscosity on staggered U/V CSR arrays.
+    /// Unified Beckers Vandermonde n-th order (`n = 1, 2, 3, 5`) + unsplit 3D Shu-Osher SSP-RK3
+    /// horizontal & vertical momentum advection plus optional horizontal Laplacian viscosity.
+    ///
+    /// Uses exact divergence-free 2-point symmetric advecting face velocities on U/V control volumes
+    /// paired with unlimited odd-order (`U3` / `U5`) advected momentum reconstruction so frontal jets
+    /// are never clipped while `2*dx` grid noise receives intrinsic scale-selective hyper-dissipation.
     #[allow(clippy::too_many_arguments)]
     fn step_horizontal_momentum_3d(
         &mut self,
@@ -1550,6 +1709,7 @@ impl<B: BulkFloat> Core3D<B> {
         grid: &Grid,
         nu_h: f64,
         do_adv: bool,
+        order: u8,
         linearize_margin: usize,
         dt: f64,
     ) {
@@ -1562,6 +1722,11 @@ impl<B: BulkFloat> Core3D<B> {
         let inv_dy = 1.0 / grid.dy;
         let inv_dx2 = inv_dx * inv_dx;
         let inv_dy2 = inv_dy * inv_dy;
+        let ord = match order {
+            1 | 2 | 3 | 5 => order,
+            4 => 3,
+            _ => 3,
+        };
 
         let total_u = self.csr.total_u_cells;
         let total_v = self.csr.total_v_cells;
@@ -1608,7 +1773,7 @@ impl<B: BulkFloat> Core3D<B> {
                 }
             };
 
-            // Stage U-momentum update (horizontal + vertical 3D MUSCL-TVD MC + Laplacian)
+            // Stage U-momentum update
             u_out.copy_from_slice(u_in);
             for j in 0..ny {
                 for i in 1..nx {
@@ -1648,11 +1813,16 @@ impl<B: BulkFloat> Core3D<B> {
                         }
                         if do_adv_cell {
                             let uww = sample_u(u_in, ji, ii - 2, k_top, uw);
+                            let uwww = if ord >= 5 { sample_u(u_in, ji, ii - 3, k_top, uww) } else { uww };
                             let uee = sample_u(u_in, ji, ii + 2, k_top, ue);
-                            let uss = sample_u(u_in, ji - 2, ii, k_top, us);
-                            let unn = sample_u(u_in, ji + 2, ii, k_top, un);
+                            let ueee = if ord >= 5 { sample_u(u_in, ji, ii + 3, k_top, uee) } else { uee };
 
-                            // Exact divergence-free U-control-volume face velocities
+                            let uss = sample_u(u_in, ji - 2, ii, k_top, us);
+                            let usss = if ord >= 5 { sample_u(u_in, ji - 3, ii, k_top, uss) } else { uss };
+                            let unn = sample_u(u_in, ji + 2, ii, k_top, un);
+                            let unnn = if ord >= 5 { sample_u(u_in, ji + 3, ii, k_top, unn) } else { unn };
+
+                            // Exact divergence-free 2-point symmetric U-control-volume face velocities
                             let u_w = 0.5 * (uw + uc);
                             let u_e = 0.5 * (uc + ue);
                             let v_s = 0.5
@@ -1662,32 +1832,34 @@ impl<B: BulkFloat> Core3D<B> {
                                 * (sample_v(v_in, ji + 1, ii - 1, k_top, 0.0)
                                     + sample_v(v_in, ji + 1, ii, k_top, 0.0));
 
-                            let phi_w = muscl_face(uww, uw, uc, ue, u_w);
-                            let phi_e = muscl_face(uw, uc, ue, uee, u_e);
-                            let phi_s = muscl_face(uss, us, uc, un, v_s);
-                            let phi_n = muscl_face(us, uc, un, unn, v_n);
+                            let phi_w = beckers_face_reconstruct(uwww, uww, uw, uc, ue, uee, u_w, ord, false);
+                            let phi_e = beckers_face_reconstruct(uww, uw, uc, ue, uee, ueee, u_e, ord, false);
+                            let phi_s = beckers_face_reconstruct(usss, uss, us, uc, un, unn, v_s, ord, false);
+                            let phi_n = beckers_face_reconstruct(uss, us, uc, un, unn, unnn, v_n, ord, false);
 
                             tend += (u_w * (phi_w - uc) - u_e * (phi_e - uc)) * inv_dx;
                             tend += (v_s * (phi_s - uc) - v_n * (phi_n - uc)) * inv_dy;
 
-                            // Vertical MUSCL-TVD momentum advection w * du/dz
+                            // Vertical Beckers n-th order momentum advection w * du/dz
                             let dzk = dz_buf[k].max(1.0e-6);
                             let u_km1 = if k > 0 { u_in[off + k - 1].to_f64() } else { uc };
                             let u_km2 = if k > 1 { u_in[off + k - 2].to_f64() } else { u_km1 };
+                            let u_km3 = if k > 2 { u_in[off + k - 3].to_f64() } else { u_km2 };
                             let u_kp1 = if k + 1 < nz { u_in[off + k + 1].to_f64() } else { uc };
                             let u_kp2 = if k + 2 < nz { u_in[off + k + 2].to_f64() } else { u_kp1 };
+                            let u_kp3 = if k + 3 < nz { u_in[off + k + 3].to_f64() } else { u_kp2 };
 
                             if k > 0 {
                                 let w_lo = 0.5
                                     * (sample_w_col(it_l, k - 1, nz)
                                         + sample_w_col(it_r, k - 1, nz));
-                                let phi_lo = muscl_face(u_km2, u_km1, uc, u_kp1, w_lo);
+                                let phi_lo = beckers_face_reconstruct(u_km3, u_km2, u_km1, uc, u_kp1, u_kp2, w_lo, ord, false);
                                 tend += w_lo * (phi_lo - uc) / dzk;
                             }
                             if k + 1 < nz {
                                 let w_hi = 0.5
                                     * (sample_w_col(it_l, k, nz) + sample_w_col(it_r, k, nz));
-                                let phi_hi = muscl_face(u_km1, uc, u_kp1, u_kp2, w_hi);
+                                let phi_hi = beckers_face_reconstruct(u_km2, u_km1, uc, u_kp1, u_kp2, u_kp3, w_hi, ord, false);
                                 tend -= w_hi * (phi_hi - uc) / dzk;
                             }
                         }
@@ -1696,7 +1868,7 @@ impl<B: BulkFloat> Core3D<B> {
                 }
             }
 
-            // Stage V-momentum update (horizontal + vertical 3D MUSCL-TVD MC + Laplacian)
+            // Stage V-momentum update
             v_out.copy_from_slice(v_in);
             for j in 1..ny {
                 for i in 0..nx {
@@ -1736,9 +1908,14 @@ impl<B: BulkFloat> Core3D<B> {
                         }
                         if do_adv_cell {
                             let vww = sample_v(v_in, ji, ii - 2, k_top, vw);
+                            let vwww = if ord >= 5 { sample_v(v_in, ji, ii - 3, k_top, vww) } else { vww };
                             let vee = sample_v(v_in, ji, ii + 2, k_top, ve);
+                            let veee = if ord >= 5 { sample_v(v_in, ji, ii + 3, k_top, vee) } else { vee };
+
                             let vss = sample_v(v_in, ji - 2, ii, k_top, vs);
+                            let vsss = if ord >= 5 { sample_v(v_in, ji - 3, ii, k_top, vss) } else { vss };
                             let vnn = sample_v(v_in, ji + 2, ii, k_top, vn);
+                            let vnnn = if ord >= 5 { sample_v(v_in, ji + 3, ii, k_top, vnn) } else { vnn };
 
                             let u_w = 0.5
                                 * (sample_u(u_in, ji - 1, ii, k_top, 0.0)
@@ -1749,10 +1926,10 @@ impl<B: BulkFloat> Core3D<B> {
                             let v_s = 0.5 * (vs + vc);
                             let v_n = 0.5 * (vc + vn);
 
-                            let phi_w = muscl_face(vww, vw, vc, ve, u_w);
-                            let phi_e = muscl_face(vw, vc, ve, vee, u_e);
-                            let phi_s = muscl_face(vss, vs, vc, vn, v_s);
-                            let phi_n = muscl_face(vs, vc, vn, vnn, v_n);
+                            let phi_w = beckers_face_reconstruct(vwww, vww, vw, vc, ve, vee, u_w, ord, false);
+                            let phi_e = beckers_face_reconstruct(vww, vw, vc, ve, vee, veee, u_e, ord, false);
+                            let phi_s = beckers_face_reconstruct(vsss, vss, vs, vc, vn, vnn, v_s, ord, false);
+                            let phi_n = beckers_face_reconstruct(vss, vs, vc, vn, vnn, vnnn, v_n, ord, false);
 
                             tend += (u_w * (phi_w - vc) - u_e * (phi_e - vc)) * inv_dx;
                             tend += (v_s * (phi_s - vc) - v_n * (phi_n - vc)) * inv_dy;
@@ -1760,20 +1937,22 @@ impl<B: BulkFloat> Core3D<B> {
                             let dzk = dz_buf[k].max(1.0e-6);
                             let v_km1 = if k > 0 { v_in[off + k - 1].to_f64() } else { vc };
                             let v_km2 = if k > 1 { v_in[off + k - 2].to_f64() } else { v_km1 };
+                            let v_km3 = if k > 2 { v_in[off + k - 3].to_f64() } else { v_km2 };
                             let v_kp1 = if k + 1 < nz { v_in[off + k + 1].to_f64() } else { vc };
                             let v_kp2 = if k + 2 < nz { v_in[off + k + 2].to_f64() } else { v_kp1 };
+                            let v_kp3 = if k + 3 < nz { v_in[off + k + 3].to_f64() } else { v_kp2 };
 
                             if k > 0 {
                                 let w_lo = 0.5
                                     * (sample_w_col(it_s, k - 1, nz)
                                         + sample_w_col(it_n, k - 1, nz));
-                                let phi_lo = muscl_face(v_km2, v_km1, vc, v_kp1, w_lo);
+                                let phi_lo = beckers_face_reconstruct(v_km3, v_km2, v_km1, vc, v_kp1, v_kp2, w_lo, ord, false);
                                 tend += w_lo * (phi_lo - vc) / dzk;
                             }
                             if k + 1 < nz {
                                 let w_hi = 0.5
                                     * (sample_w_col(it_s, k, nz) + sample_w_col(it_n, k, nz));
-                                let phi_hi = muscl_face(v_km1, vc, v_kp1, v_kp2, w_hi);
+                                let phi_hi = beckers_face_reconstruct(v_km2, v_km1, vc, v_kp1, v_kp2, v_kp3, w_hi, ord, false);
                                 tend -= w_hi * (phi_hi - vc) / dzk;
                             }
                         }
@@ -1783,7 +1962,7 @@ impl<B: BulkFloat> Core3D<B> {
             }
         };
 
-        // 2-stage SSP-RK2 (Heun): strictly TVD & O(dt^2, dx^2) with minimal artificial viscosity
+        // Stage 1: q^(1) = q^n + dt * L(q^n)
         let mut u1 = vec![B::ZERO; total_u];
         let mut v1 = vec![B::ZERO; total_v];
         compute_stage(
@@ -1796,23 +1975,47 @@ impl<B: BulkFloat> Core3D<B> {
             &mut self.scratch.dz,
             &mut self.scratch.z_mid,
         );
-        let mut u2 = vec![B::ZERO; total_u];
-        let mut v2 = vec![B::ZERO; total_v];
+        if ord == 1 {
+            self.u.copy_from_slice(&u1);
+            self.v.copy_from_slice(&v1);
+            return;
+        }
+        // Unsplit 3-stage Shu-Osher SSP-RK3 (stable on imaginary axis up to |w*dt| <= sqrt(3)!)
+        // Stage 2: q^(2) = 3/4 q^n + 1/4 (q^(1) + dt * L(q^(1)))
+        let mut u_tmp = vec![B::ZERO; total_u];
+        let mut v_tmp = vec![B::ZERO; total_v];
         compute_stage(
             &u1,
             &v1,
-            &mut u2,
-            &mut v2,
+            &mut u_tmp,
+            &mut v_tmp,
             &self.csr,
             &self.w,
             &mut self.scratch.dz,
             &mut self.scratch.z_mid,
         );
         for m in 0..total_u {
-            self.u[m] = B::from_f64(0.5 * (self.u[m].to_f64() + u2[m].to_f64()));
+            u1[m] = B::from_f64(0.75 * self.u[m].to_f64() + 0.25 * u_tmp[m].to_f64());
         }
         for m in 0..total_v {
-            self.v[m] = B::from_f64(0.5 * (self.v[m].to_f64() + v2[m].to_f64()));
+            v1[m] = B::from_f64(0.75 * self.v[m].to_f64() + 0.25 * v_tmp[m].to_f64());
+        }
+        // Stage 3: q^(n+1) = 1/3 q^n + 2/3 (q^(2) + dt * L(q^(2)))
+        compute_stage(
+            &u1,
+            &v1,
+            &mut u_tmp,
+            &mut v_tmp,
+            &self.csr,
+            &self.w,
+            &mut self.scratch.dz,
+            &mut self.scratch.z_mid,
+        );
+        for m in 0..total_u {
+            self.u[m] = B::from_f64((1.0 / 3.0) * self.u[m].to_f64() + (2.0 / 3.0) * u_tmp[m].to_f64());
+        }
+        for m in 0..total_v {
+            self.v[m] = B::from_f64((1.0 / 3.0) * self.v[m].to_f64() + (2.0 / 3.0) * v_tmp[m].to_f64());
         }
     }
 
@@ -1994,14 +2197,14 @@ impl<B: BulkFloat> Core3D<B> {
     /// Conservative 3D flux-form upwind advection + horizontal Laplacian diffusion for a T-column CSR scalar.
     ///
     /// Strictly telescopes interior face fluxes so closed-basin global integral `sum(dz * C)` is conserved.
-    /// Conservative 3D MUSCL-TVD (MC limiter) + SSP-RK2 horizontal & vertical scalar advection
-    /// plus optional horizontal Laplacian diffusion on CSR T-columns.
+    /// Conservative Beckers Vandermonde n-th order (`n = 1, 2, 3, 5`) + unsplit 3D Shu-Osher SSP-RK3
+    /// horizontal & vertical scalar advection plus optional horizontal Laplacian diffusion on CSR T-columns.
     ///
-    /// Flux-difference form `-(u_e(phi_e - c) - u_w(phi_w - c))/dx - ...` is simultaneously:
-    /// - Exactly constancy-preserving (`c = const => tend == 0`)
-    /// - Strictly flux-conservative everywhere `div_3d(u, v, w) == 0`
-    /// - Second-order accurate & TVD/monotone in both horizontal and vertical directions,
-    ///   eliminating the first-order upwind diapycnal mixing (`dRPE`) and upward APE drift.
+    /// Orders (`order`):
+    /// - `1`: 1st-order upwind
+    /// - `2`: 2nd-order MUSCL-TVD (MC)
+    /// - `3`: 3rd-order Beckers U3 + Koren/DST3FL TVD clamp (exact 3rd-order in smooth flow, zero overshoots)
+    /// - `5`: 5th-order Beckers U5 + Suresh & Huynh (1997) MP5 (exact 5th-order at smooth crests, MP on fronts)
     #[allow(clippy::too_many_arguments)]
     fn advect_diffuse_scalar_3d(
         field: &mut [B],
@@ -2015,6 +2218,7 @@ impl<B: BulkFloat> Core3D<B> {
         grid: &Grid,
         kh: f64,
         do_adv: bool,
+        order: u8,
         dt: f64,
         col_dz: &mut [f64],
         col_zm: &mut [f64],
@@ -2026,6 +2230,11 @@ impl<B: BulkFloat> Core3D<B> {
         let inv_dx2 = inv_dx * inv_dx;
         let inv_dy2 = inv_dy * inv_dy;
         let total_t = csr.total_t_cells;
+        let ord = match order {
+            1 | 2 | 3 | 5 => order,
+            4 => 3,
+            _ => 3,
+        };
 
         let eval_stage = |src: &[B], dst: &mut [B], dz_buf: &mut [f64], zm_buf: &mut [f64]| {
             let sample_t = |jj: isize, ii: isize, k_top: usize, fallback: f64| -> f64 {
@@ -2080,6 +2289,16 @@ impl<B: BulkFloat> Core3D<B> {
                         let c_s = if has_s { sample_t(ji - 1, ii, k_top, c_c) } else { c_c };
                         let c_n = if has_n { sample_t(ji + 1, ii, k_top, c_c) } else { c_c };
 
+                        let c_ww = if do_adv && ord >= 2 { sample_t(ji, ii - 2, k_top, c_w) } else { c_w };
+                        let c_ee = if do_adv && ord >= 2 { sample_t(ji, ii + 2, k_top, c_e) } else { c_e };
+                        let c_ss = if do_adv && ord >= 2 { sample_t(ji - 2, ii, k_top, c_s) } else { c_s };
+                        let c_nn = if do_adv && ord >= 2 { sample_t(ji + 2, ii, k_top, c_n) } else { c_n };
+
+                        let c_www = if do_adv && ord >= 5 { sample_t(ji, ii - 3, k_top, c_ww) } else { c_ww };
+                        let c_eee = if do_adv && ord >= 5 { sample_t(ji, ii + 3, k_top, c_ee) } else { c_ee };
+                        let c_sss = if do_adv && ord >= 5 { sample_t(ji - 3, ii, k_top, c_ss) } else { c_ss };
+                        let c_nnn = if do_adv && ord >= 5 { sample_t(ji + 3, ii, k_top, c_nn) } else { c_nn };
+
                         let mut tend = 0.0_f64;
 
                         // West face (i - 1/2)
@@ -2089,8 +2308,7 @@ impl<B: BulkFloat> Core3D<B> {
                             if nz_nb > k_top && unz > k_top {
                                 if do_adv {
                                     let u_val = u[(csr.u_col_offset[iu_w] as usize) + (unz - 1 - k_top)].to_f64();
-                                    let c_ww = sample_t(ji, ii - 2, k_top, c_w);
-                                    let phi_w = muscl_face(c_ww, c_w, c_c, c_e, u_val);
+                                    let phi_w = beckers_face_reconstruct(c_www, c_ww, c_w, c_c, c_e, c_ee, u_val, ord, true);
                                     tend += u_val * (phi_w - c_c) * inv_dx;
                                 }
                                 if kh > 0.0 {
@@ -2106,8 +2324,7 @@ impl<B: BulkFloat> Core3D<B> {
                             if nz_nb > k_top && unz > k_top {
                                 if do_adv {
                                     let u_val = u[(csr.u_col_offset[iu_e] as usize) + (unz - 1 - k_top)].to_f64();
-                                    let c_ee = sample_t(ji, ii + 2, k_top, c_e);
-                                    let phi_e = muscl_face(c_w, c_c, c_e, c_ee, u_val);
+                                    let phi_e = beckers_face_reconstruct(c_ww, c_w, c_c, c_e, c_ee, c_eee, u_val, ord, true);
                                     tend -= u_val * (phi_e - c_c) * inv_dx;
                                 }
                                 if kh > 0.0 {
@@ -2123,8 +2340,7 @@ impl<B: BulkFloat> Core3D<B> {
                             if nz_nb > k_top && vnz > k_top {
                                 if do_adv {
                                     let v_val = v[(csr.v_col_offset[iv_s] as usize) + (vnz - 1 - k_top)].to_f64();
-                                    let c_ss = sample_t(ji - 2, ii, k_top, c_s);
-                                    let phi_s = muscl_face(c_ss, c_s, c_c, c_n, v_val);
+                                    let phi_s = beckers_face_reconstruct(c_sss, c_ss, c_s, c_c, c_n, c_nn, v_val, ord, true);
                                     tend += v_val * (phi_s - c_c) * inv_dy;
                                 }
                                 if kh > 0.0 {
@@ -2140,8 +2356,7 @@ impl<B: BulkFloat> Core3D<B> {
                             if nz_nb > k_top && vnz > k_top {
                                 if do_adv {
                                     let v_val = v[(csr.v_col_offset[iv_n] as usize) + (vnz - 1 - k_top)].to_f64();
-                                    let c_nn = sample_t(ji + 2, ii, k_top, c_n);
-                                    let phi_n = muscl_face(c_s, c_c, c_n, c_nn, v_val);
+                                    let phi_n = beckers_face_reconstruct(c_ss, c_s, c_c, c_n, c_nn, c_nnn, v_val, ord, true);
                                     tend -= v_val * (phi_n - c_c) * inv_dy;
                                 }
                                 if kh > 0.0 {
@@ -2150,21 +2365,23 @@ impl<B: BulkFloat> Core3D<B> {
                             }
                         }
 
-                        // Vertical MUSCL-TVD faces using exact staggered face velocity w[k] = w_{k+1/2}
+                        // Vertical Beckers n-th order limited faces using staggered face velocity w[k] = w_{k+1/2}
                         if do_adv {
                             let c_km1 = if k > 0 { src[off + k - 1].to_f64() } else { c_c };
                             let c_km2 = if k > 1 { src[off + k - 2].to_f64() } else { c_km1 };
+                            let c_km3 = if k > 2 { src[off + k - 3].to_f64() } else { c_km2 };
                             let c_kp1 = if k + 1 < nz { src[off + k + 1].to_f64() } else { c_c };
                             let c_kp2 = if k + 2 < nz { src[off + k + 2].to_f64() } else { c_kp1 };
+                            let c_kp3 = if k + 3 < nz { src[off + k + 3].to_f64() } else { c_kp2 };
 
                             if k > 0 {
                                 let w_lo = w[off + k - 1].to_f64();
-                                let phi_lo = muscl_face(c_km2, c_km1, c_c, c_kp1, w_lo);
+                                let phi_lo = beckers_face_reconstruct(c_km3, c_km2, c_km1, c_c, c_kp1, c_kp2, w_lo, ord, true);
                                 tend += w_lo * (phi_lo - c_c) / dzk;
                             }
                             if k + 1 < nz {
                                 let w_hi = w[off + k].to_f64();
-                                let phi_hi = muscl_face(c_km1, c_c, c_kp1, c_kp2, w_hi);
+                                let phi_hi = beckers_face_reconstruct(c_km2, c_km1, c_c, c_kp1, c_kp2, c_kp3, w_hi, ord, true);
                                 tend -= w_hi * (phi_hi - c_c) / dzk;
                             }
                         }
@@ -2175,16 +2392,27 @@ impl<B: BulkFloat> Core3D<B> {
             }
         };
 
-        // 2-stage SSP-RK2 (Heun) for strictly TVD 2nd-order 3D scalar transport
+        // Stage 1: c^(1) = c^n + dt * L(c^n)
         eval_stage(field, scratch_out, col_dz, col_zm);
-        let mut stage2 = vec![B::ZERO; total_t];
-        eval_stage(&scratch_out[..total_t], &mut stage2, col_dz, col_zm);
+        if ord == 1 {
+            field[..total_t].copy_from_slice(&scratch_out[..total_t]);
+            return;
+        }
+        // Unsplit 3-stage Shu-Osher SSP-RK3
+        let mut stage_tmp = vec![B::ZERO; total_t];
+        // Stage 2: c^(2) = 3/4 c^n + 1/4 (c^(1) + dt * L(c^(1)))
+        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm);
         for m in 0..total_t {
-            field[m] = B::from_f64(0.5 * (field[m].to_f64() + stage2[m].to_f64()));
+            scratch_out[m] = B::from_f64(0.75 * field[m].to_f64() + 0.25 * stage_tmp[m].to_f64());
+        }
+        // Stage 3: c^(n+1) = 1/3 c^n + 2/3 (c^(2) + dt * L(c^(2)))
+        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm);
+        for m in 0..total_t {
+            field[m] = B::from_f64((1.0 / 3.0) * field[m].to_f64() + (2.0 / 3.0) * stage_tmp[m].to_f64());
         }
     }
 
-    /// Advance 3D `temp` and `salt` via optional conservative 3D upwind advection & horizontal diffusion,
+    /// Advance 3D `temp` and `salt` via conservative Beckers n-th order 3D advection & horizontal diffusion,
     /// Jerlov Type I solar shortwave penetration, vertical `f64` Thomas implicit diffusion & surface
     /// heat flux; then refresh `rho'`.
     #[allow(clippy::too_many_arguments)]
@@ -2221,6 +2449,7 @@ impl<B: BulkFloat> Core3D<B> {
                     grid,
                     kh,
                     bc.advection_enabled,
+                    s2.advection_order_3d,
                     dt,
                     &mut self.scratch.dz,
                     &mut self.scratch.z_mid,
@@ -2240,6 +2469,7 @@ impl<B: BulkFloat> Core3D<B> {
                     grid,
                     kh,
                     bc.advection_enabled,
+                    s2.advection_order_3d,
                     dt,
                     &mut self.scratch.dz,
                     &mut self.scratch.z_mid,

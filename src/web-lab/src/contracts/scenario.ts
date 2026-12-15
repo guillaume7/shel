@@ -408,6 +408,10 @@ export interface Stage2ConfigV3 {
   barotropicCoupling?: boolean;
   horizontalViscosityNu?: number;
   momentumAdvection3d?: boolean;
+  /** Beckers Vandermonde 3D advection order: 1 (Upwind), 2 (MC-TVD), 3 (U3/Koren, default), 5 (U5/MP5) + SSP-RK3 */
+  advectionOrder3d?: 1 | 2 | 3 | 5;
+  /** C-grid 3D Coriolis horizontal interpolation order: 2 (bilinear, default) or 4 (4th-order skew-symmetric Kronecker) */
+  coriolisOrder3d?: 2 | 4;
 }
 
 export interface ScenarioConfigV2Extensions {

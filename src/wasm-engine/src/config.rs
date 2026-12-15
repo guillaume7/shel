@@ -1419,6 +1419,15 @@ pub struct Stage2Config {
     /// Enable 3D horizontal momentum advection (default false for clean linear Ekman/diffusion parity).
     #[serde(default)]
     pub momentum_advection_3d: bool,
+    /// Beckers Vandermonde 3D advection spatial order (`1` = Upwind, `2` = MUSCL-TVD MC,
+    /// `3` = Unlimited U3 momentum + Koren/DST3FL tracer [default], `5` = Unlimited U5 momentum + MP5 tracer),
+    /// integrated via unsplit 3D Shu-Osher SSP-RK3.
+    #[serde(default = "default_advection_order_3d")]
+    pub advection_order_3d: u8,
+    /// C-grid 3D Coriolis horizontal interpolation order (`2` = bilinear skew-symmetric [default],
+    /// `4` = 4th-order Kronecker skew-symmetric `[-1/16, 9/16, 9/16, -1/16]` in interior).
+    #[serde(default = "default_coriolis_order_3d")]
+    pub coriolis_order_3d: u8,
 }
 
 impl Default for Stage2Config {
@@ -1433,12 +1442,22 @@ impl Default for Stage2Config {
             barotropic_coupling: true,
             horizontal_viscosity_nu: 0.0,
             momentum_advection_3d: false,
+            advection_order_3d: default_advection_order_3d(),
+            coriolis_order_3d: default_coriolis_order_3d(),
         }
     }
 }
 
 fn default_stage2_precision() -> String {
     "mixed_f64_f32".to_string()
+}
+
+fn default_advection_order_3d() -> u8 {
+    3
+}
+
+fn default_coriolis_order_3d() -> u8 {
+    2
 }
 
 impl SideBoundaryConfig {

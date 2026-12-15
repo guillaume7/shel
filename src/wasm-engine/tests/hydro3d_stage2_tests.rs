@@ -1340,3 +1340,78 @@ fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
         "Expected Tartinville global salt conservation <= 1e-6, got {salt_drift:.3e}"
     );
 }
+
+#[test]
+fn stage2_beckers_nth_order_vandermonde_and_cor4_outperforms_upwind() {
+    // Compare Beckers Vandermonde n=1 (Upwind, Cor2) vs n=5 (U5 momentum + MP5 salinity + SSP-RK3 + Cor4)
+    // on the Tartinville (1998) freshwater cylinder over 6h (0.4 Ti):
+    // n=5 + Cor4 must achieve substantially higher KE conversion, sharper S_min, and lower irreversible dRPE.
+    let run_order = |order: u8, cor_order: u8| {
+        let mut cfg = minimal_basin_config(38, 38, 1000.0, 1000.0, 60.0, 360, 20.0, "semi_implicit_adi");
+        cfg.physics.rho0 = 1025.858;
+        cfg.physics.coriolis.enabled = true;
+        cfg.physics.coriolis.f0 = 1.15e-4;
+        cfg.physics.bottom_friction.scheme = "none".to_string();
+        let mut s2 = Stage2Config::default();
+        s2.enabled = true;
+        s2.precision_mode = "mixed_f64_f32".to_string();
+        s2.barotropic_coupling = false;
+        s2.horizontal_viscosity_nu = 0.0;
+        s2.momentum_advection_3d = true;
+        s2.advection_order_3d = order;
+        s2.coriolis_order_3d = cor_order;
+        s2.vertical_grid = VerticalGridConfig {
+            kind: "sigma".to_string(),
+            domain_depth_m: 20.0,
+            layers: Vec::new(),
+            nz: 20,
+            remove_land_bottom_layers: true,
+        };
+        s2.vertical_mixing = VerticalMixingConfig {
+            scheme: "constant".to_string(),
+            nu_v0: 0.0,
+            nu_v_max: 0.0,
+            kv_bg: 0.0,
+            implicit_thomas_vertical: true,
+        };
+        s2.baroclinic_3d = Some(Baroclinic3DConfig {
+            enabled: true,
+            eos: "tartinville_linear".to_string(),
+            initial_3d_preset: "tartinville_cylinder".to_string(),
+            initial_temp_c: 10.0,
+            initial_salt_psu: 34.85,
+            salt_strat_delta_psu: 1.1,
+            vortex_radius_m: 3000.0,
+            vortex_thickness_m: 10.0,
+            horizontal_diffusivity_k: 0.0,
+            advection_enabled: true,
+            ..Baroclinic3DConfig::default()
+        });
+        cfg.stage2 = Some(s2);
+        let mut eng = ShelEngine::from_config(cfg);
+        assert!(eng.step_n(360));
+        let tel = eng.hydro3d_telemetry().unwrap();
+        let prof_c = eng.hydro3d_column_profile(19, 19).unwrap();
+        (
+            tel.baroclinic_ke_j + tel.barotropic_ke_j,
+            tel.delta_rpe_j,
+            prof_c.salt_psu[19],
+        )
+    };
+
+    let (ke_1, drpe_1, smin_1) = run_order(1, 2);
+    let (ke_5, drpe_5, smin_5) = run_order(5, 4);
+
+    assert!(
+        ke_5 > ke_1 * 1.35,
+        "Beckers n=5 + Cor4 KE ({ke_5:.3e}) must exceed n=1 Upwind ({ke_1:.3e}) by >35%"
+    );
+    assert!(
+        drpe_5 < drpe_1 * 0.55,
+        "Beckers n=5 MP5 + Cor4 dRPE ({drpe_5:.3e}) must be <55% of n=1 Upwind ({drpe_1:.3e})"
+    );
+    assert!(
+        (smin_5 - 33.75).abs() < 0.005 && smin_5 < smin_1,
+        "Beckers n=5 MP5 core S_min ({smin_5:.4}) must stay ~33.75 psu and sharper than n=1 ({smin_1:.4})"
+    );
+}

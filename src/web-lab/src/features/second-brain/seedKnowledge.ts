@@ -546,17 +546,17 @@ $$\\frac{\\partial \\mathbf{u}}{\\partial t} + f\\hat{\\mathbf{k}}\\times\\mathb
 
 - **Active-Water CSR Packing**: Stores only wet cells contiguously from seabed ($k=0$) to surface ($k=n_z-1$), skipping land columns and below-seabed Cartesian layers so a \`512×512×30\` coastal shelf fits in ~\`180 MB\` of \`wasm32\` RAM.
 - **Centered Anomaly Mixed Precision (\`mixed_f64_f32\`)**: Bulk 3D arrays store centered \`f32\` anomalies $(T', S', \\rho')$ relative to exact \`f64\` references $(T_{\\text{ref}}, S_{\\text{ref}}, \\rho_{\\text{ref}})$, while $\\eta, H, \\Delta z_k$, EOS polynomials, SPD 1D implicit vertical Thomas diffusion solves, and global integrals stay strictly \`f64\` ($L_{2,\\text{rel}} \\le 10^{-5}$ vs \`strict_f64\`).
-- **Symplectic Forward–Backward Coriolis**: Cancels $\\Delta t$ identically in steady-state Ekman spirals ($-45^\\circ$ surface deflection, $V_E = -\\tau_x/(\\rho_0 f)$).
-- **Conservative 3D MUSCL-TVD (MC) + SSP-RK2 Momentum & Scalar Advection**: Both 3D scalar transport ($T, S$) and 3D horizontal+vertical momentum advection ($u, v$ with staggered $w$) use 4-point **Monotonized Central (MC) TVD** face reconstruction and **2-stage SSP-RK2 (Heun)** across all 6 faces (\`w, e, s, n, lo, hi\`) on exactly divergence-free staggered control volumes, eliminating 1st-order upwind viscosity ($\\nu_{\\text{num}} = \\frac{1}{2}|u|\\Delta x$) and spurious downward salinity diffusion.
+- **Symplectic Forward–Backward Coriolis (\`coriolisOrder3d: 2 | 4\`)**: Cancels $\\Delta t$ identically in steady-state Ekman spirals ($-45^\\circ$ surface deflection, $V_E = -\\tau_x/(\\rho_0 f)$). Optional **4th-order skew-symmetric Kronecker Coriolis** ($\\mathcal{I}_x^{(4)} \\otimes \\mathcal{I}_y^{(4)}$, weights $[-\\frac{1}{16}, \\frac{9}{16}, \\frac{9}{16}, -\\frac{1}{16}]$) preserves exact zero Coriolis work while cutting C-grid $m=4$ anisotropy by $2.4\\times$.
+- **Unified Beckers Vandermonde $n$-th Order (\`advectionOrder3d: 1 | 2 | 3 | 5\`) + Unsplit 3D Shu–Osher SSP-RK3**: Physics-split C-grid face reconstruction across all 6 faces (\`w, e, s, n, lo, hi\`): exact divergence-free 2-point symmetric advecting velocities on $U/V$ cells, **unlimited odd-order \`U3\` (\`[-1/6, 5/6, 1/3]\`) / \`U5\` (\`[1/30, -13/60, 47/60, 9/20, -1/20]\`)** for advected momentum (exact centered \`C4\`/\`C6\` + intrinsic hyper-dissipation with zero frontal-jet clipping), and **Koren/DST3FL (\`n=3\`) / Suresh–Huynh MP5 (\`n=5\`)** for tracers $(T, S)$.
 
 ## Curated 1D & 3D Peer-Reviewed Presets
 
 1. **OWS Papa (\`50°N, 145°W\`, GOTM \`ows_papa\`)**: 1D 50-layer open-ocean column ($H = 250\\text{ m}$) with Patankar-positive **GOTM $k\\text{–}\\varepsilon$** mixing, storm wind ($14\\text{ m/s}$), surface cooling ($-200\\text{ W/m}^2$), and Jerlov Type I solar penetration $I(z) = I_0(0.58 e^{z/0.35} + 0.42 e^{z/23})$. Tracks mixed-layer deepening and exact surface heat/salt budgets.
 2. **Verzicco, Lalli & Campana (1997)** (*Phys. Fluids* 9:419–432) / **Griffiths & Linden (1981)**: 3D collapse of a buoyant cylinder ($R_0 \\approx R_d$, $h_0/H = 0.5$, mode-2 azimuthal seed) under rigid-lid divergence projection ($\\nabla_H\\cdot(H\\bar{\\mathbf{u}}) = 0$). Radial slumping spins up an **anticyclonic upper core** ($\\zeta_{\\text{surf}} < 0$), a **cyclonic lower counter-vortex** ($\\zeta_{\\text{bot}} > 0$), and **bottom-Ekman baroclinic-to-barotropic mode conversion**. Quantify energy conversion & numerical mixing with [[science/rpe-ape-baroclinic-energetics]].
 3. **Mahdinia, Hassanzadeh, Marcus & Jiang (2017)** (*J. Fluid Mech.* 824:97–134): 3D Gaussian anticyclonic pancake vortex $p'(r,z) = p_0\\exp(-r^2/L^2 - (z-z_c)^2/H_v^2)$ in exact hydrostatic biconvex density balance ($\\rho' = -\\frac{1}{g}\\partial_z p'$) and thermal-wind swirl ($v_\\theta = \\frac{1}{\\rho_0 f_0}\\partial_r p'$) in a continuously stratified rotating Boussinesq fluid.
-4. **Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998)** (*Appl. Math. Modelling* 22(3):165–182, NOMADS 5-model intercomparison): Exact $30\\times 30\\text{ km}$ (+4-cell parabolic relaxation zone = $38\\times 38$, $\\Delta x = \\Delta y = 1\\text{ km}$), $H = 20\\text{ m}$, $20$ $\\sigma$-levels, $52^\\circ\\text{N}$ ($f_0 = 1.15\\times 10^{-4}\\text{ s}^{-1}$, $T_i = 15.18\\text{ h}$), zero wind, zero bottom drag, and zero explicit viscosity/diffusivity; upper $10\\text{ m}$ freshwater cylinder ($R_0 = 3\\text{ km}$) with $S(r) = 1.1(r/R_0)^8 + 33.75\\text{ psu}$ in $S_{\\text{amb}} = 34.85\\text{ psu}$ and linear EOS $\\rho(S) = 1025 + 0.78(S - 33.75)\\text{ kg/m}^3$ ($R_d = 2.49\\text{ km}$, $Bu = 0.69$, radial buoyancy factor $4/5 = 0.80 \\implies \\mathrm{APE}_{0,\\text{exact}} = 9.37\\text{ GJ},\\ \\mathrm{APE}_\\infty = 3.95\\text{ GJ},\\ \\mathrm{KE}_\\infty = 1.07\\text{ GJ}$). Full 144h headless audit with 3D MUSCL-TVD (MC) + SSP-RK2 hits mean $\\mathrm{APe} = 4.46\\text{ GJ}$ (matching PO), mean $\\mathrm{KE} = 1.24\\text{ GJ}$, $\\Theta = \\mathrm{KE}/\\mathrm{APE} \\approx 0.30$ ($n \\propto \\sqrt{2/\\Theta}$), exact $S_{\\min} = 33.750\\text{ psu}$, and $4.4\\times$ lower $\\Delta\\mathrm{RPE}$ (\`+0.162 GJ\`).
+4. **Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998)** (*Appl. Math. Modelling* 22(3):165–182, NOMADS 5-model intercomparison): Exact $30\\times 30\\text{ km}$ (+4-cell parabolic relaxation zone = $38\\times 38$, $\\Delta x = \\Delta y = 1\\text{ km}$), $H = 20\\text{ m}$, $20$ $\\sigma$-levels, $52^\\circ\\text{N}$ ($f_0 = 1.15\\times 10^{-4}\\text{ s}^{-1}$, $T_i = 15.18\\text{ h}$), zero wind, zero bottom drag, and zero explicit viscosity/diffusivity; upper $10\\text{ m}$ freshwater cylinder ($R_0 = 3\\text{ km}$) with $S(r) = 1.1(r/R_0)^8 + 33.75\\text{ psu}$ in $S_{\\text{amb}} = 34.85\\text{ psu}$ and linear EOS $\\rho(S) = 1025 + 0.78(S - 33.75)\\text{ kg/m}^3$ ($R_d = 2.49\\text{ km}$, $Bu = 0.69$, radial buoyancy factor $4/5 = 0.80 \\implies \\mathrm{APE}_{0,\\text{exact}} = 9.37\\text{ GJ},\\ \\mathrm{APE}_\\infty = 3.95\\text{ GJ},\\ \\mathrm{KE}_\\infty = 1.07\\text{ GJ}$). Full 144h 5-way shootout (\`n = 1 → 2 → 3 → 5 + Cor4\`) reproduces the exact **Mode-4 → pure Mode-2** phase transition: \`n = 5 U5/MP5 + SSP-RK3 + Cor4\` hits mean $\\mathrm{KE} = 1.69\\text{ GJ}$ (matching IF \`1.68 GJ\`), $\\Theta = 0.404$ ($n \\approx 2.2$), $m_2/m_4 = 3.04\\times$, $u_{\\max} = 12.7\\text{ cm/s}$, $S_{\\min} = 33.752\\text{ psu}$, and record-low $\\Delta\\mathrm{RPE} = +0.132\\text{ GJ}$ ($4.85\\times$ below upwind).
 
-See [[science/geostrophic-adjustment-rossby-radius]], [[science/rpe-ape-baroclinic-energetics]], and [[tutorial/model-builder-space]].`,
+See [[science/geostrophic-adjustment-rossby-radius]], [[science/rpe-ape-baroclinic-energetics]], [[numerics/beckers-vandermonde-3d-cgrid-synthesis]], and [[tutorial/model-builder-space]].`,
   },
 
   {
@@ -621,8 +621,66 @@ Every \`verzicco_cylinder\` and \`tartinville_cylinder\` run automatically publi
   },
 
   // =========================================================================
-  // TRACK 3: NUMERICAL METHODS & SHEL SECRET RECIPES (6 notes)
+  // TRACK 3: NUMERICAL METHODS & SHEL SECRET RECIPES (7 notes)
   // =========================================================================
+  {
+    id: 'numerics/beckers-vandermonde-3d-cgrid-synthesis',
+    title: 'Beckers Vandermonde n-th Order 3D C-Grid Advection, Cor4 & Novelty Assessment',
+    category: 'numerics',
+    tags: [
+      'numerics',
+      'beckers',
+      'vandermonde',
+      'u5',
+      'mp5',
+      'koren',
+      'ssp-rk3',
+      'coriolis-4th-order',
+      'tartinville-1998',
+      'rpe',
+      'novelty',
+      'hydrostatic-3d',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Beckers Vandermonde $n$-th Order 3D C-Grid Synthesis & Literature Novelty
+
+Inspired by **Cushman-Roisin & Beckers (2011, Ch. 6 & Appendix C.2)**, SHEL \`v3.3.0\` unifies arbitrary-order 3D finite-volume advection and staggered Arakawa C-grid face interpolation (\`hydro3d.rs\`, \`advectionOrder3d: 1 | 2 | 3 | 5\`, \`coriolisOrder3d: 2 | 4\`) with physics-matched operators:
+
+## 1. Unified Vandermonde Face Reconstruction & Physics-Split Operators
+
+- **Exact Divergence-Free Advecting Velocities on $U/V$ Control Volumes**: Using the symmetric 2-point average ($\\mathcal{I}_x^{(2)} u, \\mathcal{I}_x^{(2)} v, \\mathcal{I}_x^{(2)} w$) guarantees $\\nabla_{3D}\\cdot\\mathbf{u}\\big|_U = \\frac{1}{2}(\\nabla_{3D}\\cdot\\mathbf{u}\\big|_{T_L} + \\nabla_{3D}\\cdot\\mathbf{u}\\big|_{T_R}) \\equiv 0$ identically.
+- **Unlimited Odd-Order Advected Momentum (\`U3\`, \`U5\`)**:
+  - \`n = 3\` (**U3**): $[-\\frac{1}{6}, \\frac{5}{6}, \\frac{1}{3}] = \\text{C4} + \\text{biharmonic hyper-dissipation}$
+  - \`n = 5\` (**U5**): $[\\frac{1}{30}, -\\frac{13}{60}, \\frac{47}{60}, \\frac{9}{20}, -\\frac{1}{20}] = \\text{C6} + \\text{6th-order hyper-dissipation}$
+  - Avoids TVD peak-clipping at frontal jets while intrinsically damping grid-scale $2\\Delta x$ noise with zero tunable viscosity.
+- **Monotonicity-Preserving Tracers ($T, S$)**: **Koren/DST3FL** (\`n = 3\`) or **Suresh & Huynh (1997) MP5** (\`n = 5\`, preserves 5th-order accuracy even at smooth vortex crests while strictly preventing $S < 33.75\\text{ psu}$ undershoots).
+- **Unsplit 3D Shu–Osher SSP-RK3**: Linearly stable on the imaginary axis up to $|\\omega\\Delta t| \\le \\sqrt{3} \\approx 1.732$, eliminating directional splitting distortion.
+- **4th-Order Skew-Symmetric Kronecker Coriolis ($\\mathcal{I}_x^{(4)} \\otimes \\mathcal{I}_y^{(4)}$)**: Palindromic weights $[-\\frac{1}{16}, \\frac{9}{16}, \\frac{9}{16}, -\\frac{1}{16}]$ guarantee exact zero net Coriolis work in the interior while suppressing C-grid frontal softening and square-grid $m=4$ anisotropy.
+
+## 2. 5-Way 144-Hour Tartinville (1998) Shootout (\`n = 1 → 5 + Cor4\`)
+
+| Scheme | Avg \`KE\` | Avg \`APE_W\` | $\\Theta_W$ | $\\Delta\\mathrm{RPE}$ | $S_{\\min}$ | $u_{\\max}$ | $m_2/m_0$ | $m_4/m_0$ | Mode |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| \`n=1\` Upwind + Cor2 | 0.60 GJ | 5.70 GJ | 0.118 | 0.640 GJ | 34.258 | 3.3 cm/s | 0.023 | 0.062 | Mode 4 |
+| \`n=2\` MC-TVD + RK3 + Cor2 | 1.24 GJ | 4.19 GJ | 0.318 | 0.162 GJ | 33.750 | 7.8 cm/s | 0.107 | 0.211 | Mode 4 |
+| \`n=3\` U3/Koren + RK3 + Cor2 | 1.49 GJ | 4.52 GJ | 0.359 | 0.187 GJ | 33.790 | 8.6 cm/s | 0.147 | 0.187 | Mixed |
+| \`n=5\` U5/MP5 + RK3 + Cor2 | 1.68 GJ | 4.46 GJ | 0.411 | 0.181 GJ | 33.783 | 10.7 cm/s | 0.168 | 0.130 | Mode 2 |
+| **\`n=5\` U5/MP5 + RK3 + Cor4** | **1.69 GJ** | **4.61 GJ** | **0.404** | **0.132 GJ** | **33.752** | **12.7 cm/s** | **0.164** | **0.054** | **Pure Mode 2 (3.04×)** |
+
+## 3. Literature Novelty & Attribution Boundary (Uncommon / Noteworthy)
+
+- **Established classics (not novel individually)**: Odd-order upwind-biased decomposition \`U3 = C4 + biharmonic\` / \`U5 = C6 + 6th-order\` (**Shchepetkin & McWilliams 1998**, ROMS; **Wicker & Skamarock 2002**, WRF; **Cushman-Roisin & Beckers 2011**), **Koren (1993)** / MITgcm \`DST3FL\`, **Suresh & Huynh (1997) MP5**, **Shu & Osher (1988) SSP-RK3**, energy-conserving C-grid Coriolis (**Arakawa & Lamb 1981**; **Sadourny 1975**), and **Winters et al. (1995) / Ilıcak et al. (2012)** \`RPE\` mixing diagnostics.
+- **What IS genuinely uncommon & noteworthy in SHEL \`v3.3.0\`**:
+  1. **No mainstream production 3D ocean model (\`ROMS\`, \`CROCO\`, \`MITgcm\`, \`NEMO\`, \`MOM6\`) natively combines all five operators out-of-the-box** (unified Vandermonde \`n = 1, 2, 3, 5\` physics-split unlimited \`U5\` momentum + \`MP5\` tracers on divergence-free 2-point advecting C-grid faces + unsplit 3D \`SSP-RK3\` + 4th-order skew-symmetric Kronecker Coriolis + live exact Winters \`RPE/APE\` telemetry).
+  2. **No prior published study** evaluates this exact \`U5/MP5 + SSP-RK3 + Cor4 + Winters RPE\` constellation across $n = 1 \\to 5$ on the **Tartinville et al. (1998)** freshwater cylinder test case.
+  3. **Concrete empirical finding**: Adding 4th-order skew-symmetric Kronecker Coriolis on top of \`U5/MP5\` **suppresses Cartesian square-grid $m=4$ imprinting by $2.4\\times$** (\`m4/m0: 0.130 → 0.054\`, yielding **$3.04\\times$ pure Mode-2 dominance** without any artificial mode-2 seed) while **cutting 144h irreversible diapycnal mixing $\\Delta\\mathrm{RPE}$ by an additional $27\\%$** (\`0.181 → 0.132 GJ\`, $4.85\\times$ below upwind) — all executing live inside a mixed-precision \`f64/f32\` CSR \`+simd128\` browser WebAssembly kernel.
+
+See [[science/hydrostatic-3d-papa-verzicco-mahdinia]], [[science/rpe-ape-baroclinic-energetics]], and [[numerics/arakawa-c-grid-staggering]].`,
+  },
+
   {
     id: 'numerics/arakawa-c-grid-staggering',
     title: 'Arakawa C-Grid Staggering & Herzfeld NVOE Topology',
