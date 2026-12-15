@@ -135,7 +135,7 @@ pub struct CylinderAdjustmentAnalytical {
 }
 
 /// Solve exact analytical initial (`PE_0, RPE_0, APE_0`) and PV-conserving Bessel adjusted-state
-/// (`R_f, h(0), APE_inf, KE_inf, Delta E_wave`) energetics for a buoyant cylinder release.
+/// (`R_f, h(0), APE_inf, KE_inf, Delta E_wave`) energetics for a top-hat buoyant cylinder release.
 #[allow(clippy::too_many_arguments)]
 pub fn analytical_cylinder_adjustment(
     r0_m: f64,
@@ -147,8 +147,37 @@ pub fn analytical_cylinder_adjustment(
     g: f64,
     f0: f64,
 ) -> CylinderAdjustmentAnalytical {
+    analytical_cylinder_adjustment_with_profile(
+        r0_m,
+        h0_m,
+        basin_area_m2,
+        basin_depth_m,
+        rho_ambient,
+        delta_rho_kg_m3,
+        g,
+        f0,
+        1.0,
+    )
+}
+
+/// Generalized analytical cylinder adjustment energetics supporting smooth radial buoyancy profiles
+/// via `profile_buoyancy_factor` = `(1 / (pi R0^2)) * int_0^{R0} (drho(r) / drho_max) 2*pi*r dr`
+/// (`1.0` for top-hat Verzicco cylinder; `4/5 = 0.80` for Tartinville 1998 `(r/R0)^8` profile).
+#[allow(clippy::too_many_arguments)]
+pub fn analytical_cylinder_adjustment_with_profile(
+    r0_m: f64,
+    h0_m: f64,
+    basin_area_m2: f64,
+    basin_depth_m: f64,
+    rho_ambient: f64,
+    delta_rho_kg_m3: f64,
+    g: f64,
+    f0: f64,
+    profile_buoyancy_factor: f64,
+) -> CylinderAdjustmentAnalytical {
     let r0 = r0_m.max(1.0e-6);
     let h0 = h0_m.max(1.0e-6);
+    let pf = profile_buoyancy_factor.clamp(1.0e-3, 1.0);
     let cyl_area = std::f64::consts::PI * r0 * r0;
     let area = basin_area_m2.max(cyl_area);
     let h_tot = basin_depth_m.max(h0);
@@ -159,14 +188,14 @@ pub fn analytical_cylinder_adjustment(
     let rd = (g_prime * h0).sqrt() / abs_f;
     let bu = (rd / r0) * (rd / r0);
 
-    // Exact initial rigid-lid PE_0, RPE_0, APE_0
-    let v_cyl = cyl_area * h0;
+    // Exact initial rigid-lid PE_0, RPE_0, APE_0 scaled by radial buoyancy profile integral `pf`
+    let v_cyl = pf * cyl_area * h0;
     let h_star = v_cyl / area;
     let pe_bg = 0.5 * g * rho2 * area * h_tot * h_tot;
     let pe0_abs_j = pe_bg - g * drho * v_cyl * (h_tot - 0.5 * h0);
     let rpe0_abs_j = pe_bg - g * drho * v_cyl * (h_tot - 0.5 * h_star);
-    let ape0_wide_j = 0.5 * g * drho * cyl_area * h0 * h0;
-    let ape0_exact_j = ape0_wide_j * (1.0 - cyl_area / area).max(0.0);
+    let ape0_wide_j = 0.5 * g * drho * pf * cyl_area * h0 * h0;
+    let ape0_exact_j = ape0_wide_j * (1.0 - pf * cyl_area / area).max(0.0);
 
     // Solve implicit volume conservation for xi_f = R_f / R_d:
     // G(xi) = xi^2 * (1 - 2 * I_1(xi) / (xi * I_0(xi))) = xi_0^2

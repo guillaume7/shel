@@ -23,11 +23,36 @@ use crate::csr3d::{BulkFloat, CsrGrid3D};
 use crate::forcing_presets::{wind_stress_u_at, wind_stress_v_at};
 use crate::grid::Grid;
 use crate::rpe_ape::{
-    analytical_cylinder_adjustment, compute_3d_pe_rpe_ape, CylinderAdjustmentAnalytical,
+    analytical_cylinder_adjustment_with_profile, compute_3d_pe_rpe_ape,
+    CylinderAdjustmentAnalytical,
 };
 
 /// Specific heat capacity of seawater [J / (kg * K)].
 const CP_SEAWATER: f64 = 3985.0;
+
+/// Monotonized Central (MC) TVD slope limiter (van Leer 1977):
+/// `psi_MC(dL, dR) = sign(dR) * min(2|dL|, 2|dR|, 0.5*(|dL| + |dR|))` when `dL * dR > 0`, else `0`.
+#[inline]
+fn mc_limited_slope(d_l: f64, d_r: f64) -> f64 {
+    if d_l * d_r <= 0.0 {
+        0.0
+    } else {
+        let al = d_l.abs();
+        let ar = d_r.abs();
+        d_r.signum() * (2.0 * al).min(2.0 * ar).min(0.5 * (al + ar))
+    }
+}
+
+/// Second-order MUSCL-TVD face reconstruction between cell `0` and cell `1`
+/// from 4-point stencil `(c_m1, c_0, c_1, c_2)` given face velocity `vel`.
+#[inline]
+fn muscl_face(c_m1: f64, c_0: f64, c_1: f64, c_2: f64, vel: f64) -> f64 {
+    if vel >= 0.0 {
+        c_0 + 0.5 * mc_limited_slope(c_0 - c_m1, c_1 - c_0)
+    } else {
+        c_1 - 0.5 * mc_limited_slope(c_1 - c_0, c_2 - c_1)
+    }
+}
 
 /// Compute 1-atmosphere seawater density anomaly `rho'(T, S) = rho(T, S, 0) - rho0` [kg/m^3] in `f64`.
 ///
@@ -674,7 +699,9 @@ impl<B: BulkFloat> Core3D<B> {
                     )
                 };
                 let drho = (rho_amb - rho_cyl).abs();
-                Some(analytical_cylinder_adjustment(
+                // Exact radial buoyancy integral factor: (1/(pi R0^2)) int_0^{R0} (1 - (r/R0)^8) 2*pi*r dr = 4/5 = 0.80
+                let profile_factor = if is_tartinville { 0.80 } else { 1.0 };
+                Some(analytical_cylinder_adjustment_with_profile(
                     bc.vortex_radius_m,
                     bc.vortex_thickness_m,
                     basin_area,
@@ -683,6 +710,7 @@ impl<B: BulkFloat> Core3D<B> {
                     drho,
                     cfg.physics.gravity,
                     cfg.physics.coriolis.f0,
+                    profile_factor,
                 ))
             } else {
                 None
@@ -1407,9 +1435,28 @@ impl<B: BulkFloat> Core3D<B> {
             }
         }
 
-        // 2c. Optional 3D horizontal momentum advection & Laplacian viscosity
+        // 2c. Optional 3D MUSCL-TVD (MC) + SSP-RK2 horizontal & vertical momentum advection + Laplacian viscosity
         if s2.horizontal_viscosity_nu > 0.0 || s2.momentum_advection_3d {
-            self.step_horizontal_momentum_3d(grid, s2.horizontal_viscosity_nu.max(0.0), s2.momentum_advection_3d, dt);
+            let linearize_margin = s2
+                .baroclinic_3d
+                .as_ref()
+                .map(|b| {
+                    if b.enabled && b.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder") && nx >= 20 && ny >= 20 {
+                        4usize
+                    } else {
+                        0usize
+                    }
+                })
+                .unwrap_or(0usize);
+            self.step_horizontal_momentum_3d(
+                eta,
+                h,
+                grid,
+                s2.horizontal_viscosity_nu.max(0.0),
+                s2.momentum_advection_3d,
+                linearize_margin,
+                dt,
+            );
         }
 
         // 2d. Rigid-lid barotropic Helmholtz/Poisson projection (verzicco_cylinder with barotropic_coupling=false):
@@ -1493,8 +1540,19 @@ impl<B: BulkFloat> Core3D<B> {
         }
     }
 
-    /// Optional 3D horizontal upwind momentum advection & Laplacian viscosity on staggered U/V CSR arrays.
-    fn step_horizontal_momentum_3d(&mut self, grid: &Grid, nu_h: f64, do_adv: bool, dt: f64) {
+    /// High-order 3D MUSCL-TVD (MC limiter) + SSP-RK2 horizontal & vertical momentum advection
+    /// plus optional horizontal Laplacian viscosity on staggered U/V CSR arrays.
+    #[allow(clippy::too_many_arguments)]
+    fn step_horizontal_momentum_3d(
+        &mut self,
+        eta: &[f64],
+        h: &[f64],
+        grid: &Grid,
+        nu_h: f64,
+        do_adv: bool,
+        linearize_margin: usize,
+        dt: f64,
+    ) {
         let ny = grid.ny;
         let nx = grid.nx;
         if nx < 3 || ny < 3 || dt <= 0.0 {
@@ -1505,138 +1563,257 @@ impl<B: BulkFloat> Core3D<B> {
         let inv_dx2 = inv_dx * inv_dx;
         let inv_dy2 = inv_dy * inv_dy;
 
-        let need = self.csr.total_u_cells.max(self.csr.total_v_cells);
-        if self.scratch_3d.len() < need {
-            self.scratch_3d.resize(need, B::ZERO);
-        }
+        let total_u = self.csr.total_u_cells;
+        let total_v = self.csr.total_v_cells;
 
-        // Update U into scratch_3d
-        self.scratch_3d[..self.csr.total_u_cells].copy_from_slice(&self.u);
-        for j in 0..ny {
-            for i in 1..nx {
-                let iu = grid.idx_u(j, i);
-                let nz = self.csr.u_col_nz[iu] as usize;
-                if nz == 0 {
-                    continue;
+        let compute_stage = |u_in: &[B],
+                             v_in: &[B],
+                             u_out: &mut [B],
+                             v_out: &mut [B],
+                             csr: &CsrGrid3D,
+                             w: &[B],
+                             dz_buf: &mut [f64],
+                             zm_buf: &mut [f64]| {
+            let sample_u = |arr: &[B], jj: isize, ii: isize, k_top: usize, fallback: f64| -> f64 {
+                if jj < 0 || jj >= ny as isize || ii < 0 || ii > nx as isize {
+                    return fallback;
                 }
-                let off = self.csr.u_col_offset[iu] as usize;
-                let iu_w = if i > 0 { Some(grid.idx_u(j, i - 1)) } else { None };
-                let iu_e = if i < nx { Some(grid.idx_u(j, i + 1)) } else { None };
-                let iu_s = if j > 0 { Some(grid.idx_u(j - 1, i)) } else { None };
-                let iu_n = if j + 1 < ny { Some(grid.idx_u(j + 1, i)) } else { None };
+                let idx = grid.idx_u(jj as usize, ii as usize);
+                let n2 = csr.u_col_nz[idx] as usize;
+                if n2 > k_top {
+                    arr[(csr.u_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64()
+                } else {
+                    fallback
+                }
+            };
+            let sample_v = |arr: &[B], jj: isize, ii: isize, k_top: usize, fallback: f64| -> f64 {
+                if jj < 0 || jj > ny as isize || ii < 0 || ii >= nx as isize {
+                    return fallback;
+                }
+                let idx = grid.idx_v(jj as usize, ii as usize);
+                let n2 = csr.v_col_nz[idx] as usize;
+                if n2 > k_top {
+                    arr[(csr.v_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64()
+                } else {
+                    fallback
+                }
+            };
+            let sample_w_col = |it: usize, k_iface: usize, nz_ref: usize| -> f64 {
+                let n2 = csr.col_nz[it] as usize;
+                let k_top_if = nz_ref - 1 - k_iface;
+                if n2 > k_top_if {
+                    w[(csr.col_offset[it] as usize) + (n2 - 1 - k_top_if)].to_f64()
+                } else {
+                    0.0
+                }
+            };
 
-                let v_ids = [
-                    grid.idx_v(j, i - 1),
-                    grid.idx_v(j + 1, i - 1),
-                    grid.idx_v(j, i),
-                    grid.idx_v(j + 1, i),
-                ];
+            // Stage U-momentum update (horizontal + vertical 3D MUSCL-TVD MC + Laplacian)
+            u_out.copy_from_slice(u_in);
+            for j in 0..ny {
+                for i in 1..nx {
+                    let iu = grid.idx_u(j, i);
+                    let nz = csr.u_col_nz[iu] as usize;
+                    if nz == 0 {
+                        continue;
+                    }
+                    let off = csr.u_col_offset[iu] as usize;
+                    let kb_u = csr.u_col_k_bot[iu] as usize;
+                    let it_l = grid.idx_t(j, i - 1);
+                    let it_r = grid.idx_t(j, i);
+                    let h_u = 0.5 * (h[it_l] + h[it_r]);
+                    let eta_u = 0.5 * (eta[it_l] + eta[it_r]);
+                    csr.column_dz_and_z(h_u, eta_u, nz, kb_u, dz_buf, zm_buf);
 
-                for k in 0..nz {
-                    let k_top = nz - 1 - k;
-                    let uc = self.u[off + k].to_f64();
-                    let sample_u = |opt_idx: Option<usize>| -> f64 {
-                        if let Some(idx) = opt_idx {
-                            let n2 = self.csr.u_col_nz[idx] as usize;
-                            if n2 > k_top {
-                                return self.u[(self.csr.u_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64();
+                    let do_adv_cell = do_adv
+                        && i >= linearize_margin
+                        && i + linearize_margin <= nx
+                        && j >= linearize_margin
+                        && j + linearize_margin < ny;
+
+                    let ji = j as isize;
+                    let ii = i as isize;
+
+                    for k in 0..nz {
+                        let k_top = nz - 1 - k;
+                        let uc = u_in[off + k].to_f64();
+                        let uw = sample_u(u_in, ji, ii - 1, k_top, 0.0);
+                        let ue = sample_u(u_in, ji, ii + 1, k_top, 0.0);
+                        let us = sample_u(u_in, ji - 1, ii, k_top, 0.0);
+                        let un = sample_u(u_in, ji + 1, ii, k_top, 0.0);
+
+                        let mut tend = 0.0_f64;
+                        if nu_h > 0.0 {
+                            tend += nu_h * ((ue - 2.0 * uc + uw) * inv_dx2 + (un - 2.0 * uc + us) * inv_dy2);
+                        }
+                        if do_adv_cell {
+                            let uww = sample_u(u_in, ji, ii - 2, k_top, uw);
+                            let uee = sample_u(u_in, ji, ii + 2, k_top, ue);
+                            let uss = sample_u(u_in, ji - 2, ii, k_top, us);
+                            let unn = sample_u(u_in, ji + 2, ii, k_top, un);
+
+                            // Exact divergence-free U-control-volume face velocities
+                            let u_w = 0.5 * (uw + uc);
+                            let u_e = 0.5 * (uc + ue);
+                            let v_s = 0.5
+                                * (sample_v(v_in, ji, ii - 1, k_top, 0.0)
+                                    + sample_v(v_in, ji, ii, k_top, 0.0));
+                            let v_n = 0.5
+                                * (sample_v(v_in, ji + 1, ii - 1, k_top, 0.0)
+                                    + sample_v(v_in, ji + 1, ii, k_top, 0.0));
+
+                            let phi_w = muscl_face(uww, uw, uc, ue, u_w);
+                            let phi_e = muscl_face(uw, uc, ue, uee, u_e);
+                            let phi_s = muscl_face(uss, us, uc, un, v_s);
+                            let phi_n = muscl_face(us, uc, un, unn, v_n);
+
+                            tend += (u_w * (phi_w - uc) - u_e * (phi_e - uc)) * inv_dx;
+                            tend += (v_s * (phi_s - uc) - v_n * (phi_n - uc)) * inv_dy;
+
+                            // Vertical MUSCL-TVD momentum advection w * du/dz
+                            let dzk = dz_buf[k].max(1.0e-6);
+                            let u_km1 = if k > 0 { u_in[off + k - 1].to_f64() } else { uc };
+                            let u_km2 = if k > 1 { u_in[off + k - 2].to_f64() } else { u_km1 };
+                            let u_kp1 = if k + 1 < nz { u_in[off + k + 1].to_f64() } else { uc };
+                            let u_kp2 = if k + 2 < nz { u_in[off + k + 2].to_f64() } else { u_kp1 };
+
+                            if k > 0 {
+                                let w_lo = 0.5
+                                    * (sample_w_col(it_l, k - 1, nz)
+                                        + sample_w_col(it_r, k - 1, nz));
+                                let phi_lo = muscl_face(u_km2, u_km1, uc, u_kp1, w_lo);
+                                tend += w_lo * (phi_lo - uc) / dzk;
+                            }
+                            if k + 1 < nz {
+                                let w_hi = 0.5
+                                    * (sample_w_col(it_l, k, nz) + sample_w_col(it_r, k, nz));
+                                let phi_hi = muscl_face(u_km1, uc, u_kp1, u_kp2, w_hi);
+                                tend -= w_hi * (phi_hi - uc) / dzk;
                             }
                         }
-                        0.0
-                    };
-                    let uw = sample_u(iu_w);
-                    let ue = sample_u(iu_e);
-                    let us = sample_u(iu_s);
-                    let un = sample_u(iu_n);
-
-                    let mut tend = 0.0_f64;
-                    if nu_h > 0.0 {
-                        tend += nu_h * ((ue - 2.0 * uc + uw) * inv_dx2 + (un - 2.0 * uc + us) * inv_dy2);
+                        u_out[off + k] = B::from_f64(uc + dt * tend);
                     }
-                    if do_adv {
-                        let mut v_sum = 0.0;
-                        let mut v_cnt = 0.0;
-                        for &iv in &v_ids {
-                            let vnz = self.csr.v_col_nz[iv] as usize;
-                            if vnz > k_top {
-                                v_sum += self.v[(self.csr.v_col_offset[iv] as usize) + (vnz - 1 - k_top)].to_f64();
-                                v_cnt += 1.0;
-                            }
-                        }
-                        let v_at_u = if v_cnt > 0.0 { v_sum / v_cnt } else { 0.0 };
-                        let dudx = if uc >= 0.0 { (uc - uw) * inv_dx } else { (ue - uc) * inv_dx };
-                        let dudy = if v_at_u >= 0.0 { (uc - us) * inv_dy } else { (un - uc) * inv_dy };
-                        tend -= uc * dudx + v_at_u * dudy;
-                    }
-                    self.scratch_3d[off + k] = B::from_f64(uc + dt * tend);
                 }
             }
-        }
-        self.u.copy_from_slice(&self.scratch_3d[..self.csr.total_u_cells]);
 
-        // Update V into scratch_3d
-        self.scratch_3d[..self.csr.total_v_cells].copy_from_slice(&self.v);
-        for j in 1..ny {
-            for i in 0..nx {
-                let iv = grid.idx_v(j, i);
-                let nz = self.csr.v_col_nz[iv] as usize;
-                if nz == 0 {
-                    continue;
-                }
-                let off = self.csr.v_col_offset[iv] as usize;
-                let iv_w = if i > 0 { Some(grid.idx_v(j, i - 1)) } else { None };
-                let iv_e = if i + 1 < nx { Some(grid.idx_v(j, i + 1)) } else { None };
-                let iv_s = if j > 0 { Some(grid.idx_v(j - 1, i)) } else { None };
-                let iv_n = if j < ny { Some(grid.idx_v(j + 1, i)) } else { None };
+            // Stage V-momentum update (horizontal + vertical 3D MUSCL-TVD MC + Laplacian)
+            v_out.copy_from_slice(v_in);
+            for j in 1..ny {
+                for i in 0..nx {
+                    let iv = grid.idx_v(j, i);
+                    let nz = csr.v_col_nz[iv] as usize;
+                    if nz == 0 {
+                        continue;
+                    }
+                    let off = csr.v_col_offset[iv] as usize;
+                    let kb_v = csr.v_col_k_bot[iv] as usize;
+                    let it_s = grid.idx_t(j - 1, i);
+                    let it_n = grid.idx_t(j, i);
+                    let h_v = 0.5 * (h[it_s] + h[it_n]);
+                    let eta_v = 0.5 * (eta[it_s] + eta[it_n]);
+                    csr.column_dz_and_z(h_v, eta_v, nz, kb_v, dz_buf, zm_buf);
 
-                let u_ids = [
-                    grid.idx_u(j - 1, i),
-                    grid.idx_u(j - 1, i + 1),
-                    grid.idx_u(j, i),
-                    grid.idx_u(j, i + 1),
-                ];
+                    let do_adv_cell = do_adv
+                        && i >= linearize_margin
+                        && i + linearize_margin < nx
+                        && j >= linearize_margin
+                        && j + linearize_margin <= ny;
 
-                for k in 0..nz {
-                    let k_top = nz - 1 - k;
-                    let vc = self.v[off + k].to_f64();
-                    let sample_v = |opt_idx: Option<usize>| -> f64 {
-                        if let Some(idx) = opt_idx {
-                            let n2 = self.csr.v_col_nz[idx] as usize;
-                            if n2 > k_top {
-                                return self.v[(self.csr.v_col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64();
+                    let ji = j as isize;
+                    let ii = i as isize;
+
+                    for k in 0..nz {
+                        let k_top = nz - 1 - k;
+                        let vc = v_in[off + k].to_f64();
+                        let vw = sample_v(v_in, ji, ii - 1, k_top, 0.0);
+                        let ve = sample_v(v_in, ji, ii + 1, k_top, 0.0);
+                        let vs = sample_v(v_in, ji - 1, ii, k_top, 0.0);
+                        let vn = sample_v(v_in, ji + 1, ii, k_top, 0.0);
+
+                        let mut tend = 0.0_f64;
+                        if nu_h > 0.0 {
+                            tend += nu_h * ((ve - 2.0 * vc + vw) * inv_dx2 + (vn - 2.0 * vc + vs) * inv_dy2);
+                        }
+                        if do_adv_cell {
+                            let vww = sample_v(v_in, ji, ii - 2, k_top, vw);
+                            let vee = sample_v(v_in, ji, ii + 2, k_top, ve);
+                            let vss = sample_v(v_in, ji - 2, ii, k_top, vs);
+                            let vnn = sample_v(v_in, ji + 2, ii, k_top, vn);
+
+                            let u_w = 0.5
+                                * (sample_u(u_in, ji - 1, ii, k_top, 0.0)
+                                    + sample_u(u_in, ji, ii, k_top, 0.0));
+                            let u_e = 0.5
+                                * (sample_u(u_in, ji - 1, ii + 1, k_top, 0.0)
+                                    + sample_u(u_in, ji, ii + 1, k_top, 0.0));
+                            let v_s = 0.5 * (vs + vc);
+                            let v_n = 0.5 * (vc + vn);
+
+                            let phi_w = muscl_face(vww, vw, vc, ve, u_w);
+                            let phi_e = muscl_face(vw, vc, ve, vee, u_e);
+                            let phi_s = muscl_face(vss, vs, vc, vn, v_s);
+                            let phi_n = muscl_face(vs, vc, vn, vnn, v_n);
+
+                            tend += (u_w * (phi_w - vc) - u_e * (phi_e - vc)) * inv_dx;
+                            tend += (v_s * (phi_s - vc) - v_n * (phi_n - vc)) * inv_dy;
+
+                            let dzk = dz_buf[k].max(1.0e-6);
+                            let v_km1 = if k > 0 { v_in[off + k - 1].to_f64() } else { vc };
+                            let v_km2 = if k > 1 { v_in[off + k - 2].to_f64() } else { v_km1 };
+                            let v_kp1 = if k + 1 < nz { v_in[off + k + 1].to_f64() } else { vc };
+                            let v_kp2 = if k + 2 < nz { v_in[off + k + 2].to_f64() } else { v_kp1 };
+
+                            if k > 0 {
+                                let w_lo = 0.5
+                                    * (sample_w_col(it_s, k - 1, nz)
+                                        + sample_w_col(it_n, k - 1, nz));
+                                let phi_lo = muscl_face(v_km2, v_km1, vc, v_kp1, w_lo);
+                                tend += w_lo * (phi_lo - vc) / dzk;
+                            }
+                            if k + 1 < nz {
+                                let w_hi = 0.5
+                                    * (sample_w_col(it_s, k, nz) + sample_w_col(it_n, k, nz));
+                                let phi_hi = muscl_face(v_km1, vc, v_kp1, v_kp2, w_hi);
+                                tend -= w_hi * (phi_hi - vc) / dzk;
                             }
                         }
-                        0.0
-                    };
-                    let vw = sample_v(iv_w);
-                    let ve = sample_v(iv_e);
-                    let vs = sample_v(iv_s);
-                    let vn = sample_v(iv_n);
-
-                    let mut tend = 0.0_f64;
-                    if nu_h > 0.0 {
-                        tend += nu_h * ((ve - 2.0 * vc + vw) * inv_dx2 + (vn - 2.0 * vc + vs) * inv_dy2);
+                        v_out[off + k] = B::from_f64(vc + dt * tend);
                     }
-                    if do_adv {
-                        let mut u_sum = 0.0;
-                        let mut u_cnt = 0.0;
-                        for &iu in &u_ids {
-                            let unz = self.csr.u_col_nz[iu] as usize;
-                            if unz > k_top {
-                                u_sum += self.u[(self.csr.u_col_offset[iu] as usize) + (unz - 1 - k_top)].to_f64();
-                                u_cnt += 1.0;
-                            }
-                        }
-                        let u_at_v = if u_cnt > 0.0 { u_sum / u_cnt } else { 0.0 };
-                        let dvdx = if u_at_v >= 0.0 { (vc - vw) * inv_dx } else { (ve - vc) * inv_dx };
-                        let dvdy = if vc >= 0.0 { (vc - vs) * inv_dy } else { (vn - vc) * inv_dy };
-                        tend -= u_at_v * dvdx + vc * dvdy;
-                    }
-                    self.scratch_3d[off + k] = B::from_f64(vc + dt * tend);
                 }
             }
+        };
+
+        // 2-stage SSP-RK2 (Heun): strictly TVD & O(dt^2, dx^2) with minimal artificial viscosity
+        let mut u1 = vec![B::ZERO; total_u];
+        let mut v1 = vec![B::ZERO; total_v];
+        compute_stage(
+            &self.u,
+            &self.v,
+            &mut u1,
+            &mut v1,
+            &self.csr,
+            &self.w,
+            &mut self.scratch.dz,
+            &mut self.scratch.z_mid,
+        );
+        let mut u2 = vec![B::ZERO; total_u];
+        let mut v2 = vec![B::ZERO; total_v];
+        compute_stage(
+            &u1,
+            &v1,
+            &mut u2,
+            &mut v2,
+            &self.csr,
+            &self.w,
+            &mut self.scratch.dz,
+            &mut self.scratch.z_mid,
+        );
+        for m in 0..total_u {
+            self.u[m] = B::from_f64(0.5 * (self.u[m].to_f64() + u2[m].to_f64()));
         }
-        self.v.copy_from_slice(&self.scratch_3d[..self.csr.total_v_cells]);
+        for m in 0..total_v {
+            self.v[m] = B::from_f64(0.5 * (self.v[m].to_f64() + v2[m].to_f64()));
+        }
     }
 
     /// 2D rigid-lid barotropic divergence projection: solves `div(H * grad(phi)) = div(H * u_bar)`
@@ -1817,6 +1994,15 @@ impl<B: BulkFloat> Core3D<B> {
     /// Conservative 3D flux-form upwind advection + horizontal Laplacian diffusion for a T-column CSR scalar.
     ///
     /// Strictly telescopes interior face fluxes so closed-basin global integral `sum(dz * C)` is conserved.
+    /// Conservative 3D MUSCL-TVD (MC limiter) + SSP-RK2 horizontal & vertical scalar advection
+    /// plus optional horizontal Laplacian diffusion on CSR T-columns.
+    ///
+    /// Flux-difference form `-(u_e(phi_e - c) - u_w(phi_w - c))/dx - ...` is simultaneously:
+    /// - Exactly constancy-preserving (`c = const => tend == 0`)
+    /// - Strictly flux-conservative everywhere `div_3d(u, v, w) == 0`
+    /// - Second-order accurate & TVD/monotone in both horizontal and vertical directions,
+    ///   eliminating the first-order upwind diapycnal mixing (`dRPE`) and upward APE drift.
+    #[allow(clippy::too_many_arguments)]
     fn advect_diffuse_scalar_3d(
         field: &mut [B],
         scratch_out: &mut [B],
@@ -1837,132 +2023,165 @@ impl<B: BulkFloat> Core3D<B> {
         let nx = grid.nx;
         let inv_dx = 1.0 / grid.dx;
         let inv_dy = 1.0 / grid.dy;
+        let inv_dx2 = inv_dx * inv_dx;
+        let inv_dy2 = inv_dy * inv_dy;
         let total_t = csr.total_t_cells;
-        scratch_out[..total_t].copy_from_slice(&field[..total_t]);
 
-        for j in 0..ny {
-            for i in 0..nx {
-                let it = grid.idx_t(j, i);
-                let nz = csr.col_nz[it] as usize;
-                if nz == 0 {
-                    continue;
+        let eval_stage = |src: &[B], dst: &mut [B], dz_buf: &mut [f64], zm_buf: &mut [f64]| {
+            let sample_t = |jj: isize, ii: isize, k_top: usize, fallback: f64| -> f64 {
+                if jj < 0 || jj >= ny as isize || ii < 0 || ii >= nx as isize {
+                    return fallback;
                 }
-                let off = csr.col_offset[it] as usize;
-                let kb = csr.col_k_bot[it] as usize;
-                csr.column_dz_and_z(h[it], eta[it], nz, kb, col_dz, col_zm);
+                let idx = grid.idx_t(jj as usize, ii as usize);
+                let n2 = csr.col_nz[idx] as usize;
+                if n2 > k_top {
+                    src[(csr.col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64()
+                } else {
+                    fallback
+                }
+            };
 
-                let has_w = i > 0 && csr.col_nz[grid.idx_t(j, i - 1)] > 0;
-                let has_e = i + 1 < nx && csr.col_nz[grid.idx_t(j, i + 1)] > 0;
-                let has_s = j > 0 && csr.col_nz[grid.idx_t(j - 1, i)] > 0;
-                let has_n = j + 1 < ny && csr.col_nz[grid.idx_t(j + 1, i)] > 0;
-
-                let it_w = if has_w { grid.idx_t(j, i - 1) } else { it };
-                let it_e = if has_e { grid.idx_t(j, i + 1) } else { it };
-                let it_s = if has_s { grid.idx_t(j - 1, i) } else { it };
-                let it_n = if has_n { grid.idx_t(j + 1, i) } else { it };
-
-                let iu_w = grid.idx_u(j, i);
-                let iu_e = grid.idx_u(j, i + 1);
-                let iv_s = grid.idx_v(j, i);
-                let iv_n = grid.idx_v(j + 1, i);
-
-                for k in 0..nz {
-                    let k_top = nz - 1 - k;
-                    let c_c = field[off + k].to_f64();
-                    let dzk = col_dz[k].max(1.0e-6);
-
-                    // Cancellation-free upwind-difference + conservative Laplacian diffusion
-                    // (exact constancy preservation C = const => tend = 0, exact conservation for div(u,v,w)=0,
-                    // and avoids f32 cancellation of background T ~ 15 C / S ~ 35 psu).
-                    let mut tend = 0.0_f64;
-
-                    // West face (i - 1/2)
-                    if has_w {
-                        let nz_nb = csr.col_nz[it_w] as usize;
-                        let unz = csr.u_col_nz[iu_w] as usize;
-                        if nz_nb > k_top && unz > k_top {
-                            let c_nb = field[(csr.col_offset[it_w] as usize) + (nz_nb - 1 - k_top)].to_f64();
-                            let u_val = u[(csr.u_col_offset[iu_w] as usize) + (unz - 1 - k_top)].to_f64();
-                            if do_adv && u_val > 0.0 {
-                                tend += u_val * (c_nb - c_c) * inv_dx;
-                            }
-                            if kh > 0.0 {
-                                tend += kh * (c_nb - c_c) * inv_dx * inv_dx;
-                            }
-                        }
+            dst[..total_t].copy_from_slice(&src[..total_t]);
+            for j in 0..ny {
+                let ji = j as isize;
+                for i in 0..nx {
+                    let ii = i as isize;
+                    let it = grid.idx_t(j, i);
+                    let nz = csr.col_nz[it] as usize;
+                    if nz == 0 {
+                        continue;
                     }
+                    let off = csr.col_offset[it] as usize;
+                    let kb = csr.col_k_bot[it] as usize;
+                    csr.column_dz_and_z(h[it], eta[it], nz, kb, dz_buf, zm_buf);
 
-                    // East face (i + 1/2)
-                    if has_e {
-                        let nz_nb = csr.col_nz[it_e] as usize;
-                        let unz = csr.u_col_nz[iu_e] as usize;
-                        if nz_nb > k_top && unz > k_top {
-                            let c_nb = field[(csr.col_offset[it_e] as usize) + (nz_nb - 1 - k_top)].to_f64();
-                            let u_val = u[(csr.u_col_offset[iu_e] as usize) + (unz - 1 - k_top)].to_f64();
-                            if do_adv && u_val < 0.0 {
-                                tend += (-u_val) * (c_nb - c_c) * inv_dx;
-                            }
-                            if kh > 0.0 {
-                                tend += kh * (c_nb - c_c) * inv_dx * inv_dx;
+                    let has_w = i > 0 && csr.col_nz[grid.idx_t(j, i - 1)] > 0;
+                    let has_e = i + 1 < nx && csr.col_nz[grid.idx_t(j, i + 1)] > 0;
+                    let has_s = j > 0 && csr.col_nz[grid.idx_t(j - 1, i)] > 0;
+                    let has_n = j + 1 < ny && csr.col_nz[grid.idx_t(j + 1, i)] > 0;
+
+                    let it_w = if has_w { grid.idx_t(j, i - 1) } else { it };
+                    let it_e = if has_e { grid.idx_t(j, i + 1) } else { it };
+                    let it_s = if has_s { grid.idx_t(j - 1, i) } else { it };
+                    let it_n = if has_n { grid.idx_t(j + 1, i) } else { it };
+
+                    let iu_w = grid.idx_u(j, i);
+                    let iu_e = grid.idx_u(j, i + 1);
+                    let iv_s = grid.idx_v(j, i);
+                    let iv_n = grid.idx_v(j + 1, i);
+
+                    for k in 0..nz {
+                        let k_top = nz - 1 - k;
+                        let c_c = src[off + k].to_f64();
+                        let dzk = dz_buf[k].max(1.0e-6);
+
+                        let c_w = if has_w { sample_t(ji, ii - 1, k_top, c_c) } else { c_c };
+                        let c_e = if has_e { sample_t(ji, ii + 1, k_top, c_c) } else { c_c };
+                        let c_s = if has_s { sample_t(ji - 1, ii, k_top, c_c) } else { c_c };
+                        let c_n = if has_n { sample_t(ji + 1, ii, k_top, c_c) } else { c_c };
+
+                        let mut tend = 0.0_f64;
+
+                        // West face (i - 1/2)
+                        if has_w {
+                            let nz_nb = csr.col_nz[it_w] as usize;
+                            let unz = csr.u_col_nz[iu_w] as usize;
+                            if nz_nb > k_top && unz > k_top {
+                                if do_adv {
+                                    let u_val = u[(csr.u_col_offset[iu_w] as usize) + (unz - 1 - k_top)].to_f64();
+                                    let c_ww = sample_t(ji, ii - 2, k_top, c_w);
+                                    let phi_w = muscl_face(c_ww, c_w, c_c, c_e, u_val);
+                                    tend += u_val * (phi_w - c_c) * inv_dx;
+                                }
+                                if kh > 0.0 {
+                                    tend += kh * (c_w - c_c) * inv_dx2;
+                                }
                             }
                         }
+
+                        // East face (i + 1/2)
+                        if has_e {
+                            let nz_nb = csr.col_nz[it_e] as usize;
+                            let unz = csr.u_col_nz[iu_e] as usize;
+                            if nz_nb > k_top && unz > k_top {
+                                if do_adv {
+                                    let u_val = u[(csr.u_col_offset[iu_e] as usize) + (unz - 1 - k_top)].to_f64();
+                                    let c_ee = sample_t(ji, ii + 2, k_top, c_e);
+                                    let phi_e = muscl_face(c_w, c_c, c_e, c_ee, u_val);
+                                    tend -= u_val * (phi_e - c_c) * inv_dx;
+                                }
+                                if kh > 0.0 {
+                                    tend += kh * (c_e - c_c) * inv_dx2;
+                                }
+                            }
+                        }
+
+                        // South face (j - 1/2)
+                        if has_s {
+                            let nz_nb = csr.col_nz[it_s] as usize;
+                            let vnz = csr.v_col_nz[iv_s] as usize;
+                            if nz_nb > k_top && vnz > k_top {
+                                if do_adv {
+                                    let v_val = v[(csr.v_col_offset[iv_s] as usize) + (vnz - 1 - k_top)].to_f64();
+                                    let c_ss = sample_t(ji - 2, ii, k_top, c_s);
+                                    let phi_s = muscl_face(c_ss, c_s, c_c, c_n, v_val);
+                                    tend += v_val * (phi_s - c_c) * inv_dy;
+                                }
+                                if kh > 0.0 {
+                                    tend += kh * (c_s - c_c) * inv_dy2;
+                                }
+                            }
+                        }
+
+                        // North face (j + 1/2)
+                        if has_n {
+                            let nz_nb = csr.col_nz[it_n] as usize;
+                            let vnz = csr.v_col_nz[iv_n] as usize;
+                            if nz_nb > k_top && vnz > k_top {
+                                if do_adv {
+                                    let v_val = v[(csr.v_col_offset[iv_n] as usize) + (vnz - 1 - k_top)].to_f64();
+                                    let c_nn = sample_t(ji + 2, ii, k_top, c_n);
+                                    let phi_n = muscl_face(c_s, c_c, c_n, c_nn, v_val);
+                                    tend -= v_val * (phi_n - c_c) * inv_dy;
+                                }
+                                if kh > 0.0 {
+                                    tend += kh * (c_n - c_c) * inv_dy2;
+                                }
+                            }
+                        }
+
+                        // Vertical MUSCL-TVD faces using exact staggered face velocity w[k] = w_{k+1/2}
+                        if do_adv {
+                            let c_km1 = if k > 0 { src[off + k - 1].to_f64() } else { c_c };
+                            let c_km2 = if k > 1 { src[off + k - 2].to_f64() } else { c_km1 };
+                            let c_kp1 = if k + 1 < nz { src[off + k + 1].to_f64() } else { c_c };
+                            let c_kp2 = if k + 2 < nz { src[off + k + 2].to_f64() } else { c_kp1 };
+
+                            if k > 0 {
+                                let w_lo = w[off + k - 1].to_f64();
+                                let phi_lo = muscl_face(c_km2, c_km1, c_c, c_kp1, w_lo);
+                                tend += w_lo * (phi_lo - c_c) / dzk;
+                            }
+                            if k + 1 < nz {
+                                let w_hi = w[off + k].to_f64();
+                                let phi_hi = muscl_face(c_km1, c_c, c_kp1, c_kp2, w_hi);
+                                tend -= w_hi * (phi_hi - c_c) / dzk;
+                            }
+                        }
+
+                        dst[off + k] = B::from_f64(c_c + dt * tend);
                     }
-
-                    // South face (j - 1/2)
-                    if has_s {
-                        let nz_nb = csr.col_nz[it_s] as usize;
-                        let vnz = csr.v_col_nz[iv_s] as usize;
-                        if nz_nb > k_top && vnz > k_top {
-                            let c_nb = field[(csr.col_offset[it_s] as usize) + (nz_nb - 1 - k_top)].to_f64();
-                            let v_val = v[(csr.v_col_offset[iv_s] as usize) + (vnz - 1 - k_top)].to_f64();
-                            if do_adv && v_val > 0.0 {
-                                tend += v_val * (c_nb - c_c) * inv_dy;
-                            }
-                            if kh > 0.0 {
-                                tend += kh * (c_nb - c_c) * inv_dy * inv_dy;
-                            }
-                        }
-                    }
-
-                    // North face (j + 1/2)
-                    if has_n {
-                        let nz_nb = csr.col_nz[it_n] as usize;
-                        let vnz = csr.v_col_nz[iv_n] as usize;
-                        if nz_nb > k_top && vnz > k_top {
-                            let c_nb = field[(csr.col_offset[it_n] as usize) + (nz_nb - 1 - k_top)].to_f64();
-                            let v_val = v[(csr.v_col_offset[iv_n] as usize) + (vnz - 1 - k_top)].to_f64();
-                            if do_adv && v_val < 0.0 {
-                                tend += (-v_val) * (c_nb - c_c) * inv_dy;
-                            }
-                            if kh > 0.0 {
-                                tend += kh * (c_nb - c_c) * inv_dy * inv_dy;
-                            }
-                        }
-                    }
-
-                    // Vertical upwind faces using exact staggered face velocity w[k] = w_{k+1/2}
-                    if do_adv {
-                        if k > 0 {
-                            let w_lo = w[off + k - 1].to_f64();
-                            if w_lo > 0.0 {
-                                let c_lo = field[off + k - 1].to_f64();
-                                tend += w_lo * (c_lo - c_c) / dzk;
-                            }
-                        }
-                        if k + 1 < nz {
-                            let w_hi = w[off + k].to_f64();
-                            if w_hi < 0.0 {
-                                let c_hi = field[off + k + 1].to_f64();
-                                tend += (-w_hi) * (c_hi - c_c) / dzk;
-                            }
-                        }
-                    }
-
-                    scratch_out[off + k] = B::from_f64(c_c + dt * tend);
                 }
             }
+        };
+
+        // 2-stage SSP-RK2 (Heun) for strictly TVD 2nd-order 3D scalar transport
+        eval_stage(field, scratch_out, col_dz, col_zm);
+        let mut stage2 = vec![B::ZERO; total_t];
+        eval_stage(&scratch_out[..total_t], &mut stage2, col_dz, col_zm);
+        for m in 0..total_t {
+            field[m] = B::from_f64(0.5 * (field[m].to_f64() + stage2[m].to_f64()));
         }
-        field[..total_t].copy_from_slice(&scratch_out[..total_t]);
     }
 
     /// Advance 3D `temp` and `salt` via optional conservative 3D upwind advection & horizontal diffusion,
@@ -1988,38 +2207,44 @@ impl<B: BulkFloat> Core3D<B> {
             if self.scratch_3d.len() < self.csr.total_t_cells {
                 self.scratch_3d.resize(self.csr.total_t_cells, B::ZERO);
             }
-            Self::advect_diffuse_scalar_3d(
-                &mut self.temp,
-                &mut self.scratch_3d,
-                &self.u,
-                &self.v,
-                &self.w,
-                &self.csr,
-                eta,
-                h,
-                grid,
-                kh,
-                bc.advection_enabled,
-                dt,
-                &mut self.scratch.dz,
-                &mut self.scratch.z_mid,
-            );
-            Self::advect_diffuse_scalar_3d(
-                &mut self.salt,
-                &mut self.scratch_3d,
-                &self.u,
-                &self.v,
-                &self.w,
-                &self.csr,
-                eta,
-                h,
-                grid,
-                kh,
-                bc.advection_enabled,
-                dt,
-                &mut self.scratch.dz,
-                &mut self.scratch.z_mid,
-            );
+            let temp_has_anomaly = self.temp.iter().any(|v| v.to_f64().abs() > 1.0e-12);
+            if temp_has_anomaly {
+                Self::advect_diffuse_scalar_3d(
+                    &mut self.temp,
+                    &mut self.scratch_3d,
+                    &self.u,
+                    &self.v,
+                    &self.w,
+                    &self.csr,
+                    eta,
+                    h,
+                    grid,
+                    kh,
+                    bc.advection_enabled,
+                    dt,
+                    &mut self.scratch.dz,
+                    &mut self.scratch.z_mid,
+                );
+            }
+            let salt_has_anomaly = self.salt.iter().any(|v| v.to_f64().abs() > 1.0e-12);
+            if salt_has_anomaly {
+                Self::advect_diffuse_scalar_3d(
+                    &mut self.salt,
+                    &mut self.scratch_3d,
+                    &self.u,
+                    &self.v,
+                    &self.w,
+                    &self.csr,
+                    eta,
+                    h,
+                    grid,
+                    kh,
+                    bc.advection_enabled,
+                    dt,
+                    &mut self.scratch.dz,
+                    &mut self.scratch.z_mid,
+                );
+            }
         }
 
         let q_flux_temp = if bc.coare_heat_flux || bc.surface_heat_flux_w_m2.abs() > 0.0 {

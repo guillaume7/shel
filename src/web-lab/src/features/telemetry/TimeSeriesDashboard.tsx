@@ -455,8 +455,8 @@ export function TimeSeriesDashboard({
                   <MetricCard
                     label={
                       h3.analyticalCylinder
-                        ? `H = KE/APE (Bu=${h3.analyticalCylinder.burgerNumber.toFixed(2)}, Rd=${(h3.analyticalCylinder.rdM / 1000).toFixed(2)}km)`
-                        : 'KE / APE Ratio (H)'
+                        ? `Θ = KE/APE (Bu=${h3.analyticalCylinder.burgerNumber.toFixed(2)}, Rd=${(h3.analyticalCylinder.rdM / 1000).toFixed(2)}km)`
+                        : 'KE / APE Ratio (Θ)'
                     }
                     value={tartinvilleRatioH.toFixed(3)}
                     unit={tartinvilleRatioH > 0.02 ? `n≈${Math.sqrt(2 / tartinvilleRatioH).toFixed(1)}` : ''}

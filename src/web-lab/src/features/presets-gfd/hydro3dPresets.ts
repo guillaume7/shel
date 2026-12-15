@@ -236,7 +236,7 @@ export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig 
     id: 'tartinville-1998-freshwater-cylinder',
     name: 'Tartinville et al. (1998): 3D Freshwater Cylinder (NOMADS)',
     description:
-      'Exact 3D NOMADS coastal intercomparison from Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998, Appl. Math. Modelling 22:165–182): a 10 m deep, 3 km radius freshwater cylinder (S(r) = 1.1(r/R₀)⁸ + 33.75 psu in S_amb = 34.85 psu; linear EOS ρ = 1025 + 0.78(S − 33.75) kg/m³; R_d = 2.49 km, Bu = 0.69) in a 30×30 km (+4-cell relaxation), 20 m deep, 20-layer basin at 52°N (f₀ = 1.15×10⁻⁴ s⁻¹) with zero wind and zero bottom drag. Tracks near-inertial APE↔KE pulsing, H = KE/APE instability scaling (n ∝ √2 H⁻¹/²), and diapycnal RPE mixing.',
+      'Exact 3D NOMADS coastal intercomparison from Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998, Appl. Math. Modelling 22:165–182): a 10 m deep, 3 km radius freshwater cylinder (S(r) = 1.1(r/R₀)⁸ + 33.75 psu in S_amb = 34.85 psu; linear EOS ρ = 1025 + 0.78(S − 33.75) kg/m³; R_d = 2.49 km, Bu = 0.69) in a 30×30 km (+4-cell relaxation), 20 m deep, 20-layer basin at 52°N (f₀ = 1.15×10⁻⁴ s⁻¹) with zero wind, zero bottom drag, and zero explicit viscosity/diffusivity. Driven by conservative 3D MUSCL-TVD (MC) + SSP-RK2 momentum and salinity advection, tracking near-inertial APE↔KE pulsing, Θ = KE/APE instability scaling (n ∝ √(2/Θ)), and diapycnal RPE mixing.',
     grid: { nx: 38, ny: 38, dx: 1000, dy: 1000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 60, numSteps: 8640, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
@@ -263,7 +263,7 @@ export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig 
       precisionMode: 'mixed_f64_f32',
       csrActiveWaterPacking: true,
       barotropicCoupling: false,
-      horizontalViscosityNu: 1.0,
+      horizontalViscosityNu: 0.0,
       momentumAdvection3d: true,
       verticalGrid: {
         kind: 'sigma',
@@ -274,9 +274,9 @@ export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig 
       },
       verticalMixing: {
         scheme: 'constant',
-        nuV0: 1.0e-5,
-        nuVMax: 1.0e-5,
-        kvBg: 1.0e-6,
+        nuV0: 0.0,
+        nuVMax: 0.0,
+        kvBg: 0.0,
         implicitThomasVertical: true,
       },
       baroclinic3D: {

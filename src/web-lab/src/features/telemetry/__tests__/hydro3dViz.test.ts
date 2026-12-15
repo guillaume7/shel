@@ -328,7 +328,7 @@ describe('Wave 8 v3.1 — 3D Baroclinic Layer, Vertical Slice, Isosurface & 3D V
     );
     expect(html).toContain('3D APE');
     expect(html).toContain('3D RPE Mixing');
-    expect(html).toContain('H = KE/APE');
+    expect(html).toContain('Θ = KE/APE');
     expect(html).toContain('3D Baroclinic Energetics: APE(t), KE(t), ΔRPE(t)');
     expect(html).toContain('Reference Potential Energy RPE(t)');
   });

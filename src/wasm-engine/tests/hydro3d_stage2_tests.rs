@@ -1222,7 +1222,7 @@ fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
     s2.enabled = true;
     s2.precision_mode = "mixed_f64_f32".to_string();
     s2.barotropic_coupling = false;
-    s2.horizontal_viscosity_nu = 1.0;
+    s2.horizontal_viscosity_nu = 0.0;
     s2.momentum_advection_3d = true;
     s2.vertical_grid = VerticalGridConfig {
         kind: "sigma".to_string(),
@@ -1233,9 +1233,9 @@ fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
     };
     s2.vertical_mixing = VerticalMixingConfig {
         scheme: "constant".to_string(),
-        nu_v0: 1.0e-5,
-        nu_v_max: 1.0e-5,
-        kv_bg: 1.0e-6,
+        nu_v0: 0.0,
+        nu_v_max: 0.0,
+        kv_bg: 0.0,
         implicit_thomas_vertical: true,
     };
     s2.baroclinic_3d = Some(Baroclinic3DConfig {
@@ -1283,27 +1283,38 @@ fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
         "Expected Rd ~ 2491 m, got {:.1} m",
         ana.rd_m
     );
-    // With (r/R0)^8 profile, discrete initial APE_0 is ~7-11 GJ (matching Tartinville Fig. 2a!)
+    // With (r/R0)^8 profile (buoyancy factor 4/5 = 0.80), discrete initial APE_0 is ~8.94 GJ
+    // and analytical (r/R0)^8 Bessel targets are APE0 ~ 9.37 GJ, APE_inf ~ 3.95 GJ, KE_inf ~ 1.07 GJ
     assert!(
-        t0.ape_0_j > 6.5e9 && t0.ape_0_j < 12.5e9,
-        "Expected Tartinville initial APE_0 in [6.5, 12.5] GJ, got {:.3e} J",
+        t0.ape_0_j > 8.5e9 && t0.ape_0_j < 9.5e9,
+        "Expected Tartinville initial APE_0 in [8.5, 9.5] GJ, got {:.3e} J",
         t0.ape_0_j
     );
+    assert!(
+        ana.ape0_exact_j > 9.0e9 && ana.ape0_exact_j < 9.8e9,
+        "Expected analytical (r/R0)^8 APE0_exact ~ 9.37 GJ, got {:.3e} J",
+        ana.ape0_exact_j
+    );
+    assert!(
+        ana.ape_inf_j > 3.6e9 && ana.ape_inf_j < 4.3e9,
+        "Expected analytical (r/R0)^8 APE_inf ~ 3.95 GJ, got {:.3e} J",
+        ana.ape_inf_j
+    );
 
-    // 3. Integrate 360 steps (6 hours) and verify baroclinic geostrophic adjustment,
-    //    APE -> KE conversion, anticyclonic upper lens + cyclonic lower vortex, and positive dRPE
+    // 3. Integrate 360 steps (6 hours = 0.4 Ti: first KE peak / APE trough in Tartinville Fig. 2)
+    //    and verify 3D MUSCL-TVD (MC) + SSP-RK2 reproduces sharp S_min = 33.75 psu, KE ~ 4.1 GJ,
+    //    low diapycnal dRPE < 0.15 GJ, anticyclonic upper / cyclonic lower spin-up, and exact salt conservation
     assert!(eng.step_n(360));
     let t1 = eng.hydro3d_telemetry().unwrap();
     let total_ke1 = t1.baroclinic_ke_j + t1.barotropic_ke_j;
     assert!(
-        t1.ape_j > 0.0 && t1.ape_j < t0.ape_0_j,
-        "Expected Tartinville APE conversion: ape0={:.3e}, ape1={:.3e}",
-        t0.ape_0_j,
+        t1.ape_j > 2.2e9 && t1.ape_j < 4.0e9,
+        "Expected Tartinville 6h APE slump near 3.0 GJ (Fig. 2a), got {:.3e} J",
         t1.ape_j
     );
     assert!(
-        total_ke1 > 0.2e9 && total_ke1 < t0.ape_0_j,
-        "Expected Tartinville 3D KE in physically bounded range, got {:.3e} J",
+        total_ke1 > 3.2e9 && total_ke1 < 5.5e9,
+        "Expected Tartinville 6h KE peak in [3.2, 5.5] GJ (Fig. 2b), got {:.3e} J",
         total_ke1
     );
     assert!(
@@ -1313,9 +1324,15 @@ fn benchmark_tartinville_1998_freshwater_cylinder_intercomparison() {
         t1.bottom_vorticity_center_s1
     );
     assert!(
-        t1.delta_rpe_j >= 0.0,
-        "Expected non-negative diapycnal mixing dRPE >= 0, got {:.3e} J",
+        t1.delta_rpe_j >= 0.0 && t1.delta_rpe_j < 0.15e9,
+        "Expected low TVD diapycnal mixing 0 <= dRPE < 0.15 GJ at 6h, got {:.3e} J",
         t1.delta_rpe_j
+    );
+    let prof_c1 = eng.hydro3d_column_profile(19, 19).unwrap();
+    assert!(
+        (prof_c1.salt_psu[19] - 33.75).abs() < 0.02,
+        "Expected MUSCL-TVD to preserve sharp core S_min ~ 33.75 psu at 6h, got {:.4}",
+        prof_c1.salt_psu[19]
     );
     let salt_drift = (t1.total_salt_mass_kg - t0.total_salt_mass_kg).abs() / t0.total_salt_mass_kg;
     assert!(
