@@ -336,9 +336,9 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     id: 'b1-von-karman-sustained',
     name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 300)',
     description:
-      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 10 m, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 5th-order Beckers MP5 + SSP-RK3 upstream dye rake.',
+      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 2.5 m, Fr = 0.10, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 5-needle wind-tunnel smoke rake advected by 5th-order Beckers MP5 + SSP-RK3.',
     grid: { nx: 256, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 0.1, numSteps: 8000, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
+    time: { dt: 0.18, numSteps: 28000, asselinNu: 0.06, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1033.0,
@@ -367,26 +367,69 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
     bathymetry: {
       preset: 'island',
-      params: { depth0: 10.0, radius: 48.0, x0: 200.0, y0: 194.0, land_value: -99 },
+      params: { depth0: 2.5, radius: 48.0, x0: 200.0, y0: 196.0, land_value: -99 },
     },
     initialElevation: { preset: 'flat', params: { eta0: 0 } },
     initialVelocity: { preset: 'uniform_jet', params: { u0: 0.5, v0: 0.0 } },
     tracer: {
       enabled: true,
-      diffusivityK: 0.02,
+      diffusivityK: 0.002,
       initPreset: 'stripe',
       advectionScheme: 'mp5',
-      params: { c0: 1.0, width: 24.0, x_offset: -392.0, y_offset: 0.0 },
+      params: { c0: 0.0, width: 8.0, x_offset: -392.0, y_offset: 0.0 },
     },
     dyeEmitters: [
+      // 6-needle non-stagnating wind-tunnel dye rake (Taneda / Van Dyke style):
+      // 1 & 2. Twin fast-flow separation-shoulder ports (+-1.17 R, zero nose stagnation hotspot)
       {
         enabled: true,
-        kind: 'vertical_line',
-        xMeters: 120.0,
-        yMeters: 194.0,
-        halfLengthM: 56.0,
-        radiusM: 8.0,
+        kind: 'point',
+        xMeters: 196.0,
+        yMeters: 252.0,
+        radiusM: 3.4,
         concentration: 1.0,
+      },
+      {
+        enabled: true,
+        kind: 'point',
+        xMeters: 196.0,
+        yMeters: 140.0,
+        radiusM: 3.4,
+        concentration: 1.0,
+      },
+      // 3 & 4. Upper/lower front-quadrant needles (+-0.46 R) -> wrap tightly into inner vortex spirals
+      {
+        enabled: true,
+        kind: 'point',
+        xMeters: 132.0,
+        yMeters: 218.0,
+        radiusM: 3.0,
+        concentration: 0.85,
+      },
+      {
+        enabled: true,
+        kind: 'point',
+        xMeters: 132.0,
+        yMeters: 174.0,
+        radiusM: 3.0,
+        concentration: 0.85,
+      },
+      // 5 & 6. Outer meandering-envelope needles (+-1.83 R) -> frame smooth wake undulations
+      {
+        enabled: true,
+        kind: 'point',
+        xMeters: 132.0,
+        yMeters: 284.0,
+        radiusM: 2.6,
+        concentration: 0.55,
+      },
+      {
+        enabled: true,
+        kind: 'point',
+        xMeters: 132.0,
+        yMeters: 108.0,
+        radiusM: 2.6,
+        concentration: 0.55,
       },
     ],
     rhsDiagnostics: {
