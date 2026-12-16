@@ -253,6 +253,9 @@ export interface Hydro3DTelemetrySummary {
   surfaceVorticityCenterS1: number;
   bottomVorticityCenterS1: number;
   analyticalCylinder?: CylinderAdjustmentAnalyticalSummary;
+  nonHydrostaticEnabled?: boolean;
+  nhLastIters?: number;
+  nhLastDivLinf?: number;
 }
 
 export interface FrameEvent {

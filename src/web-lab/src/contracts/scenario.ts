@@ -421,6 +421,8 @@ export interface Stage2ConfigV3 {
   advectionOrder3d?: 1 | 2 | 3 | 5;
   /** C-grid 3D Coriolis horizontal interpolation order: 2 (bilinear, default) or 4 (4th-order skew-symmetric Kronecker) */
   coriolisOrder3d?: 2 | 4;
+  /** Opt-in Full 3D/2DV Non-Hydrostatic Fractional-Step Solver (prognostic w* + Line-PCG 3D Poisson q) */
+  nonHydrostatic?: boolean;
 }
 
 export interface ScenarioConfigV2Extensions {

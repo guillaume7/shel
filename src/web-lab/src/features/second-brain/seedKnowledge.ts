@@ -1121,6 +1121,28 @@ $$\\left(1 - \\frac{H_u^2}{3}\\frac{\\partial^2}{\\partial x^2}\\right)\\frac{\\
 - Solved in $O(N_x N_y)$ via the direct Thomas algorithm with zero pivoting and zero overhead when disabled.
 - Balances nonlinear steepening ($u\\partial_x u$) on the **KdV Solitary Wave** preset (\`w9-boussinesq-soliton\`) so $\\eta = A\\operatorname{sech}^2(\\kappa(x - x_0 - c_s t))$ travels coherently. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]].`,
   },
+  {
+    id: 'numerics/nonhydrostatic-3d-poisson-line-pcg',
+    title: 'Full 3D/2DV Non-Hydrostatic Solver (Marshall 1997 Line-PCG)',
+    category: 'numerics',
+    tags: ['non-hydrostatic', 'poisson', 'line-pcg', 'lock-exchange', 'kelvin-helmholtz', 'mitgcm'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Full 3D/2DV Non-Hydrostatic Pressure-Projection Solver
+
+When $\\Delta x \\sim \\Delta z$ (e.g., high-resolution 2DV lock-exchange tanks or steep internal wave breaking), the hydrostatic approximation drops $Dw/Dt$ and produces unphysical grid-scale $2\\Delta x$ vertical chimneys instead of rolling Kelvin–Helmholtz billows.
+
+## Marshall et al. (1997) Pressure Split ($p = p_h + q$)
+
+Enabling \`stage2.nonHydrostatic = true\` activates SHEL's full 3D/2DV fractional-step solver in \`hydro3d.rs\`:
+1. **Prognostic $w^*$:** Advances vertical face velocity $w_{k+1/2}$ via Beckers \`U5\` unsplit 3D \`SSP-RK3\` + horizontal Laplacian + SPD 1D implicit Thomas vertical viscosity.
+2. **Exact Symmetric Finite-Volume 3D Poisson Solve:** Solves $A\\phi = -\\nabla_{3D}\\cdot\\mathbf{u}^*$ ($\\phi = (\\Delta t/\\rho_0)q$) using a cache-local **vertical-line-preconditioned Conjugate Gradient (Line-PCG)** solver (\`NhCellStencil\`, zero per-step heap allocations) that removes $\\Delta z \\ll \\Delta x$ stiffness in one Thomas sweep per iteration.
+3. **Exact 3D Projection:** Updates $(u,v,w)^{n+1} = (u^*,v^*,w^*) - \\nabla_{3D}\\phi$, maintaining $|\\nabla_{3D}\\cdot\\mathbf{u}|_\\infty < 10^{-5}\\text{ s}^{-1}$ and global salt conservation $\\sim 5\\times 10^{-10}$.
+
+Try the **2DV Non-Hydrostatic Lock-Exchange (144×3×44, K–H Billows)** preset (\`w9-lock-exchange-kh-nonhydrostatic\`) and toggle **Hydrostatic vs. Full Non-Hydrostatic** in \`1. Model Builder\`. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]] and [[science/rpe-ape-baroclinic-energetics]].`,
+  },
 ];
 
 /**

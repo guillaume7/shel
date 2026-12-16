@@ -30,6 +30,7 @@ export {
   createEstuarineSaltWedgePreset,
   createInternalTideRidgePreset,
   createLockExchangeIlicakPreset,
+  createLockExchangeNonHydrostaticKHPreset,
   createMatsunoGillPreset,
   createPlanetaryRossbyPreset,
   createRiverPlumeYankovskyPreset,

@@ -435,6 +435,33 @@ function renderMotif(kind: ThumbnailVisualKind, accent: string) {
         </g>
       );
 
+    case 'lock-exchange-kh':
+      return (
+        <g>
+          {/* High-res non-hydrostatic lock-exchange with curling Kelvin-Helmholtz billows! */}
+          <rect x="0" y="18" width="280" height="106" fill="#0f172a" />
+          {/* Dense cold/salty lower current advancing right with raised nose */}
+          <path
+            d="M 0 18 L 42 18 C 52 46, 62 56, 86 58 C 102 44, 116 48, 118 66 C 122 50, 140 50, 144 68 C 150 52, 168 54, 174 72 C 184 64, 206 72, 232 82 C 246 88, 250 116, 232 124 L 0 124 Z"
+            fill="#0284c7"
+            fillOpacity="0.58"
+            stroke="#38bdf8"
+            strokeWidth="2"
+          />
+          {/* Buoyant warm upper current advancing left */}
+          <path
+            d="M 280 124 L 232 124 C 250 116, 246 88, 232 82 C 206 72, 184 64, 174 72 C 168 54, 150 52, 144 68 C 140 50, 122 50, 118 66 C 116 48, 102 44, 86 58 C 62 56, 52 46, 42 18 L 280 18 Z"
+            fill="#fb923c"
+            fillOpacity="0.32"
+          />
+          {/* Rolling K-H billow vortex spirals along the shear interface */}
+          <circle cx="102" cy="59" r="9" fill="none" stroke="#fde047" strokeWidth="1.6" strokeDasharray="16 5" />
+          <circle cx="136" cy="64" r="10" fill="none" stroke="#fde047" strokeWidth="1.8" strokeDasharray="18 5" />
+          <circle cx="168" cy="70" r="9" fill="none" stroke="#fde047" strokeWidth="1.6" strokeDasharray="16 5" />
+          <circle cx="198" cy="79" r="7.5" fill="none" stroke="#7dd3fc" strokeWidth="1.5" strokeDasharray="14 4" />
+        </g>
+      );
+
     case 'ekman-pumping':
       return (
         <g>

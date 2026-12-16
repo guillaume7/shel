@@ -31,13 +31,13 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
     initSync({ module: wasmBytes });
   });
 
-  it('exports 14 distinct presets across both Wave 9 packs with rich teaches metadata', () => {
+  it('exports 15 distinct presets across both Wave 9 packs with rich teaches metadata', () => {
     expect(GFD_WAVES_VORTICES_PRESETS).toHaveLength(7);
-    expect(GFD_STRATIFIED_3D_PRESETS).toHaveLength(7);
-    expect(ALL_WAVE9_PRESETS).toHaveLength(14);
+    expect(GFD_STRATIFIED_3D_PRESETS).toHaveLength(8);
+    expect(ALL_WAVE9_PRESETS).toHaveLength(15);
 
     const ids = new Set(ALL_WAVE9_PRESETS.map((p) => p.id));
-    expect(ids.size).toBe(14);
+    expect(ids.size).toBe(15);
 
     for (const preset of ALL_WAVE9_PRESETS) {
       expect(preset.schemaVersion).toBe('shel-scenario/v1');
@@ -55,7 +55,7 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
     expect(packs[0].id).toBe(GFD_WAVES_VORTICES_PACK_ID);
     expect(packs[0].presets).toHaveLength(7);
     expect(packs[1].id).toBe(GFD_STRATIFIED_3D_PACK_ID);
-    expect(packs[1].presets).toHaveLength(7);
+    expect(packs[1].presets).toHaveLength(8);
     unreg();
     expect(reg.listPresetPacks()).toHaveLength(0);
   });

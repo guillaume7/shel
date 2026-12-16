@@ -93,7 +93,8 @@ export function TelemetryLabWorkspace({
   onEditScenario,
   externalControllerRef,
 }: TelemetryLabWorkspaceProps) {
-  const [layout, setLayout] = useState<WorkspaceLayout>('split');
+  const is2dvTank = Boolean(scenario.stage2?.enabled && scenario.grid.ny <= 8);
+  const [layout, setLayout] = useState<WorkspaceLayout>(() => (is2dvTank ? '2d' : 'split'));
   const [activeDrawer, setActiveDrawer] = useState<ActiveSideDrawer>('none');
   const [perturbMode, setPerturbMode] = useState<InteractiveToolMode>('inspect');
   const [perturbSettings] = useState<PerturbToolSettings>(() =>
@@ -113,15 +114,31 @@ export function TelemetryLabWorkspace({
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(2);
   const [active2DField, setActive2DField] = useState<FieldKey>('eta');
   const [active3DField, setActive3DField] = useState<FieldKey>('eta');
-  const defaultHydro3dProp: Hydro3DPropertyKey =
-    scenario.stage2?.baroclinic3D?.initial3dPreset === 'tartinville_cylinder' ? 'salt' : 'temp';
+  const resolveDefaultHydro3dProp = (sc: ScenarioConfig): Hydro3DPropertyKey => {
+    const bc = sc.stage2?.baroclinic3D;
+    if (!bc) return 'temp';
+    if (bc.initial3dPreset === 'tartinville_cylinder') return 'salt';
+    const hasTemp = Math.abs(bc.tempStratDeltaC ?? 0) > 1e-6 || Math.abs(bc.vortexDeltaTC ?? 0) > 1e-6;
+    const hasSalt = Math.abs(bc.saltStratDeltaPsu ?? 0) > 1e-6;
+    return !hasTemp && hasSalt ? 'salt' : 'temp';
+  };
+  const defaultHydro3dProp: Hydro3DPropertyKey = resolveDefaultHydro3dProp(scenario);
   const [hydro3d2DProp, setHydro3d2DProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
   const [hydro3d3DColorProp, setHydro3d3DColorProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
   const [hydro3d3DIsoProp, setHydro3d3DIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
   const [hydro3dLayerK, setHydro3dLayerK] = useState<number>(() =>
     Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
   );
-  const [sharedTransect, setSharedTransect] = useState<TransectEndpoints | null>(null);
+  const [sharedTransect, setSharedTransect] = useState<TransectEndpoints | null>(() =>
+    is2dvTank
+      ? {
+          x0: 0,
+          y0: (scenario.grid.ny - 1) * 0.5,
+          x1: Math.max(1, scenario.grid.nx - 1),
+          y1: (scenario.grid.ny - 1) * 0.5,
+        }
+      : null,
+  );
   const [layers, setLayers] = useState<Map2DLayerFlags>({
     quivers: true,
     streamlines: false,
@@ -287,16 +304,25 @@ export function TelemetryLabWorkspace({
     workerClient.setActiveFields(activeFields);
   }, [activeFields, workerClient]);
 
-  // Reset 3D vertical layer to surface, default salinity/temp property, and clear transect when scenario changes
+  // Reset 3D vertical layer, default salinity/temp property, and auto-focus X-Z Hero section for 2DV tanks
   useEffect(() => {
     setHydro3dLayerK(Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1));
-    const nextProp: Hydro3DPropertyKey =
-      scenario.stage2?.baroclinic3D?.initial3dPreset === 'tartinville_cylinder' ? 'salt' : 'temp';
+    const nextProp = resolveDefaultHydro3dProp(scenario);
     setHydro3d2DProp(nextProp);
     setHydro3d3DColorProp(nextProp);
-    setSharedTransect(null);
+    if (scenario.stage2?.enabled && scenario.grid.ny <= 8) {
+      const midY = (scenario.grid.ny - 1) * 0.5;
+      setSharedTransect({ x0: 0, y0: midY, x1: Math.max(1, scenario.grid.nx - 1), y1: midY });
+      setLayout('2d');
+    } else {
+      setSharedTransect(null);
+      setLayout('split');
+    }
   }, [
     scenario.id,
+    scenario.grid.nx,
+    scenario.grid.ny,
+    scenario.stage2?.enabled,
     scenario.stage2?.baroclinic3D?.initial3dPreset,
     scenario.stage2?.verticalGrid?.nz,
   ]);

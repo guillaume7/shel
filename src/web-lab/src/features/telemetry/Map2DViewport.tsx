@@ -264,9 +264,25 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     );
     const [draggingTransect, setDraggingTransect] = useState(false);
     const [exaggerateTransectEta, setExaggerateTransectEta] = useState(true);
+    const [verticalHeroMode, setVerticalHeroMode] = useState<boolean>(
+      () => hydro3dEnabled && ny <= 8,
+    );
     const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
     const [activeLayer2D, setActiveLayer2D] = useState<1 | 2>(1);
     const twoLayerEnabled = Boolean(scenario.twoLayer?.enabled);
+
+    // Auto-focus full-height X-Z vertical section on 2DV tanks (ny <= 8, e.g. Non-Hydrostatic Lock Exchange, Salt Wedge, Internal Tide)
+    useEffect(() => {
+      if (hydro3dEnabled && ny <= 8) {
+        const midY = (ny - 1) * 0.5;
+        setTransect({ x0: 0, y0: midY, x1: Math.max(1, nx - 1), y1: midY });
+        setVerticalHeroMode(true);
+      } else {
+        setVerticalHeroMode(false);
+      }
+      // Only re-trigger when switching scenario / dimensionality
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hydro3dEnabled, ny, nx, scenario.id]);
 
     // Keep layer selection synced when 2-layer mode toggles or user selects a layer-specific field
     useEffect(() => {
@@ -1061,9 +1077,10 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       });
     }, [activeData, bathymetry, dx, dy, frame, nx, ny, transect, wetMask]);
 
-    // Live 2D Vertical Cross-Section computation (3D hydrostatic/baroclinic models)
+    // Live 2D Vertical Cross-Section computation (3D hydrostatic/non-hydrostatic models)
     const verticalSlice2D = useMemo(() => {
       if (!hydro3dEnabled || !transect || !hydro3dVol) return null;
+      const sliceSamples = Math.min(200, Math.max(80, nx));
       return sampleHydro3DVerticalSlice2D(
         hydro3dVol,
         activeHydro3dProp,
@@ -1073,7 +1090,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         dx,
         dy,
         transect,
-        72,
+        sliceSamples,
       );
     }, [
       activeHydro3dProp,
@@ -1083,9 +1100,18 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       frame?.fields.eta,
       hydro3dEnabled,
       hydro3dVol,
+      nx,
       staticMask,
       transect,
     ]);
+
+    const nonHydrostaticBadge = useMemo(() => {
+      const t3d = frame?.hydro3dTelemetry;
+      if (!t3d?.nonHydrostaticEnabled) return undefined;
+      const iters = t3d.nhLastIters ?? 0;
+      const div = t3d.nhLastDivLinf ?? 0;
+      return `NH Line-PCG · ${iters} iters · div ${formatScientific(div, 1)} s⁻¹`;
+    }, [frame?.hydro3dTelemetry]);
 
     const handleSetAxisSlice = useCallback(
       (axis: 'xz' | 'yz') => {
@@ -1399,10 +1425,14 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           </span>
         </div>
 
-        {/* Main Canvas Viewport Area */}
+        {/* Main Canvas Viewport Area (hidden when full-height 2DV X-Z Hero View is active) */}
         <div
           ref={containerRef}
-          className={`relative flex ${transect ? 'min-h-[130px]' : 'min-h-[200px]'} flex-1 items-center justify-center overflow-hidden bg-slate-950 p-1.5`}
+          className={
+            hydro3dEnabled && verticalHeroMode && verticalSlice2D
+              ? 'hidden'
+              : `relative flex ${transect ? 'min-h-[130px]' : 'min-h-[200px]'} flex-1 items-center justify-center overflow-hidden bg-slate-950 p-1.5`
+          }
         >
           <div
             className="relative shadow-2xl ring-1 ring-slate-700/80"
@@ -1506,7 +1536,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           )}
         </div>
 
-        {/* Inline Live 2D Vertical Cross-Section (3D models) OR 1D Cross-Section (2D models) */}
+        {/* Inline Live 2D Vertical Cross-Section (3D models, supports full-height X-Z Hero Mode) OR 1D Cross-Section */}
         {hydro3dEnabled && verticalSlice2D ? (
           <VerticalSlice2DPanel
             slice={verticalSlice2D}
@@ -1515,9 +1545,15 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             rangeMin={computedRange.min}
             rangeMax={computedRange.max}
             activeLayerK={activeHydro3dLayerK}
+            expanded={verticalHeroMode}
+            onToggleExpanded={() => setVerticalHeroMode((prev) => !prev)}
+            nonHydrostaticBadge={nonHydrostaticBadge}
             onSelectLayerK={setActiveHydro3dLayerK}
             onPresetAxis={handleSetAxisSlice}
-            onClose={() => setTransect(null)}
+            onClose={() => {
+              setVerticalHeroMode(false);
+              setTransect(null);
+            }}
           />
         ) : transect && transectResult ? (
           <div className="border-t border-slate-800 bg-slate-950/90 px-2.5 py-2">

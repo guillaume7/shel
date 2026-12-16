@@ -641,6 +641,47 @@ export function PhysicsForcingKit({
               </div>
             </div>
 
+            {/* Non-Hydrostatic 3D/2DV Poisson Pressure Projection Toggle */}
+            <div className="space-y-1.5 border-t border-cyan-500/20 pt-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-200">Vertical Pressure Closure</span>
+                <span className="font-mono text-[10px] text-amber-300">
+                  {s2.nonHydrostatic ? 'Full Non-Hydrostatic (Line-PCG q)' : 'Hydrostatic (∂p/∂z = −ρg)'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-shel-handle="builder.stage2-hydrostatic"
+                  onClick={() => updateStage2({ nonHydrostatic: false })}
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    !s2.nonHydrostatic
+                      ? 'border-cyan-400 bg-cyan-500/25 text-white shadow-sm'
+                      : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  Hydrostatic (Diagnostic w)
+                </button>
+                <button
+                  type="button"
+                  data-shel-handle="builder.stage2-nonhydrostatic"
+                  onClick={() => updateStage2({ nonHydrostatic: true })}
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    s2.nonHydrostatic
+                      ? 'border-amber-400 bg-amber-500/25 text-white shadow-sm'
+                      : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  Full Non-Hydrostatic (3D Poisson q)
+                </button>
+              </div>
+              <p className="text-[10px] leading-relaxed text-slate-400">
+                {s2.nonHydrostatic
+                  ? 'Prognostic vertical momentum w* + Line-PCG 3D Poisson projection q (Marshall et al. 1997) resolving overturning Kelvin–Helmholtz billows & breaking internal waves.'
+                  : 'Classical hydrostatic approximation (Dw/Dt = 0); toggle Non-Hydrostatic ON for fine-aspect-ratio (Δx ~ Δz) overturning plumes and billows.'}
+              </p>
+            </div>
+
             {/* 3D Momentum Advection & Explicit Diffusion Knobs */}
             <div className="grid grid-cols-1 gap-2 border-t border-cyan-500/20 pt-2 sm:grid-cols-3">
               <label className="flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-[11px] text-slate-200">

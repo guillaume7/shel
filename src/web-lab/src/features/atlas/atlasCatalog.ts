@@ -40,6 +40,7 @@ export type ThumbnailVisualKind =
   | 'kdv-soliton'
   | 'coastal-upwelling'
   | 'lock-exchange'
+  | 'lock-exchange-kh'
   | 'ekman-pumping'
   | 'dome-overflow'
   | 'river-plume'
@@ -122,7 +123,13 @@ const ENTRY_META: Record<string, EntryMetaOverride> = {
   'w9-bickley-kh-jet': { topic: 'vortices-instability', visualKind: 'bickley-jet', code: 'BICKLEY', isNewV4: true },
   'w9-vortex-merger': { topic: 'vortices-instability', visualKind: 'vortex-merger', code: 'MERGER', isNewV4: true },
   'w9-boussinesq-soliton': { topic: 'shocks-solitons', visualKind: 'kdv-soliton', code: 'KDV', isNewV4: true },
-  // Wave 9B — 3D Stratified Shelf, Overflows, Plumes & Internal Tides (7)
+  // Wave 9B — 3D Stratified Shelf, Overflows, Plumes & Internal Tides (8)
+  'w9-lock-exchange-kh-nonhydrostatic': {
+    topic: 'stratified-mixing',
+    visualKind: 'lock-exchange-kh',
+    code: 'NH-KH',
+    isNewV4: true,
+  },
   'w9-coastal-upwelling': { topic: 'coastal-tides', visualKind: 'coastal-upwelling', code: 'UPWELL', isNewV4: true },
   'w9-lock-exchange-ilicak': { topic: 'stratified-mixing', visualKind: 'lock-exchange', code: 'LOCK-EX', isNewV4: true },
   'w9-ekman-pumping': { topic: 'stratified-mixing', visualKind: 'ekman-pumping', code: 'EKMAN', isNewV4: true },
@@ -156,6 +163,9 @@ function buildSolverLabel(cfg: ScenarioConfig): string {
     const ord = cfg.stage2.advectionOrder3d ?? 3;
     const cor = cfg.stage2.coriolisOrder3d ?? 2;
     const nz = cfg.stage2.verticalGrid?.nz ?? 16;
+    if (cfg.stage2.nonHydrostatic) {
+      return `2DV/3D NH-PCG (${nz}L) · U${ord}/MP${ord === 5 ? 5 : ord}`;
+    }
     return `3D CSR (${nz}L) · U${ord}/MP${ord === 5 ? 5 : ord}${cor === 4 ? ' + Cor4' : ''}`;
   }
   if (cfg.twoLayer?.enabled) {

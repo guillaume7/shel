@@ -252,6 +252,7 @@
       <tr><td>3D Hydrostatic CSR + Beckers $n$-th Order &amp; Cor4</td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, baroclinic vortices &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM, $m=4$ grid locking &amp; $\rho$ <code>f32</code> cancellation</td></tr>
       <tr><td>3D RPE/APE Sorting &amp; Bessel Adjustment</td><td><code>rpe_ape.rs</code></td><td>Baroclinic vortex energetics &amp; mixing audits</td><td>$\rho_0$ cancellation, rigid-lid heat drift &amp; giant-grid sort OOM</td></tr>
       <tr><td>Peregrine (1967) Boussinesq Dispersion</td><td><code>stepper.rs</code></td><td>Weakly non-hydrostatic KdV solitary waves</td><td>Hydrostatic shock steepening; zero cost when disabled</td></tr>
+      <tr><td>Full 3D/2DV Non-Hydrostatic Line-PCG ($p = p_h + q$)</td><td><code>hydro3d.rs</code></td><td>2DV/3D breaking internal fronts &amp; K–H billows ($\Delta x \sim \Delta z$)</td><td>Hydrostatic $2\Delta x$ vertical chimneys &amp; $\Delta z \ll \Delta x$ Poisson stiffness</td></tr>
     </tbody>
   </table>
 </body>

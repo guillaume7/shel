@@ -1861,6 +1861,31 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['diag-rpe-ape', 'algo-beckers-vandermonde', 'algo-hydro3d-csr'],
   },
+  {
+    id: 'algo-nonhydrostatic-line-pcg',
+    title: 'Full 3D/2DV Non-Hydrostatic Fractional-Step Solver (Marshall 1997 Line-PCG)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\nabla_H^2 q + \frac{\partial^2 q}{\partial z^2} = \frac{\rho_0}{\Delta t}\nabla_{3D}\cdot\mathbf{u}^*`,
+    staggerLocation: 'T',
+    summary:
+      'Opt-in full non-hydrostatic pressure-split Boussinesq Navier–Stokes solver (p = p_h + q): advances prognostic vertical momentum w* with Beckers SSP-RK3 and solves an exact symmetric finite-volume 3D Poisson equation via vertical-line-preconditioned Conjugate Gradient (Line-PCG) to resolve overturning Kelvin–Helmholtz billows and breaking internal waves.',
+    equationsLatex: [
+      String.raw`\frac{Dw}{Dt} = -\frac{1}{\rho_0}\frac{\partial q}{\partial z} + \nu_H\nabla_H^2 w + \frac{\partial}{\partial z}\!\left(\nu_V\frac{\partial w}{\partial z}\right)`,
+      String.raw`\nabla_H\cdot\!\left(\Delta z\,\nabla_H \phi\right) + \frac{\partial}{\partial z}\!\left(\frac{\partial \phi}{\partial z}\right) = -\nabla_{3D}\cdot\mathbf{u}^*, \qquad \phi = \frac{\Delta t}{\rho_0}q`,
+      String.raw`\mathbf{u}^{n+1} = \mathbf{u}^* - \nabla_{3D}\phi \implies \nabla_{3D}\cdot\mathbf{u}^{n+1} = 0`,
+    ],
+    numericalNotes: [
+      'Because hydrostatic pressure p_h(z) = g int_z^eta rho\' dz\' already cancels -g*rho\' identically in z (Marshall et al. 1997 pressure split), the prognostic w* equation carries zero stiff vertical buoyancy forcing while remaining algebraically exact.',
+      'Pre-factoring the exact vertical tridiagonal part of the symmetric 3D finite-volume Poisson operator into a cache-local NhCellStencil struct eliminates vertical dz << dx aspect-ratio stiffness in one Thomas sweep per PCG iteration (zero per-step allocations, div_inf < 1e-5 s^-1, global salt error ~5e-10).',
+      'Toggle Hydrostatic vs. Full Non-Hydrostatic in 1. Model Builder on the 144×3×44 2DV Lock-Exchange preset to contrast rolling Kelvin–Helmholtz billows against hydrostatic 2Δx chimneys.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+      'src/web-lab/src/features/telemetry/VerticalSlice2DPanel.tsx',
+    ],
+    relatedIds: ['algo-hydro3d-csr', 'algo-beckers-vandermonde', 'diag-rpe-ape', 'eq-internal-tides-overflows'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1970,6 +1995,9 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'internal-tide': 'eq-internal-tides-overflows',
   'lock-exchange': 'eq-internal-tides-overflows',
   'dome-overflow': 'eq-internal-tides-overflows',
+  'non-hydrostatic': 'algo-nonhydrostatic-line-pcg',
+  'nonhydrostatic': 'algo-nonhydrostatic-line-pcg',
+  'line-pcg': 'algo-nonhydrostatic-line-pcg',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

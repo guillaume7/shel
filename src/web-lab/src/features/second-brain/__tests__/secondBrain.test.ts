@@ -35,9 +35,10 @@ const EXPECTED_SEED_IDS = [
   'science/hydrostatic-3d-papa-verzicco-mahdinia',
   'science/rpe-ape-baroclinic-energetics',
   'science/gfd-atlas-waves-vortices-and-stratified-regimes',
-  // 8 Numerical Methods & SHEL Secret Recipes
+  // 9 Numerical Methods & SHEL Secret Recipes
   'numerics/beckers-vandermonde-3d-cgrid-synthesis',
   'numerics/peregrine-boussinesq-kdv-dispersion',
+  'numerics/nonhydrostatic-3d-poisson-line-pcg',
   'numerics/arakawa-c-grid-staggering',
   'numerics/leapfrog-and-robert-asselin',
   'numerics/cfl-stability-criterion',
@@ -128,11 +129,11 @@ describe('wikilinks & slug normalization', () => {
   });
 });
 
-describe('seedKnowledge integrity (29 curated notes)', () => {
-  it('contains all 29 expected seed notes across the 4 learning tracks', () => {
-    expect(SEED_NOTES).toHaveLength(29);
+describe('seedKnowledge integrity (30 curated notes)', () => {
+  it('contains all 30 expected seed notes across the 4 learning tracks', () => {
+    expect(SEED_NOTES).toHaveLength(30);
     const ids = new Set(SEED_NOTES.map((n) => n.id));
-    expect(ids.size).toBe(29);
+    expect(ids.size).toBe(30);
     for (const expectedId of EXPECTED_SEED_IDS) {
       expect(ids.has(expectedId)).toBe(true);
     }
@@ -149,7 +150,7 @@ describe('seedKnowledge integrity (29 curated notes)', () => {
     expect(spaceTutorials).toHaveLength(7);
     expect(curriculumLessons).toHaveLength(4);
     expect(scienceNotes).toHaveLength(10);
-    expect(numericsNotes).toHaveLength(8);
+    expect(numericsNotes).toHaveLength(9);
   });
 
   it('has ZERO broken internal [[wikilinks]] across all 27 seed notes', () => {
@@ -268,13 +269,13 @@ describe('BM25 lexical search engine', () => {
 });
 
 describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-trip', () => {
-  it('hydrates 29 seed notes non-destructively and preserves user/assistant notes on resetSeedNotes()', async () => {
+  it('hydrates 30 seed notes non-destructively and preserves user/assistant notes on resetSeedNotes()', async () => {
     const storageKey = `test-brain-${Date.now()}-${Math.random()}`;
     const store1 = createSecondBrainStore({ storageKey });
     await store1.init();
 
     const initial = await store1.listNotes();
-    expect(initial).toHaveLength(29);
+    expect(initial).toHaveLength(30);
 
     // User creates a personal note linking to a seed note
     const custom = await store1.upsertNote({

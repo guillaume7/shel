@@ -869,6 +869,76 @@ export function createInternalTideRidgePreset(): ScenarioConfig {
   };
 }
 
+export function createLockExchangeNonHydrostaticKHPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w9-lock-exchange-kh-nonhydrostatic',
+    name: '2DV Non-Hydrostatic Lock-Exchange (K–H Billows & Breaking Front)',
+    description:
+      'High-resolution 2DV vertical-tank benchmark (nx = 144, ny = 3, nz = 44 sigma layers, 72 m × 10 m tank, Δx = 0.5 m, Δz = 0.227 m) powered by SHEL’s opt-in Full Non-Hydrostatic Marshall et al. (1997) fractional-step solver (prognostic w* with Beckers U5 + Line-PCG 3D Poisson pressure projection q). Cold salty water (10 °C, 34 psu) and warm buoyant water (18 °C, 30 psu) surge into opposing gravity-current heads trailing coherent, overturning Kelvin–Helmholtz billows—toggle Hydrostatic vs. Non-Hydrostatic in Model Builder to contrast rolling billows against hydrostatic 2Δx chimneys!',
+    teaches:
+      'Non-hydrostatic vertical acceleration (Dw/Dt = −(1/ρ₀)∂q/∂z) and Kelvin–Helmholtz billow roll-up (Ri_g < 1/4): why resolving breaking internal fronts at Δx ~ Δz requires a full 3D Poisson pressure projection q rather than the hydrostatic approximation.',
+    grid: { nx: 144, ny: 3, dx: 0.5, dy: 0.5, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 0.15, numSteps: 1400, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: false, mode: 'f_plane', f0: 0.0, beta: 0.0, latitudeDeg: 0.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: closed, west: closed },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 10.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 1.0e-3,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 10.0,
+        layers: [],
+        nz: 44,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 5.0e-4,
+        nuVMax: 5.0e-4,
+        kvBg: 1.0e-5,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'lock_exchange',
+        initialTempC: 18.0,
+        tempStratDeltaC: 8.0,
+        initialSaltPsu: 30.0,
+        saltStratDeltaPsu: 4.0,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
 export const GFD_WAVES_VORTICES_PRESETS: ScenarioConfig[] = [
   createPlanetaryRossbyPreset(),
   createMatsunoGillPreset(),
@@ -880,6 +950,7 @@ export const GFD_WAVES_VORTICES_PRESETS: ScenarioConfig[] = [
 ];
 
 export const GFD_STRATIFIED_3D_PRESETS: ScenarioConfig[] = [
+  createLockExchangeNonHydrostaticKHPreset(),
   createCoastalUpwellingPreset(),
   createLockExchangeIlicakPreset(),
   createEkmanPumpingPreset(),

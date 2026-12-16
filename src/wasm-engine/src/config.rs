@@ -1432,6 +1432,11 @@ pub struct Stage2Config {
     /// `4` = 4th-order Kronecker skew-symmetric `[-1/16, 9/16, 9/16, -1/16]` in interior).
     #[serde(default = "default_coriolis_order_3d")]
     pub coriolis_order_3d: u8,
+    /// Opt-in Full 3D/2DV Non-Hydrostatic Fractional-Step Solver (Marshall et al. 1997 pressure split:
+    /// prognostic vertical momentum `w*` + Line-PCG 3D Poisson pressure projection `q` enforcing exact
+    /// 3D incompressibility `div_3d(u) = 0`). Zero overhead when `false` (default).
+    #[serde(default)]
+    pub non_hydrostatic: bool,
 }
 
 impl Default for Stage2Config {
@@ -1448,6 +1453,7 @@ impl Default for Stage2Config {
             momentum_advection_3d: false,
             advection_order_3d: default_advection_order_3d(),
             coriolis_order_3d: default_coriolis_order_3d(),
+            non_hydrostatic: false,
         }
     }
 }
