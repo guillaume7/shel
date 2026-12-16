@@ -58,8 +58,8 @@ export function VerticalSlice2DPanel({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = expanded ? 860 : 540;
-    const H = expanded ? 330 : 114;
+    const W = expanded ? 1152 : 540;
+    const H = expanded ? 396 : 114;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     const ctx = canvas.getContext('2d');
@@ -302,8 +302,8 @@ export function VerticalSlice2DPanel({
     if (!onSelectLayerK || slice.nz <= 1) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const yRel = (e.clientY - rect.top) / Math.max(1, rect.height);
-    const padFracTop = expanded ? 14 / 330 : 12 / 114;
-    const plotFrac = expanded ? 292 / 330 : 82 / 114;
+    const padFracTop = expanded ? 14 / 396 : 12 / 114;
+    const plotFrac = expanded ? 358 / 396 : 82 / 114;
     const normTopToBot = Math.max(0, Math.min(1, (yRel - padFracTop) / plotFrac));
     const k = Math.max(0, Math.min(slice.nz - 1, Math.round((1 - normTopToBot) * (slice.nz - 1))));
     onSelectLayerK(k);

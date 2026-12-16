@@ -136,7 +136,11 @@ pub(crate) fn beckers_face_reconstruct(
                 let q_lc = q_0 + 0.5 * (q_0 - q_m1) + (4.0 / 3.0) * d_m4_jm;
                 let q_min = q_0.min(q_p1).min(q_md).max(q_0.min(q_ul).min(q_lc));
                 let q_max = q_0.max(q_p1).max(q_md).min(q_0.max(q_ul).max(q_lc));
-                q_u5.clamp(q_min, q_max)
+                if q_min.is_finite() && q_max.is_finite() && q_min <= q_max {
+                    q_u5.clamp(q_min, q_max)
+                } else {
+                    q_0
+                }
             }
         }
     }
@@ -1929,7 +1933,7 @@ impl<B: BulkFloat> Core3D<B> {
     ) {
         let ny = grid.ny;
         let nx = grid.nx;
-        if nx < 3 || ny < 3 || dt <= 0.0 {
+        if (nx < 3 && ny < 3) || nx == 0 || ny == 0 || dt <= 0.0 {
             return;
         }
         let inv_dx = 1.0 / grid.dx;
@@ -2240,7 +2244,7 @@ impl<B: BulkFloat> Core3D<B> {
     fn project_rigid_lid_divergence(&mut self, eta: &[f64], h: &[f64], grid: &Grid) {
         let ny = grid.ny;
         let nx = grid.nx;
-        if nx < 2 || ny < 2 {
+        if (nx < 2 && ny < 2) || nx == 0 || ny == 0 {
             return;
         }
         let inv_dx = 1.0 / grid.dx;
@@ -3033,7 +3037,7 @@ impl<B: BulkFloat> Core3D<B> {
         }
 
         let tol_r = (1.0e-4 * rhs_norm).max(1.0e-11);
-        let max_iters: u32 = 52;
+        let max_iters: u32 = 72;
         let mut iters_done: u32 = 0;
 
         if r_norm2.sqrt() > tol_r {
@@ -3405,7 +3409,7 @@ impl<B: BulkFloat> Core3D<B> {
         let nx = grid.nx;
         let rho0 = cfg.physics.rho0.max(1.0);
         let kh = bc.horizontal_diffusivity_k.max(0.0);
-        let do_3d_transport = (bc.advection_enabled || kh > 0.0) && nx >= 2 && ny >= 2;
+        let do_3d_transport = (bc.advection_enabled || kh > 0.0) && (nx >= 2 || ny >= 2);
         if do_3d_transport {
             if self.scratch_3d.len() < self.csr.total_t_cells {
                 self.scratch_3d.resize(self.csr.total_t_cells, B::ZERO);

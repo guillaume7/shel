@@ -1141,7 +1141,7 @@ Enabling \`stage2.nonHydrostatic = true\` activates SHEL's full 3D/2DV fractiona
 2. **Exact Symmetric Finite-Volume 3D Poisson Solve:** Solves $A\\phi = -\\nabla_{3D}\\cdot\\mathbf{u}^*$ ($\\phi = (\\Delta t/\\rho_0)q$) using a cache-local **vertical-line-preconditioned Conjugate Gradient (Line-PCG)** solver (\`NhCellStencil\`, zero per-step heap allocations) that removes $\\Delta z \\ll \\Delta x$ stiffness in one Thomas sweep per iteration.
 3. **Exact 3D Projection:** Updates $(u,v,w)^{n+1} = (u^*,v^*,w^*) - \\nabla_{3D}\\phi$, maintaining $|\\nabla_{3D}\\cdot\\mathbf{u}|_\\infty < 10^{-5}\\text{ s}^{-1}$ and global salt conservation $\\sim 5\\times 10^{-10}$.
 
-Try the **2DV Non-Hydrostatic Lock-Exchange (144×3×44, K–H Billows)** preset (\`w9-lock-exchange-kh-nonhydrostatic\`) and toggle **Hydrostatic vs. Full Non-Hydrostatic** in \`1. Model Builder\`. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]] and [[science/rpe-ape-baroclinic-energetics]].`,
+Try the **2DV Non-Hydrostatic Lock-Exchange (288×88 K–H Billows)** preset (\`w9-lock-exchange-kh-nonhydrostatic\`, \`288×1×88\`, Δx = 0.25 m, Δz = 0.114 m) and toggle **Hydrostatic vs. Full Non-Hydrostatic** in \`1. Model Builder\`. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]] and [[science/rpe-ape-baroclinic-energetics]].`,
   },
 ];
 

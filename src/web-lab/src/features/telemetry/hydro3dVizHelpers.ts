@@ -289,7 +289,7 @@ export function sampleHydro3DVerticalSlice2D(
   const { nx, ny, nz } = volume;
   const nt = nx * ny;
   const scalarVol = getHydro3DVolumeArray(volume, propKey) ?? volume.u;
-  const ns = Math.max(8, Math.min(160, Math.round(numSamples)));
+  const ns = Math.max(8, Math.min(320, Math.round(numSamples)));
 
   const dGridX = endpoints.x1 - endpoints.x0;
   const dGridY = endpoints.y1 - endpoints.y0;

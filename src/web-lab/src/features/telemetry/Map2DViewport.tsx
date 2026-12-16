@@ -1080,7 +1080,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     // Live 2D Vertical Cross-Section computation (3D hydrostatic/non-hydrostatic models)
     const verticalSlice2D = useMemo(() => {
       if (!hydro3dEnabled || !transect || !hydro3dVol) return null;
-      const sliceSamples = Math.min(200, Math.max(80, nx));
+      const sliceSamples = Math.min(320, Math.max(80, nx));
       return sampleHydro3DVerticalSlice2D(
         hydro3dVol,
         activeHydro3dProp,

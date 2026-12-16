@@ -1877,7 +1877,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     numericalNotes: [
       'Because hydrostatic pressure p_h(z) = g int_z^eta rho\' dz\' already cancels -g*rho\' identically in z (Marshall et al. 1997 pressure split), the prognostic w* equation carries zero stiff vertical buoyancy forcing while remaining algebraically exact.',
       'Pre-factoring the exact vertical tridiagonal part of the symmetric 3D finite-volume Poisson operator into a cache-local NhCellStencil struct eliminates vertical dz << dx aspect-ratio stiffness in one Thomas sweep per PCG iteration (zero per-step allocations, div_inf < 1e-5 s^-1, global salt error ~5e-10).',
-      'Toggle Hydrostatic vs. Full Non-Hydrostatic in 1. Model Builder on the 144×3×44 2DV Lock-Exchange preset to contrast rolling Kelvin–Helmholtz billows against hydrostatic 2Δx chimneys.',
+      'Toggle Hydrostatic vs. Full Non-Hydrostatic in 1. Model Builder on the 288×1×88 2DV Lock-Exchange preset to contrast multi-turn Kelvin–Helmholtz billows against hydrostatic 2Δx chimneys.',
     ],
     codeRefs: [
       'src/wasm-engine/src/hydro3d.rs',

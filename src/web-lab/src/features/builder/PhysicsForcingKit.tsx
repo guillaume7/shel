@@ -133,18 +133,18 @@ export function PhysicsForcingKit({
           <NumericField
             label="nx (West-East)"
             value={grid.nx}
-            min={8}
-            max={256}
+            min={1}
+            max={512}
             step={1}
-            onChange={(v) => updateGrid({ nx: Math.max(8, Math.min(256, Math.round(v))) })}
+            onChange={(v) => updateGrid({ nx: Math.max(1, Math.min(512, Math.round(v))) })}
           />
           <NumericField
             label="ny (South-North)"
             value={grid.ny}
-            min={8}
-            max={256}
+            min={1}
+            max={512}
             step={1}
-            onChange={(v) => updateGrid({ ny: Math.max(8, Math.min(256, Math.round(v))) })}
+            onChange={(v) => updateGrid({ ny: Math.max(1, Math.min(512, Math.round(v))) })}
           />
           <NumericField
             label="Δx (m)"
