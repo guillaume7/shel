@@ -93,6 +93,7 @@ fn base_scenario(nx: usize, ny: usize, dx: f64, dy: f64, dt: f64, depth0: f64) -
                 v_wind: 0.0,
                 rho_air: 1.225,
             },
+            boussinesq_dispersion: false,
         },
         boundary_conditions: BoundaryConditionsConfig {
             open_boundary_numerics: "matlab".to_string(),

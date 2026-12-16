@@ -624,6 +624,97 @@ impl<B: BulkFloat> Core3D<B> {
                                 let dt_vort = rho_vort / safe_drho_dt;
                                 (t_bg + dt_vort, s_bg)
                             }
+                            "coastal_upwelling" | "ekman_pumping" => {
+                                // Stratified shelf/basin with tanh seasonal pycnocline for coastal wind-driven
+                                // upwelling filaments or 3D wind-curl Ekman pumping & thermocline doming.
+                                let z_p = bc.pycnocline_depth_m.max(1.0);
+                                let w_p = bc.pycnocline_width_m.max(1.0);
+                                let frac = 0.5 * (1.0 - ((depth_below_surf - z_p) / w_p).tanh());
+                                let t_deep = bc.initial_temp_c - bc.temp_strat_delta_c;
+                                let s_deep = bc.initial_salt_psu - bc.salt_strat_delta_psu;
+                                (
+                                    t_deep + bc.temp_strat_delta_c * frac,
+                                    (s_deep + bc.salt_strat_delta_psu * frac).max(0.0),
+                                )
+                            }
+                            "lock_exchange" => {
+                                // Ilicak et al. (2012) canonical 3D/2D-xz lock-exchange gravity current benchmark:
+                                // dense salty water on west half (x < x_mid), fresh light water on east half.
+                                let ds = if bc.salt_strat_delta_psu.abs() > 1.0e-6 {
+                                    bc.salt_strat_delta_psu.abs()
+                                } else {
+                                    5.0
+                                };
+                                let w_lock = (0.5 * grid.dx).max(1.0);
+                                let f_dense = 0.5 * (1.0 - (dx_c / w_lock).tanh());
+                                let sk = (bc.initial_salt_psu + ds * f_dense).max(0.0);
+                                (bc.initial_temp_c, sk)
+                            }
+                            "dome_overflow" => {
+                                // Legg et al. (2006) DOME dense-water cascading overflow over a continental slope:
+                                // dense cold/salty pool on the shallow northern shelf (y > y_origin + 0.70*Ly).
+                                let ly_tot = (grid.ny as f64) * grid.dy;
+                                let y_rel = (grid.y_t[it] - grid.y_origin) / ly_tot.max(1.0);
+                                let f_shelf = 0.5 * (1.0 + ((y_rel - 0.72) / 0.05).tanh());
+                                let f_x = if bc.vortex_radius_m > 0.0 {
+                                    0.5 * (1.0 - ((dx_c.abs() - bc.vortex_radius_m) / (1.5 * grid.dx)).tanh())
+                                } else {
+                                    1.0
+                                };
+                                let ds = bc.salt_strat_delta_psu.abs().max(0.0);
+                                let dt_c = bc.vortex_delta_t_c;
+                                let tk = bc.initial_temp_c + dt_c * f_shelf * f_x;
+                                let sk = (bc.initial_salt_psu + ds * f_shelf * f_x).max(0.0);
+                                (tk, sk)
+                            }
+                            "river_plume" => {
+                                // Yankovsky & Chapman (1997) coastal buoyant river plume:
+                                // ambient salty shelf with a subtle initial freshwater embryo at river mouth.
+                                let ds = if bc.salt_strat_delta_psu.abs() > 1.0e-6 {
+                                    bc.salt_strat_delta_psu.abs()
+                                } else {
+                                    12.0
+                                };
+                                let (rx, ry) = if let Some(riv) = cfg.river_discharges.first() {
+                                    let it_r = grid.idx_t(
+                                        riv.iy.min(grid.ny.saturating_sub(1)),
+                                        riv.ix.min(grid.nx.saturating_sub(1)),
+                                    );
+                                    (grid.x_t[it_r], grid.y_t[it_r])
+                                } else {
+                                    (grid.x_origin + 2.0 * grid.dx, y_mid)
+                                };
+                                let r_mouth = (grid.x_t[it] - rx).hypot(grid.y_t[it] - ry);
+                                let r0 = bc.vortex_radius_m.max(2.0 * grid.dx);
+                                let h0 = bc.vortex_thickness_m.max(2.0);
+                                let f_r = (-0.5 * (r_mouth / r0).powi(2)).exp();
+                                let f_z = 0.5 * (1.0 - ((depth_below_surf - h0) / (0.4 * h0)).tanh());
+                                let sk = (bc.initial_salt_psu - ds * f_r * f_z).max(0.0);
+                                (bc.initial_temp_c, sk)
+                            }
+                            "salt_wedge" => {
+                                // Estuarine gravitational circulation & tidal straining (SIPS):
+                                // longitudinal salinity transition from fresh river head (west) to ocean (east).
+                                let lx_tot = (grid.nx as f64) * grid.dx;
+                                let x_rel = ((grid.x_t[it] - grid.x_origin) / lx_tot.max(1.0)).clamp(0.0, 1.0);
+                                let s_ocean = bc.initial_salt_psu.max(1.0);
+                                let ds_long = bc.salt_strat_delta_psu.abs().min(s_ocean).max(15.0);
+                                let s_river = (s_ocean - ds_long).max(0.0);
+                                // Slanted estuarine salt-wedge isohalines (saltier near bed & ocean mouth)
+                                let z_frac = (depth_below_surf / hk.max(1.0)).clamp(0.0, 1.0);
+                                let front = 0.5 * (1.0 + ((x_rel - (0.55 - 0.20 * z_frac)) / 0.14).tanh());
+                                let sk = (s_river + (s_ocean - s_river) * front).max(0.0);
+                                (bc.initial_temp_c, sk)
+                            }
+                            "internal_tide_ridge" => {
+                                // Continuously stratified ocean (constant N^2) over a submarine ridge:
+                                // linear temperature stratification as a function of absolute depth z_mid.
+                                let h_ref = s2.vertical_grid.domain_depth_m.max(hk).max(1.0);
+                                let z_norm = (zk / h_ref).clamp(-1.0, 0.0); // 0 at surface, -1 at abyssal floor
+                                let tk = bc.initial_temp_c + bc.temp_strat_delta_c * (z_norm + 0.5);
+                                let sk = (bc.initial_salt_psu - bc.salt_strat_delta_psu * (z_norm + 0.5)).max(0.0);
+                                (tk, sk)
+                            }
                             _ => {
                                 // Default "stratified_linear"
                                 let tk = bc.initial_temp_c
@@ -1114,7 +1205,8 @@ impl<B: BulkFloat> Core3D<B> {
                 .map(|b| {
                     b.enabled
                         && (b.initial_3d_preset.eq_ignore_ascii_case("verzicco_cylinder")
-                            || b.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder"))
+                            || b.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder")
+                            || b.initial_3d_preset.eq_ignore_ascii_case("lock_exchange"))
                 })
                 .unwrap_or(false);
         let _ = sim_time;
@@ -1690,7 +1782,7 @@ impl<B: BulkFloat> Core3D<B> {
         // 4. Advance optional 3D Baroclinic Temperature & Salinity + recompute EOS rho'
         if let Some(ref bc) = s2.baroclinic_3d {
             if bc.enabled && self.baroclinic_enabled {
-                self.step_baroclinic_ts(eta, h, grid, cfg, s2, bc, dt);
+                self.step_baroclinic_ts(eta, h, grid, cfg, s2, bc, sim_time, dt);
             }
         }
     }
@@ -2424,6 +2516,7 @@ impl<B: BulkFloat> Core3D<B> {
         cfg: &ScenarioConfig,
         s2: &Stage2Config,
         bc: &Baroclinic3DConfig,
+        t_sim: f64,
         dt: f64,
     ) {
         let ny = grid.ny;
@@ -2486,7 +2579,12 @@ impl<B: BulkFloat> Core3D<B> {
         let implicit_v = s2.vertical_mixing.implicit_thomas_vertical;
         let tartinville_sponge =
             bc.initial_3d_preset.eq_ignore_ascii_case("tartinville_cylinder") && nx >= 20 && ny >= 20;
+        let open_salt_relax = bc.initial_3d_preset.eq_ignore_ascii_case("salt_wedge")
+            || bc.initial_3d_preset.eq_ignore_ascii_case("river_plume")
+            || bc.initial_3d_preset.eq_ignore_ascii_case("dome_overflow");
         const TARTINVILLE_LAMBDA: [f64; 4] = [1.0, 0.5625, 0.25, 0.0625];
+        let bcs = &cfg.boundary_conditions.sides;
+        let cell_area = (grid.dx * grid.dy).max(1.0);
 
         for j in 0..ny {
             for i in 0..nx {
@@ -2579,17 +2677,82 @@ impl<B: BulkFloat> Core3D<B> {
                     } else {
                         0.0
                     }
+                } else if open_salt_relax {
+                    let mut lam = 0.0_f64;
+                    if bcs.east.is_open() && bcs.east.sponge.enabled {
+                        let w = bcs.east.sponge.width_cells.max(1);
+                        let dist = nx - 1 - i;
+                        if dist < w {
+                            let frac = 1.0 - (dist as f64) / (w as f64);
+                            lam = lam.max((bcs.east.sponge.gamma * frac * frac).clamp(0.0, 0.5));
+                        }
+                    }
+                    if bcs.west.is_open() && bcs.west.sponge.enabled {
+                        let w = bcs.west.sponge.width_cells.max(1);
+                        if i < w {
+                            let frac = 1.0 - (i as f64) / (w as f64);
+                            lam = lam.max((bcs.west.sponge.gamma * frac * frac).clamp(0.0, 0.5));
+                        }
+                    }
+                    if bcs.north.is_open() && bcs.north.sponge.enabled {
+                        let w = bcs.north.sponge.width_cells.max(1);
+                        let dist = ny - 1 - j;
+                        if dist < w {
+                            let frac = 1.0 - (dist as f64) / (w as f64);
+                            lam = lam.max((bcs.north.sponge.gamma * frac * frac).clamp(0.0, 0.5));
+                        }
+                    }
+                    if bcs.south.is_open() && bcs.south.sponge.enabled {
+                        let w = bcs.south.sponge.width_cells.max(1);
+                        if j < w {
+                            let frac = 1.0 - (j as f64) / (w as f64);
+                            lam = lam.max((bcs.south.sponge.gamma * frac * frac).clamp(0.0, 0.5));
+                        }
+                    }
+                    lam
                 } else {
                     0.0
                 };
+
+                // Tier 2.1/2.2: 3D surface freshwater buoyancy inflow from active river_discharges
+                let mut river_dh_in = 0.0_f64;
+                let mut river_salt_target = 0.0_f64;
+                if !cfg.river_discharges.is_empty() {
+                    for riv in &cfg.river_discharges {
+                        if riv.ix == i && riv.iy == j {
+                            let q = crate::discharges::eval_discharge_flow_m3s(riv, t_sim);
+                            if q > 0.0 {
+                                let dh_q = q * dt / cell_area;
+                                let s_r = crate::discharges::eval_discharge_tracer_conc(riv, t_sim)
+                                    .unwrap_or(0.0)
+                                    .max(0.0);
+                                river_salt_target = (river_salt_target * river_dh_in + s_r * dh_q)
+                                    / (river_dh_in + dh_q).max(1.0e-12);
+                                river_dh_in += dh_q;
+                            }
+                        }
+                    }
+                }
+                let n_top_riv = ((nz + 2) / 3).max(1);
+                let mut h_top_riv = 0.0_f64;
+                if river_dh_in > 0.0 {
+                    for k in (nz - n_top_riv)..nz {
+                        h_top_riv += self.scratch.dz[k].max(1.0e-6);
+                    }
+                }
 
                 for k in 0..nz {
                     let t_anom = self.scratch.col_a[k];
                     let s_anom = self.scratch.col_b[k].max(-self.salt_ref);
                     let tk = self.temp_ref + t_anom;
                     let mut sk = (self.salt_ref + s_anom).max(0.0);
+                    if river_dh_in > 0.0 && k >= nz - n_top_riv && h_top_riv > 1.0e-9 {
+                        let dzk = self.scratch.dz[k].max(1.0e-6);
+                        let dh_k = river_dh_in * (dzk / h_top_riv);
+                        sk = (sk * dzk + river_salt_target * dh_k) / (dzk + dh_k);
+                    }
                     if relax_lam > 0.0 {
-                        // Tartinville et al. (1998) Eq. (3): 4-point parabolic boundary salinity relaxation
+                        // Tartinville Eq. (3) or open-ocean salinity sponge relaxation
                         sk = relax_lam * bc.initial_salt_psu + (1.0 - relax_lam) * sk;
                     }
                     let rp = eos_density_anomaly_kg_m3(tk, sk, self.rho_ref, &bc.eos);

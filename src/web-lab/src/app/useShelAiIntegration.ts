@@ -51,7 +51,7 @@ export interface ShelAiIntegrationResult {
   telemetryControllerRef: MutableRefObject<LiveTelemetryBridgeHandle | null>;
 }
 
-const VALID_CORE_TABS = new Set<LabTab>(['builder', 'telemetry', 'stencil', 'lexicon']);
+const VALID_CORE_TABS = new Set<LabTab>(['atlas', 'builder', 'telemetry', 'stencil', 'lexicon']);
 
 export function useShelAiIntegration(): ShelAiIntegrationResult {
   const store = useLabStore();

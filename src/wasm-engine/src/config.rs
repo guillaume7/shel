@@ -603,6 +603,10 @@ pub struct PhysicsConfig {
     pub advection: AdvectionConfig,
     pub bottom_friction: BottomFrictionConfig,
     pub wind: WindConfig,
+    /// Opt-in Peregrine (1967) weakly non-hydrostatic Boussinesq dispersive momentum operator
+    /// `(1 - (H^2 / 3) d^2/dx^2) RHS_u* = RHS_u` for KdV solitary waves and undular bores.
+    #[serde(default)]
+    pub boussinesq_dispersion: bool,
 }
 
 fn default_gravity() -> f64 {

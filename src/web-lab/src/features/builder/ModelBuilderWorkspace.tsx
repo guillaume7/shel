@@ -4,6 +4,7 @@ import {
   Droplets,
   Gauge,
   Layers,
+  LayoutGrid,
   Mountain,
   Play,
   Sparkles,
@@ -41,6 +42,7 @@ export interface ModelBuilderWorkspaceProps {
   onRunScenario: () => void;
   onOpenLexicon: (entryId: string) => void;
   onOpenStencil: (preset: LexiconStencilLink) => void;
+  onOpenAtlas?: () => void;
 }
 
 type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry' | 'twolayer';
@@ -51,6 +53,7 @@ export function ModelBuilderWorkspace({
   onRunScenario,
   onOpenLexicon,
   onOpenStencil,
+  onOpenAtlas,
 }: ModelBuilderWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<BuilderTab>('presets');
   const [activeLayer, setActiveLayer] = useState<PreviewLayer>('bathymetry');
@@ -154,21 +157,35 @@ export function ModelBuilderWorkspace({
 
   return (
     <div className="flex h-full flex-col gap-3 p-3 sm:p-4" data-testid="model-builder-workspace">
-      {/* Top Bar: Quick Presets + Active Scenario Title + Primary Run CTA */}
+      {/* Top Bar: Active Scenario Title + Atlas Shortcut + Primary Run CTA */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onOpenAtlas && (
+            <button
+              type="button"
+              onClick={onOpenAtlas}
+              data-testid="builder-open-atlas-btn"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-500/20"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Experiment Atlas</span>
+              <span className="rounded bg-slate-950/70 px-1.5 py-0.2 font-mono text-[10px] text-cyan-300">
+                {totalPresetsCount}
+              </span>
+            </button>
+          )}
+          <div className="hidden h-5 w-px bg-slate-800 sm:block" />
           <div className="flex items-center gap-2">
+            <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              {scenario.stage2?.enabled ? '3D CSR' : scenario.twoLayer?.enabled ? '2.5D' : '2D'}
+            </span>
             <input
               type="text"
               value={scenario.name}
               onChange={(e) => onChangeScenario({ ...scenario, name: e.target.value })}
               aria-label="Scenario Name"
-              className="w-56 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-100 hover:border-slate-700 focus:border-cyan-500 focus:bg-slate-950 focus:outline-none sm:w-64"
+              className="w-60 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-100 hover:border-slate-700 focus:border-cyan-500 focus:bg-slate-950 focus:outline-none sm:w-80"
             />
-          </div>
-          <div className="hidden h-5 w-px bg-slate-800 md:block" />
-          <div data-shel-handle="builder.presets">
-            <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="bar" />
           </div>
         </div>
 
@@ -253,7 +270,12 @@ export function ModelBuilderWorkspace({
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
             {activeTab === 'presets' && (
-              <PresetGallery scenario={scenario} onSelectScenario={onChangeScenario} variant="grid" />
+              <PresetGallery
+                scenario={scenario}
+                onSelectScenario={onChangeScenario}
+                onOpenAtlas={onOpenAtlas}
+                variant="grid"
+              />
             )}
             {activeTab === 'bathymetry' && (
               <BathymetryKit

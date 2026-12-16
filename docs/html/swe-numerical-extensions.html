@@ -251,6 +251,7 @@
       <tr><td>Krone–Partheniades + Benthic + Oil RW</td><td><code>sediments.rs</code>, <code>drifters.rs</code></td><td>Estuarine turbidity, SOD &amp; oil spills</td><td>Thin-cell Euler $C &lt; 0$ &amp; non-conserving bed erosion</td></tr>
       <tr><td>3D Hydrostatic CSR + Beckers $n$-th Order &amp; Cor4</td><td><code>csr3d.rs</code>, <code>hydro3d.rs</code></td><td>Ekman spirals, baroclinic vortices &amp; 3D coastal shelves</td><td><code>wasm32</code> OOM, $m=4$ grid locking &amp; $\rho$ <code>f32</code> cancellation</td></tr>
       <tr><td>3D RPE/APE Sorting &amp; Bessel Adjustment</td><td><code>rpe_ape.rs</code></td><td>Baroclinic vortex energetics &amp; mixing audits</td><td>$\rho_0$ cancellation, rigid-lid heat drift &amp; giant-grid sort OOM</td></tr>
+      <tr><td>Peregrine (1967) Boussinesq Dispersion</td><td><code>stepper.rs</code></td><td>Weakly non-hydrostatic KdV solitary waves</td><td>Hydrostatic shock steepening; zero cost when disabled</td></tr>
     </tbody>
   </table>
 </body>

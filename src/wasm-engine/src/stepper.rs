@@ -762,6 +762,10 @@ fn advance_leapfrog_asselin(
         cyclone,
     );
 
+    if cfg.physics.boussinesq_dispersion {
+        apply_boussinesq_dispersion_tridiag(&mut ws.rhs_u, &mut ws.rhs_v, h, fmu, fmv, grid);
+    }
+
     step_velocities_conservative(
         &mut ws.u_new,
         &mut ws.v_new,
@@ -988,6 +992,9 @@ fn advance_rk2_heun(
         t_next - dt,
         cyclone,
     );
+    if cfg.physics.boussinesq_dispersion {
+        apply_boussinesq_dispersion_tridiag(&mut ws.rhs_u, &mut ws.rhs_v, h, fmu1, fmv1, grid);
+    }
     step_velocities_conservative(
         &mut rk.rk_u,
         &mut rk.rk_v,
@@ -1157,6 +1164,9 @@ fn advance_rk2_heun(
         t_next,
         cyclone,
     );
+    if cfg.physics.boussinesq_dispersion {
+        apply_boussinesq_dispersion_tridiag(&mut ws.rhs_u, &mut ws.rhs_v, &rk.rk_h, fmu2, fmv2, grid);
+    }
     step_velocities_conservative(
         &mut ws.u_new,
         &mut ws.v_new,
@@ -1263,5 +1273,113 @@ fn advance_rk2_heun(
     ws.rk_ws = Some(rk);
     if let Some(bw) = biharm_ws {
         ws.biharm_ws = Some(bw);
+    }
+}
+
+/// Peregrine (1967) weakly non-hydrostatic Boussinesq dispersive momentum filter:
+/// solves the strictly SPD tridiagonal elliptic system
+/// `(1 - (H_u^2 / 3) d^2/dx^2) RHS_u* = RHS_u` along each zonal U-row, and
+/// `(1 - (H_v^2 / 3) d^2/dy^2) RHS_v* = RHS_v` along each meridional V-column.
+///
+/// Matches exact linear Stokes/Airy dispersion `omega^2 = g H k^2 / (1 + (kH)^2 / 3)`
+/// to O((kH)^4), balancing nonlinear shallow-water steepening into shape-preserving KdV
+/// solitary waves and undular bores.
+fn apply_boussinesq_dispersion_tridiag(
+    rhs_u: &mut [f64],
+    rhs_v: &mut [f64],
+    h: &[f64],
+    mask_u: &[u8],
+    mask_v: &[u8],
+    grid: &Grid,
+) {
+    let ny = grid.ny;
+    let nx = grid.nx;
+    let max_n = (nx + 1).max(ny + 1);
+    if max_n < 3 {
+        return;
+    }
+    let mut c_prime = vec![0.0_f64; max_n];
+    let mut d_prime = vec![0.0_f64; max_n];
+    let inv_3dx2 = 1.0 / (3.0 * grid.dx * grid.dx);
+    let inv_3dy2 = 1.0 / (3.0 * grid.dy * grid.dy);
+
+    // 1. Zonal U-rows: i in 0..=nx
+    let nu_row = nx + 1;
+    for j in 0..ny {
+        let mut prev_c = 0.0;
+        let mut prev_d = 0.0;
+        for i in 0..nu_row {
+            let iu = grid.idx_u(j, i);
+            let active = mask_u[iu] != 0 && i > 0 && i < nx;
+            let (a, b, c, r) = if active {
+                let hu = (0.5 * (h[grid.idx_t(j, i - 1)] + h[grid.idx_t(j, i)])).max(0.0);
+                let alpha = (hu * hu * inv_3dx2).min(12.0);
+                let left_open = i > 1 && mask_u[grid.idx_u(j, i - 1)] != 0;
+                let right_open = i + 1 < nx && mask_u[grid.idx_u(j, i + 1)] != 0;
+                let a_i = if left_open { -alpha } else { 0.0 };
+                let c_i = if right_open { -alpha } else { 0.0 };
+                let b_i = 1.0 - a_i - c_i;
+                (a_i, b_i, c_i, rhs_u[iu])
+            } else {
+                (0.0, 1.0, 0.0, rhs_u[iu])
+            };
+            if i == 0 {
+                let inv_b = 1.0 / b.max(1.0e-12);
+                prev_c = c * inv_b;
+                prev_d = r * inv_b;
+            } else {
+                let denom = (b - a * prev_c).max(1.0e-12);
+                prev_c = c / denom;
+                prev_d = (r - a * prev_d) / denom;
+            }
+            c_prime[i] = prev_c;
+            d_prime[i] = prev_d;
+        }
+        let mut next_x = d_prime[nu_row - 1];
+        rhs_u[grid.idx_u(j, nu_row - 1)] = next_x;
+        for i in (0..(nu_row - 1)).rev() {
+            next_x = d_prime[i] - c_prime[i] * next_x;
+            rhs_u[grid.idx_u(j, i)] = next_x;
+        }
+    }
+
+    // 2. Meridional V-columns: j in 0..=ny
+    let nv_col = ny + 1;
+    for i in 0..nx {
+        let mut prev_c = 0.0;
+        let mut prev_d = 0.0;
+        for j in 0..nv_col {
+            let iv = grid.idx_v(j, i);
+            let active = mask_v[iv] != 0 && j > 0 && j < ny;
+            let (a, b, c, r) = if active {
+                let hv = (0.5 * (h[grid.idx_t(j - 1, i)] + h[grid.idx_t(j, i)])).max(0.0);
+                let beta = (hv * hv * inv_3dy2).min(12.0);
+                let s_open = j > 1 && mask_v[grid.idx_v(j - 1, i)] != 0;
+                let n_open = j + 1 < ny && mask_v[grid.idx_v(j + 1, i)] != 0;
+                let a_j = if s_open { -beta } else { 0.0 };
+                let c_j = if n_open { -beta } else { 0.0 };
+                let b_j = 1.0 - a_j - c_j;
+                (a_j, b_j, c_j, rhs_v[iv])
+            } else {
+                (0.0, 1.0, 0.0, rhs_v[iv])
+            };
+            if j == 0 {
+                let inv_b = 1.0 / b.max(1.0e-12);
+                prev_c = c * inv_b;
+                prev_d = r * inv_b;
+            } else {
+                let denom = (b - a * prev_c).max(1.0e-12);
+                prev_c = c / denom;
+                prev_d = (r - a * prev_d) / denom;
+            }
+            c_prime[j] = prev_c;
+            d_prime[j] = prev_d;
+        }
+        let mut next_x = d_prime[nv_col - 1];
+        rhs_v[grid.idx_v(nv_col - 1, i)] = next_x;
+        for j in (0..(nv_col - 1)).rev() {
+            next_x = d_prime[j] - c_prime[j] * next_x;
+            rhs_v[grid.idx_v(j, i)] = next_x;
+        }
     }
 }

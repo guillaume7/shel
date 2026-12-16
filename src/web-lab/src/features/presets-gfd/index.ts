@@ -17,5 +17,29 @@ export {
   createTartinville1998FreshwaterCylinderPreset,
   createVerzicco1997VortexPreset,
 } from './hydro3dPresets';
+export {
+  GFD_STRATIFIED_3D_PACK_ID,
+  GFD_STRATIFIED_3D_PRESETS,
+  GFD_WAVES_VORTICES_PACK_ID,
+  GFD_WAVES_VORTICES_PRESETS,
+  createBickleyKhJetPreset,
+  createBoussinesqSolitonPreset,
+  createCoastalUpwellingPreset,
+  createDomeOverflowPreset,
+  createEkmanPumpingPreset,
+  createEstuarineSaltWedgePreset,
+  createInternalTideRidgePreset,
+  createLockExchangeIlicakPreset,
+  createMatsunoGillPreset,
+  createPlanetaryRossbyPreset,
+  createRiverPlumeYankovskyPreset,
+  createTaylorAmphidromePreset,
+  createTopographicRossbyPreset,
+  createVortexMergerPreset,
+} from './gfdAtlasPresets';
 export { GfdTheoryBadge, type GfdTheoryBadgeProps } from './GfdTheoryBadge';
-export { GFD_THEORY_DRAWER_ID, registerGfdPresets } from './registerGfdPresets';
+export {
+  GFD_THEORY_DRAWER_ID,
+  registerGfdAtlasPresets,
+  registerGfdPresets,
+} from './registerGfdPresets';

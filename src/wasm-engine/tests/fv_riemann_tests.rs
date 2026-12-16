@@ -83,6 +83,7 @@ fn make_base_config(
                 v_wind: 0.0,
                 rho_air: 1.225,
             },
+            boussinesq_dispersion: false,
         },
         boundary_conditions: BoundaryConditionsConfig {
             open_boundary_numerics: "matlab".to_string(),

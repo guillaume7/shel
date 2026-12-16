@@ -15,6 +15,8 @@ const ELEVATION_PRESETS: Array<{ id: ElevationPreset; label: string }> = [
   { id: 'flat', label: 'Flat' },
   { id: 'gaussian', label: 'Gaussian Pulse' },
   { id: 'dipole', label: 'Dipole Pair' },
+  { id: 'vortex_merger', label: 'Co-Rotating Pair' },
+  { id: 'solitary_wave', label: 'KdV Soliton' },
   { id: 'dam_break', label: 'Dam Break' },
   { id: 'plane_wave', label: 'Plane Wave' },
   { id: 'geostrophic_from_u', label: 'Geostrophic η(u₀)' },
@@ -25,6 +27,8 @@ const VELOCITY_PRESETS: Array<{ id: VelocityPreset; label: string; desc: string 
   { id: 'zero', label: 'Rest (0, 0)', desc: 'Fluid starts from rest' },
   { id: 'geostrophic_gyre', label: 'Geostrophic Gyre', desc: 'Balanced swirl around η₀' },
   { id: 'uniform_jet', label: 'Uniform Jet', desc: 'Constant (u₀, v₀) inflow' },
+  { id: 'bickley_jet', label: 'Bickley Shear Jet', desc: 'sech²(y/L) K–H unstable jet' },
+  { id: 'solitary_wave', label: 'KdV Soliton u₀', desc: 'Matched nonlinear wave speed' },
   { id: 'solid_body', label: 'Solid-Body Rotation', desc: 'Uniform vorticity 2Ω' },
 ];
 
@@ -61,6 +65,8 @@ export function InitialSurfaceKit({
       geostrophic_from_u: {},
       coastal_kelvin_pulse: { amp: 0.4, sigma: Math.round(domainMin * 0.1) },
       equatorial_kelvin: { amp: 0.4, sigma: Math.round(domainMin * 0.12) },
+      vortex_merger: { amp: 0.4, sigma: Math.round(domainMin * 0.09), sep: Math.round(domainMin * 0.22) },
+      solitary_wave: { amp: 0.22, x0: Math.round(lx * 0.25) },
       custom: elev.params,
     };
     onChangeScenario({
@@ -89,6 +95,8 @@ export function InitialSurfaceKit({
       zero: {},
       geostrophic_gyre: { sigma: Math.round(domainMin * 0.14) },
       uniform_jet: { u0: 0.25, v0: 0 },
+      bickley_jet: { u0: 0.8, jet_width: Math.round(ly * 0.12), pert_amp: 0.06, pert_mode: 3 },
+      solitary_wave: {},
       solid_body: { omega: 2e-5 },
     };
     onChangeScenario({

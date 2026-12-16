@@ -246,6 +246,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
                 v_wind,
                 rho_air,
             },
+            boussinesq_dispersion: false,
         },
         boundary_conditions: BoundaryConditionsConfig {
             open_boundary_numerics: ob_num,

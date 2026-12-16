@@ -32,10 +32,11 @@ export const SEED_NOTES: readonly BrainNoteUpsertInput[] = [
 
 SHEL (**SH**allow **E**quations **L**aboratory) is a browser-native Rust/WebAssembly 2D barotropic Shallow Water Equations solver built on the staggered Arakawa C-Grid. Everything runs locally in a dedicated Web Worker at interactive frame rates.
 
-## The Four Core Workspaces
+## The Five Core Workspaces
 
-Use the top navigation bar to switch cleanly between the four integrated spaces:
+Use the top navigation bar to switch cleanly between the integrated spaces:
 
+0. **Experiment Atlas** (\`nav.tab.atlas\`) — Browse all 35 curated 1D, 2D, 2.5D, and 3D GFD experiments with scientific thumbnails, faceted filters, and explicit "What This Teaches" spotlights before launching live. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]].
 1. **Model Builder** (\`nav.tab.builder\`) — Configure presets, grid resolution, timestep, bathymetry sculpting, surface initial conditions, physical forcing, 4-edge open boundaries, and wetting & drying. See [[tutorial/model-builder-space]].
 2. **Live Lab (Telemetry)** (\`nav.tab.telemetry\`) — Play, pause, single-step, inspect **2D WebGL2** and **3D Three.js** dual-colormap viewports, place virtual mooring probes, slice 1D cross-sections, monitor conservation charts, and export data. See [[tutorial/live-lab-space]].
 3. **C-Grid Stencil Lab** (\`nav.tab.stencil\`) — Explore all 484 discrete Arakawa C-Grid stencils, closed no-slip/free-slip wall masks, and NVOE open-boundary signs with live LaTeX formulas. See [[tutorial/stencil-lab-space]].
@@ -1061,6 +1062,64 @@ Design an original coastal basin experiment from scratch, validate its physical 
 - [ ] At least two mooring probes and one 1D transect analyzed in [[tutorial/live-lab-space]].
 - [ ] Structured Experiment Note logged in Second Brain with your \`#scenario=\` link (\`nav.share\`).
 - [ ] Data exported via \`telemetry.export\` and notebook backed up as Obsidian Markdown ([[tutorial/data-extraction-guide]]).`,
+  },
+  {
+    id: 'science/gfd-atlas-waves-vortices-and-stratified-regimes',
+    title: 'GFD Experiment Atlas: 35 Curated Barotropic, 2.5D & 3D Benchmarks',
+    category: 'science',
+    tags: ['atlas', 'rossby', 'matsuno-gill', 'taylor', 'upwelling', 'lock-exchange', 'dome', 'plume', 'internal-tide'],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# GFD Experiment Atlas (v4.0 — 35 Curated Experiments)
+
+The **0. Experiment Atlas** workspace (\`nav.tab.atlas\`) organizes all 35 SHEL benchmarks by dimensionality (\`1D\`, \`2D\`, \`2.5D\`, \`3D\`) and physical topic, with scientific thumbnails and explicit **What This Teaches** notes.
+
+## Wave 9 Tier 1 & Tier 2 Benchmark Additions (14 New Presets)
+
+### 2D Rotating Waves, Vortices & Non-Hydrostatic Solitons
+1. **Planetary Rossby Waves & $\\beta$-Drift** (\`w9-planetary-rossby\`): Westward eddy migration at $c_R \\approx -\\beta R_d^2$ with dispersive planetary wake.
+2. **Matsuno–Gill Equatorial Split** (\`w9-matsuno-gill\`): Localized equatorial pulse splitting into an eastward Kelvin tongue ($+c$) and twin symmetric westward $n=1$ Rossby gyres ($-c/3$).
+3. **Taylor's Rotating Gulf & Amphidromic Point** (\`w9-taylor-amphidrome\`): Incident and reflected $M_2$ Kelvin waves creating a cyclonic rotary amphidromic node.
+4. **Topographic Rossby / Shelf Waves** (\`w9-topographic-rossby\`): Pure $f$-plane ($\\beta=0$) sloping shelf generating topographic $\\beta_T = (f_0/H)\\partial H/\\partial y$.
+5. **Barotropic Kelvin–Helmholtz Bickley Jet** (\`w9-bickley-kh-jet\`): Inflectional $\\operatorname{sech}^2$ jet rolling up into cat's-eye vortices with \`MP5\` dye.
+6. **Co-Rotating Vortex Merger (Fujiwhara)** (\`w9-vortex-merger\`): Like-sign eddies below $d/R \\approx 3.3$ spiraling into a merged core (2D inverse energy cascade).
+7. **KdV Solitary Wave** (\`w9-boussinesq-soliton\`): Weakly non-hydrostatic Peregrine Boussinesq dispersion balancing nonlinear steepening. See [[numerics/peregrine-boussinesq-kdv-dispersion]].
+
+### 3D Stratified Shelf, Plumes, Overflows & Internal Tides
+8. **3D Coastal Upwelling** (\`w9-coastal-upwelling\`): Offshore Ekman transport shoaling cold deep water onto the shelf with GOTM $k\\text{–}\\varepsilon$.
+9. **3D Lock-Exchange (Ilıcak 2012 RPE)** (\`w9-lock-exchange-ilicak\`): Zero-diffusivity gravity-current benchmark comparing Winters $\\Delta\\mathrm{RPE}$ across Beckers orders $n=1,2,3,5$.
+10. **3D Ekman Pumping** (\`w9-ekman-pumping\`): Wind-stress curl suction $w_E = \\operatorname{curl}(\\boldsymbol{\\tau})/(\\rho_0 f_0)$ doming the deep pycnocline.
+11. **DOME Dense-Water Overflow** (\`w9-dome-overflow\`): Rotating downslope gravity current (Legg 2006, Nof speed $g's/f_0$).
+12. **3D Coastal Buoyant River Plume** (\`w9-river-plume-yankovsky\`): Anticyclonic bulge + right-turning coast-trapped current driven by 3D freshwater river inflow.
+13. **3D Estuarine Salt Wedge (SIPS)** (\`w9-estuarine-salt-wedge\`): Gravitational exchange flow + $M_2$ tidal straining.
+14. **3D Internal Tide Ridge** (\`w9-internal-tide-ridge\`): Barotropic-to-baroclinic $M_2$ tidal conversion over a 240 m submarine ridge.`,
+  },
+  {
+    id: 'numerics/peregrine-boussinesq-kdv-dispersion',
+    title: 'Peregrine (1967) Weakly Non-Hydrostatic Boussinesq Dispersion',
+    category: 'numerics',
+    tags: ['boussinesq', 'kdv', 'soliton', 'dispersion', 'thomas-algorithm', 'non-hydrostatic'],
+    source: 'seed',
+    pinned: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Peregrine (1967) Weakly Non-Hydrostatic Boussinesq Dispersion
+
+Classical shallow-water equations assume strictly hydrostatic pressure ($p = \\rho g(\\eta - z)$), causing finite-amplitude waves to steepen indefinitely into shock bores.
+
+## Dispersive Momentum Operator
+
+Enabling \`physics.boussinesqDispersion = true\` applies Peregrine's (1967) depth-averaged non-hydrostatic vertical acceleration operator to the explicit momentum tendencies inside \`leapfrog_asselin\` and both stages of \`rk2_heun\`:
+
+$$\\left(1 - \\frac{H_u^2}{3}\\frac{\\partial^2}{\\partial x^2}\\right)\\frac{\\partial u}{\\partial t} = \\mathrm{RHS}_u^{\\text{SWE}}, \\qquad \\left(1 - \\frac{H_v^2}{3}\\frac{\\partial^2}{\\partial y^2}\\right)\\frac{\\partial v}{\\partial t} = \\mathrm{RHS}_v^{\\text{SWE}}$$
+
+## Numerical Secret Recipe (\`stepper.rs\`)
+
+- Each row/column wet segment forms a **symmetric positive-definite (SPD)** tridiagonal system with diagonal $1 + \\frac{2H^2}{3\\Delta x^2}$ and off-diagonals $-\\frac{H^2}{3\\Delta x^2}$.
+- Solved in $O(N_x N_y)$ via the direct Thomas algorithm with zero pivoting and zero overhead when disabled.
+- Balances nonlinear steepening ($u\\partial_x u$) on the **KdV Solitary Wave** preset (\`w9-boussinesq-soliton\`) so $\\eta = A\\operatorname{sech}^2(\\kappa(x - x_0 - c_s t))$ travels coherently. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]].`,
   },
 ];
 

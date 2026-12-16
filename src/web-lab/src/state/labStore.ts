@@ -46,6 +46,7 @@ import {
 import { createSimWorkerClient, type EngineBackend } from '../worker/wasmWorkerClient';
 
 export type LabTab =
+  | 'atlas'
   | 'builder'
   | 'telemetry'
   | 'stencil'
@@ -190,6 +191,7 @@ export interface LabStoreValue {
   stencilPreset: LexiconStencilLink | null;
   openStencilLab: (preset: LexiconStencilLink) => void;
   runScenarioInLab: () => void;
+  launchScenarioInLab: (next: ScenarioConfig) => void;
   applyMethodAndRun: (patch: Partial<ScenarioConfig>) => void;
   returnToBuilderAndFixDt: () => void;
   shareScenarioUrl: () => Promise<ShareResult>;
@@ -198,7 +200,6 @@ export interface LabStoreValue {
 const LabStoreContext = createContext<LabStoreValue | null>(null);
 
 export function LabProvider({ children }: { children: ReactNode }) {
-  const [tab, setTabState] = useState<LabTab>('builder');
   const loadedFromUrlRef = useRef(false);
   const [scenario, setScenarioState] = useState<ScenarioConfig>(() => {
     if (typeof window !== 'undefined') {
@@ -210,6 +211,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
     }
     return createDefaultScenario();
   });
+  const [tab, setTabState] = useState<LabTab>(() => (loadedFromUrlRef.current ? 'builder' : 'atlas'));
 
   // Default to real compiled Rust WASM engine
   const [engineBackend, setEngineBackendState] = useState<EngineBackend>('wasm');
@@ -353,6 +355,21 @@ export function LabProvider({ children }: { children: ReactNode }) {
     setTabState('telemetry');
   }, []);
 
+  const launchScenarioInLab = useCallback((next: ScenarioConfig) => {
+    setWorkerStatus('idle');
+    setWorkerStatusMessage(undefined);
+    if (next.id !== scenarioRef.current.id) {
+      trackUseCaseSelected(next);
+    }
+    trackSimulationRunStarted({
+      scenario: next,
+      backend: backendRef.current,
+      trigger: 'builder_run',
+    });
+    setScenarioState({ ...next });
+    setTabState('telemetry');
+  }, []);
+
   const applyMethodAndRun = useCallback((patch: Partial<ScenarioConfig>) => {
     setWorkerStatus('idle');
     setWorkerStatusMessage(undefined);
@@ -435,6 +452,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
       stencilPreset,
       openStencilLab,
       runScenarioInLab,
+      launchScenarioInLab,
       applyMethodAndRun,
       returnToBuilderAndFixDt,
       shareScenarioUrl,
@@ -456,6 +474,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
       stencilPreset,
       openStencilLab,
       runScenarioInLab,
+      launchScenarioInLab,
       applyMethodAndRun,
       returnToBuilderAndFixDt,
       shareScenarioUrl,

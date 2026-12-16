@@ -96,15 +96,21 @@ export function evaluateBathymetry(scenario: ScenarioConfig): Float32Array {
           break;
         }
         case 'sloping_beach': {
-          // Linearly shoaling from West (deep, depth0) to East (dry upland, -landHeight)
-          const xNorm = i / Math.max(1, nx - 1);
-          const beachDrop = params.slope !== undefined ? slope * (i * dx) : (depth0 + (params.landHeight ?? 3.0)) * xNorm;
+          // Linearly shoaling along x (default) or along y (when params.along_y > 0.5)
+          const alongY = (params.along_y ?? 0) > 0.5;
+          const coordNorm = alongY ? j / Math.max(1, ny - 1) : i / Math.max(1, nx - 1);
+          const coordDist = alongY ? j * dy : i * dx;
+          const beachDrop =
+            params.slope !== undefined ? slope * coordDist : (depth0 + (params.landHeight ?? 3.0)) * coordNorm;
           d = depth0 - beachDrop;
+          if (!scenario.wettingDrying.enabled && (params.min_depth ?? 0) > 0) {
+            d = Math.max(params.min_depth, d);
+          }
           // Optional alongshore tidal channel incision
           if ((params.channelDepth ?? 0) > 0) {
             const ry = y - yCenter;
             const chSigma = Math.max(dy, params.channelWidth ?? ly * 0.14);
-            d += params.channelDepth * Math.exp(-(ry * ry) / (2 * chSigma * chSigma)) * (1 - 0.55 * xNorm);
+            d += params.channelDepth * Math.exp(-(ry * ry) / (2 * chSigma * chSigma)) * (1 - 0.55 * coordNorm);
           }
           break;
         }
@@ -223,6 +229,21 @@ export function evaluateInitialElevation(
           eta = amp * Math.cos((2 * Math.PI * kProj) / wavelength) * envelope;
           break;
         }
+        case 'vortex_merger': {
+          const sep = params.sep ?? params.separation ?? sigma * 2.4;
+          const r1sq = (x - (xCenter - sep * 0.5)) ** 2 + (y - yCenter) ** 2;
+          const r2sq = (x - (xCenter + sep * 0.5)) ** 2 + (y - yCenter) ** 2;
+          eta = amp * (Math.exp(-r1sq / (sigma * sigma)) + Math.exp(-r2sq / (sigma * sigma)));
+          break;
+        }
+        case 'solitary_wave': {
+          const d0 = Math.max(0.2, scenario.bathymetry.params.depth0 ?? 1.0);
+          const x0 = params.x0 ?? xOrigin + lx * 0.25;
+          const kappa = Math.sqrt((0.75 * Math.abs(amp)) / (d0 * d0 * d0));
+          const sech = 1.0 / Math.cosh(kappa * (x - x0));
+          eta = amp * sech * sech;
+          break;
+        }
         case 'custom':
         default:
           eta = 0;
@@ -283,6 +304,42 @@ export function evaluateInitialVelocity(
           u[idx] = -omega * (y - yCenter);
           v[idx] = omega * (x - xCenter);
         }
+      }
+    }
+    return { u, v };
+  }
+
+  if (preset === 'bickley_jet') {
+    const u0 = params.u0 ?? 0.8;
+    const jetWidth = Math.max(dy, params.jet_width ?? ly * 0.12);
+    const pertAmp = params.pert_amp ?? 0.08 * u0;
+    const pertMode = params.pert_mode ?? 3.0;
+    for (let j = 0; j < ny; j++) {
+      const y = yOrigin + (j + 0.5) * dy;
+      const ys = (y - yCenter) / jetWidth;
+      const sech = 1.0 / Math.cosh(ys);
+      const sech2 = sech * sech;
+      for (let i = 0; i < nx; i++) {
+        const x = xOrigin + (i + 0.5) * dx;
+        const idx = j * nx + i;
+        if (depth[idx] > 0) {
+          u[idx] = u0 * sech2;
+          v[idx] = pertAmp * sech2 * Math.sin((2 * Math.PI * pertMode * (x - xOrigin)) / Math.max(dx, lx));
+        }
+      }
+    }
+    return { u, v };
+  }
+
+  if (preset === 'solitary_wave') {
+    const eta = etaField ?? evaluateInitialElevation(scenario, depth);
+    const g = scenario.physics.gravity;
+    const d0 = Math.max(0.2, scenario.bathymetry.params.depth0 ?? 1.0);
+    const amp = Math.abs(scenario.initialElevation.params.amp ?? 0.2);
+    const cSol = Math.sqrt(g * (d0 + amp));
+    for (let k = 0; k < nt; k++) {
+      if (depth[k] > 0) {
+        u[k] = (cSol * eta[k]) / Math.max(0.1, d0 + eta[k]);
       }
     }
     return { u, v };
@@ -357,7 +414,14 @@ export function evaluateInitialTracer(scenario: ScenarioConfig, depthField?: Flo
           break;
         }
         case 'stripe': {
-          val = Math.abs(x - xc) <= width * 0.5 ? c0 : 0;
+          val =
+            (params.horizontal ?? 0) > 0.5
+              ? Math.abs(y - yc) <= width * 0.5
+                ? c0
+                : 0
+              : Math.abs(x - xc) <= width * 0.5
+                ? c0
+                : 0;
           break;
         }
         case 'custom':

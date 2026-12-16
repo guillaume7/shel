@@ -8,7 +8,7 @@ import { registerTwinDiff } from '../features/twin-diff';
 import { registerDispersionLab } from '../features/dispersion-lab';
 import { registerFvPresetPack } from '../features/fv-controls';
 import { registerRhsInspector } from '../features/rhs-inspector';
-import { registerGfdPresets } from '../features/presets-gfd';
+import { registerGfdAtlasPresets, registerGfdPresets } from '../features/presets-gfd';
 import { registerBathyImport } from '../features/bathy-import';
 import { registerMohidImport } from '../features/mohid-import';
 import { registerDriftersPerturb } from '../features/drifters-perturb';
@@ -31,4 +31,6 @@ export function registerWave3Extensions(): void {
   registerBaroclinic(labExtensionRegistry);
   // Wave 5C (Epic E5.2)
   registerMohidImport(labExtensionRegistry);
+  // Wave 9 (GFD Atlas — 14 Tier 1 & Tier 2 experiments)
+  registerGfdAtlasPresets(labExtensionRegistry);
 }

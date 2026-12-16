@@ -53,6 +53,7 @@ fn make_island_grid_and_physics(scheme: &str, noslip_wall_stress: bool) -> (Grid
             v_wind: 0.0,
             rho_air: 1.225,
         },
+        boussinesq_dispersion: false,
     };
     let mut grid = Grid::new(&gcfg, &physics.coriolis);
     let mut d = vec![50.0; grid.nt()];

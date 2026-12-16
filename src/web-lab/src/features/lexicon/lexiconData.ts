@@ -1763,6 +1763,104 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-beckers-vandermonde', 'algo-hydro3d-csr', 'eq-two-layer-baroclinic', 'algo-cgrid'],
   },
+  {
+    id: 'algo-boussinesq-dispersion',
+    title: 'Peregrine (1967) Weakly Non-Hydrostatic Boussinesq Dispersion & KdV Solitons',
+    category: 'algorithm',
+    symbolLatex: String.raw`\left(1 - \frac{H^2}{3}\partial_{xx}\right)\frac{\partial u}{\partial t}`,
+    staggerLocation: 'U',
+    summary:
+      'Adds weakly non-hydrostatic vertical-acceleration dispersion to the 2D shallow-water momentum equations via a strictly diagonally dominant 1D Thomas tridiagonal operator along x and y, balancing nonlinear steepening to sustain coherent KdV solitary waves.',
+    equationsLatex: [
+      String.raw`\left(1 - \frac{H_u^2}{3}\frac{\partial^2}{\partial x^2}\right)\frac{\partial u}{\partial t} = \mathrm{RHS}_u^{\text{SWE}}, \qquad \left(1 - \frac{H_v^2}{3}\frac{\partial^2}{\partial y^2}\right)\frac{\partial v}{\partial t} = \mathrm{RHS}_v^{\text{SWE}}`,
+      String.raw`\eta_{\text{KdV}}(x,t) = A\,\operatorname{sech}^2\!\left[\sqrt{\frac{3A}{4H_0^3}}\,(x - x_0 - c_s t)\right], \qquad c_s = \sqrt{g(H_0 + A)}`,
+      String.raw`\omega^2 = \frac{g H_0 k^2}{1 + \tfrac{1}{3}(k H_0)^2} \approx g H_0 k^2\!\left(1 - \frac{1}{3}(k H_0)^2\right)`,
+    ],
+    numericalNotes: [
+      'Discretizing (1 - (H^2/3) d_xx) yields a symmetric positive-definite (SPD) tridiagonal system with main diagonal 1 + 2*(H^2)/(3*dx^2) and off-diagonals -(H^2)/(3*dx^2), solved in O(nx*ny) via the Thomas algorithm with zero pivoting.',
+      'Enabled opt-in via physics.boussinesqDispersion = true inside leapfrog_asselin and both stages of rk2_heun (zero cost when disabled).',
+      'Toggle Boussinesq Dispersion off on the KdV Solitary Wave preset to contrast coherent soliton propagation against classical hydrostatic shock steepening.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/stepper.rs',
+      'src/wasm-engine/src/ic.rs',
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+    ],
+    relatedIds: ['eq-momentum-u', 'algo-fv-godunov-hll', 'algo-spectral-dispersion'],
+  },
+  {
+    id: 'eq-rossby-waves',
+    title: 'Planetary & Topographic Rossby Waves, β-Drift & Matsuno–Gill Split',
+    category: 'equation',
+    symbolLatex: String.raw`\omega = -\frac{\beta k_x}{k_x^2 + k_y^2 + R_d^{-2}}`,
+    staggerLocation: 'T',
+    summary:
+      'Sub-inertial westward-propagating waves restored by ambient potential-vorticity gradients — either planetary β = df/dy or topographic β_T = (f₀/H) ∂H/∂y — plus their equatorial Matsuno–Gill counterpart.',
+    equationsLatex: [
+      String.raw`\frac{D}{Dt}\!\left(\frac{\zeta + f_0 + \beta y}{H}\right) = 0 \implies \omega = -\frac{\beta k_x}{k_x^2 + k_y^2 + R_d^{-2}}, \qquad c_{p,x}^{\max} = -\beta R_d^2`,
+      String.raw`\beta_T = \frac{f_0}{H}\frac{\partial H}{\partial y} \quad (\text{topographic Rossby / shelf wave propagates with shallow water on right in NH})`,
+      String.raw`\text{Equatorial } \beta\text{-plane:}\quad c_{\text{Kelvin}} = +c, \qquad c_{\text{Rossby},n} = -\frac{c}{2n+1} \quad (n=1 \Rightarrow -c/3)`,
+    ],
+    numericalNotes: [
+      'Planetary Rossby β-drift causes isolated mid-latitude eddies to translate westward while shedding a dispersive Rossby wake behind them.',
+      'Topographic Rossby waves exist even with β = 0 on an f-plane whenever the seabed slopes linearly (bathymetry.preset = sloping_beach with along_y = 1).',
+      'The Matsuno–Gill equatorial preset isolates the exact +c eastward Kelvin tongue and twin symmetric −c/3 westward n = 1 Rossby gyres.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+      'src/wasm-engine/src/ic.rs',
+    ],
+    relatedIds: ['var-f-beta', 'diag-pv', 'eq-continuity'],
+  },
+  {
+    id: 'eq-coastal-upwelling-ekman',
+    title: 'Coastal Wind-Driven Upwelling, Ekman Pumping & Buoyant River Plumes',
+    category: 'equation',
+    symbolLatex: String.raw`w_E = \frac{1}{\rho_0}\nabla\times\!\left(\frac{\boldsymbol{\tau}}{f}\right)`,
+    staggerLocation: 'T',
+    summary:
+      '3D rotating coastal and shelf regimes coupling wind-stress Ekman transport (U_E = τ/(ρ₀ f)), interior Ekman suction/pumping, and surface-advected buoyant river plumes turning right under Coriolis.',
+    equationsLatex: [
+      String.raw`\mathbf{M}_E = \frac{\boldsymbol{\tau}\times\hat{\mathbf{k}}}{\rho_0 f}, \qquad w_E = \frac{1}{\rho_0 f}\left(\frac{\partial \tau_y}{\partial x} - \frac{\partial \tau_x}{\partial y}\right)`,
+      String.raw`R_{d,1} = \frac{\sqrt{g' h_0}}{|f_0|}, \qquad L_b \approx \frac{\sqrt{2 g' h_0}}{f_0} \quad (\text{Yankovsky–Chapman bulge scale})`,
+      String.raw`\text{Estuarine exchange (SIPS):}\quad \frac{\partial}{\partial t}\!\left(\frac{\partial \rho}{\partial z}\right) \sim -\frac{\partial u}{\partial z}\frac{\partial \rho}{\partial x}`,
+    ],
+    numericalNotes: [
+      'In 3D CSR mode (hydro3d.rs), upwelling-favorable winds drive offshore surface Ekman transport that shoals cold deep isopycnals within one internal Rossby radius R_d1 of the coast.',
+      'River discharges inject conservative freshwater volume and buoyancy into the top 1/3 sigma layers, forming an anticyclonic recirculating bulge and a coast-trapped buoyant current.',
+      'Combining a head river discharge with an eastern M2 Flather ocean tide reproduces estuarine salt-wedge gravitational circulation and ebb/flood tidal straining (SIPS).',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+    ],
+    relatedIds: ['algo-ekman-vertical-mixing', 'algo-hydro3d-csr', 'diag-rpe-ape'],
+  },
+  {
+    id: 'eq-internal-tides-overflows',
+    title: 'Internal Tides Over Ridges, Gravity Currents & DOME Overflows',
+    category: 'equation',
+    symbolLatex: String.raw`\omega^2 = f^2 + N^2\frac{k_h^2}{m^2}, \qquad U_f \approx \frac{1}{2}\sqrt{g' H}`,
+    staggerLocation: 'T',
+    summary:
+      'Stratified 3D baroclinic benchmarks isolating lock-exchange gravity-current front speed and spurious mixing (ΔRPE), rotating dense-water cascading overflows (Nof balance), and internal-tide beam generation over submarine ridges.',
+    equationsLatex: [
+      String.raw`\text{Lock-exchange front:}\quad U_f \approx \frac{1}{2}\sqrt{g' H}, \qquad \mathcal{M}_{\text{num}} = \frac{\mathrm{d}\,\mathrm{RPE}}{\mathrm{d}t}`,
+      String.raw`\text{DOME Nof along-isobath speed:}\quad c_{\text{Nof}} = \frac{g' s}{f_0}, \qquad s = \left|\frac{\partial H}{\partial y}\right|`,
+      String.raw`\text{Internal tide ray slope:}\quad \frac{\mathrm{d}z}{\mathrm{d}x} = \pm\sqrt{\frac{\omega^2 - f^2}{N^2 - \omega^2}}`,
+    ],
+    numericalNotes: [
+      'The 3D Lock-Exchange preset uses rigid-lid projection and zero explicit diffusivity so users can directly benchmark Winters ΔRPE across Beckers orders n = 1, 2, 3, and 5.',
+      'The 3D Internal Tide Ridge preset enables barotropicCoupling = true so an M2 barotropic tide oscillating across a 240 m submarine ridge pumps vertical velocity w and radiates internal wave beams.',
+      'DOME dense-water overflow pairs a sloping northern shelf with Pacanowski–Philander shear mixing and linear bottom drag to model rotating downslope entrainment.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d.rs',
+      'src/wasm-engine/src/rpe_ape.rs',
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+    ],
+    relatedIds: ['diag-rpe-ape', 'algo-beckers-vandermonde', 'algo-hydro3d-csr'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1862,6 +1960,16 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'kronecker-coriolis': 'algo-kronecker-coriolis4',
   'coriolis4': 'algo-kronecker-coriolis4',
   'divfree-uv': 'recipe-divfree-uv-cv',
+  'boussinesq': 'algo-boussinesq-dispersion',
+  'kdv': 'algo-boussinesq-dispersion',
+  'soliton': 'algo-boussinesq-dispersion',
+  'rossby': 'eq-rossby-waves',
+  'upwelling': 'eq-coastal-upwelling-ekman',
+  'river-plume': 'eq-coastal-upwelling-ekman',
+  'salt-wedge': 'eq-coastal-upwelling-ekman',
+  'internal-tide': 'eq-internal-tides-overflows',
+  'lock-exchange': 'eq-internal-tides-overflows',
+  'dome-overflow': 'eq-internal-tides-overflows',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

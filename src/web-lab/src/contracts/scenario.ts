@@ -57,6 +57,8 @@ export type ElevationPreset =
   | 'geostrophic_from_u'
   | 'coastal_kelvin_pulse'
   | 'equatorial_kelvin'
+  | 'vortex_merger'
+  | 'solitary_wave'
   | 'custom';
 
 export interface ImportedBathymetryMeta {
@@ -383,7 +385,14 @@ export interface Stage2ConfigV3 {
       | 'ows_papa'
       | 'verzicco_cylinder'
       | 'mahdinia_gaussian'
-      | 'tartinville_cylinder';
+      | 'tartinville_cylinder'
+      | 'coastal_upwelling'
+      | 'ekman_pumping'
+      | 'lock_exchange'
+      | 'dome_overflow'
+      | 'river_plume'
+      | 'salt_wedge'
+      | 'internal_tide_ridge';
     coareHeatFlux?: boolean;
     surfaceHeatFluxWM2?: number;
     solarIrradianceWM2?: number;
@@ -433,7 +442,13 @@ export interface ScenarioConfigV2Extensions {
   twoLayer?: TwoLayerConfig;
 }
 
-export type VelocityPreset = 'zero' | 'geostrophic_gyre' | 'uniform_jet' | 'solid_body';
+export type VelocityPreset =
+  | 'zero'
+  | 'geostrophic_gyre'
+  | 'uniform_jet'
+  | 'solid_body'
+  | 'bickley_jet'
+  | 'solitary_wave';
 export type TracerPreset = 'cylinder' | 'gaussian' | 'stripe' | 'custom';
 
 export interface SpongeConfig {
@@ -511,6 +526,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions, ScenarioConf
       vWind: number;
       rhoAir: number;
     };
+    /** Weakly non-hydrostatic Peregrine (1967) Boussinesq dispersion filter (1 - H^2/3 d_xx) for KdV solitons */
+    boussinesqDispersion?: boolean;
   };
   boundaryConditions: {
     openBoundaryNumerics: OpenBoundaryNumerics;

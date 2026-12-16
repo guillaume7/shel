@@ -9,6 +9,12 @@ import {
 } from '../../app/labExtensionRegistry';
 import { GFD_PRESET_PACK_ID, GFD_PRESETS } from './gfdPresets';
 import { HYDRO3D_PRESET_PACK_ID, HYDRO3D_PRESETS } from './hydro3dPresets';
+import {
+  GFD_STRATIFIED_3D_PACK_ID,
+  GFD_STRATIFIED_3D_PRESETS,
+  GFD_WAVES_VORTICES_PACK_ID,
+  GFD_WAVES_VORTICES_PRESETS,
+} from './gfdAtlasPresets';
 import { GfdTheoryBadge } from './GfdTheoryBadge';
 
 export const GFD_THEORY_DRAWER_ID = 'b1-gfd-theory-scales';
@@ -36,5 +42,24 @@ export function registerGfdPresets(
     unregisterPack();
     unregister3DPack();
     unregisterDrawer();
+  };
+}
+
+export function registerGfdAtlasPresets(
+  registry: LabExtensionRegistry = labExtensionRegistry,
+): () => void {
+  const unregisterWaves = registry.registerPresetPack({
+    id: GFD_WAVES_VORTICES_PACK_ID,
+    label: 'Rotating Waves, Vortices & KdV Solitons (Wave 9)',
+    presets: GFD_WAVES_VORTICES_PRESETS,
+  });
+  const unregisterStratified3D = registry.registerPresetPack({
+    id: GFD_STRATIFIED_3D_PACK_ID,
+    label: '3D Stratified Shelf, Plumes & Overflows (Wave 9)',
+    presets: GFD_STRATIFIED_3D_PRESETS,
+  });
+  return () => {
+    unregisterWaves();
+    unregisterStratified3D();
   };
 }

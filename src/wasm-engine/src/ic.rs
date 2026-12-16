@@ -257,6 +257,41 @@ pub fn build_elevation(cfg: &ScenarioConfig, grid: &Grid) -> Vec<f64> {
                     - amp * (-(dx2 * dx2 + dy_c * dy_c) / s2).exp();
             }
         }
+        "vortex_merger" => {
+            // Two like-signed (co-rotating) Gaussian elevation anomalies separated by `sep`
+            // for 2D geostrophic Fujiwhara vortex merger & inverse energy cascade.
+            let amp = param(p, &["amp", "amplitude"], 0.35);
+            let sigma = param(p, &["sigma"], 0.08 * lx.min(ly)).max(1e-12);
+            let sep = param(p, &["separation", "sep"], 2.4 * sigma);
+            let xc = param(p, &["x_center", "xCenter", "x0"], xc_def);
+            let yc = param(p, &["y_center", "yCenter", "y0"], yc_def);
+            let s2 = sigma * sigma;
+            for idx in 0..nt {
+                let dy_c = grid.y_t[idx] - yc;
+                let dx1 = grid.x_t[idx] - (xc - 0.5 * sep);
+                let dx2 = grid.x_t[idx] - (xc + 0.5 * sep);
+                eta[idx] = amp * (-(dx1 * dx1 + dy_c * dy_c) / s2).exp()
+                    + amp * (-(dx2 * dx2 + dy_c * dy_c) / s2).exp();
+            }
+        }
+        "solitary_wave" => {
+            // Exact Peregrine / KdV solitary wave: eta(x) = A * sech^2(kappa * (x - x0)),
+            // with kappa = sqrt(3*A / (4*H0^3)).
+            let amp = param(p, &["amp", "amplitude"], 0.25).max(1e-6);
+            let h0 = param(
+                &cfg.bathymetry.params,
+                &["depth0", "depth"],
+                param(p, &["depth0", "h0"], 1.0),
+            )
+            .max(1e-4);
+            let xc = param(p, &["x_center", "xCenter", "x0"], grid.x_origin + 0.22 * lx);
+            let kappa = (3.0 * amp / (4.0 * h0 * h0 * h0)).sqrt();
+            for idx in 0..nt {
+                let arg = kappa * (grid.x_t[idx] - xc);
+                let sech = 1.0 / arg.cosh();
+                eta[idx] = amp * sech * sech;
+            }
+        }
         "dam_break" => {
             let amp = param(p, &["amp", "amplitude", "height"], 0.5);
             let split_x = param(
@@ -410,6 +445,53 @@ pub fn build_velocities(
                 for i in 0..nx {
                     let x = grid.x_origin + (i as f64 + 0.5) * grid.dx;
                     v[grid.idx_v(j, i)] = omega * (x - xc);
+                }
+            }
+        }
+        "bickley_jet" => {
+            // Classic barotropic Bickley jet u(y) = U0 * sech^2((y - yc) / L) with a small
+            // sinusoidal cross-jet seed v(x,y) to trigger Rayleigh-Kuo Kelvin-Helmholtz roll-up.
+            let u0 = param(p, &["u0", "u_jet", "uJet"], 1.0);
+            let jet_width = param(p, &["jet_width", "jetWidth", "width"], 0.1 * ly).max(grid.dy);
+            let yc = param(p, &["y_center", "yCenter", "y0"], yc_def);
+            let pert_amp = param(p, &["pert_amp", "pertAmp"], 0.04) * u0.abs();
+            let pert_mode = param(p, &["pert_mode", "pertMode"], 3.0);
+            let kx = 2.0 * PI * pert_mode / lx.max(1e-6);
+            for j in 0..ny {
+                let y = grid.y_origin + (j as f64 + 0.5) * grid.dy;
+                let sech = 1.0 / ((y - yc) / jet_width).cosh();
+                let prof = sech * sech;
+                for i in 0..=nx {
+                    u[grid.idx_u(j, i)] = u0 * prof;
+                }
+            }
+            for j in 0..=ny {
+                let y = grid.y_origin + (j as f64) * grid.dy;
+                let sech = 1.0 / ((y - yc) / jet_width).cosh();
+                let prof = sech * sech;
+                for i in 0..nx {
+                    let x = grid.x_origin + (i as f64 + 0.5) * grid.dx;
+                    v[grid.idx_v(j, i)] = pert_amp * (kx * x).sin() * prof;
+                }
+            }
+        }
+        "solitary_wave" => {
+            // Rightward-propagating KdV solitary wave velocity u = c * eta / (H0 + eta),
+            // c = sqrt(g * (H0 + A)).
+            let g = cfg.physics.gravity.max(1e-6);
+            let ep = &cfg.initial_elevation.params;
+            let amp = param(ep, &["amp", "amplitude"], 0.25).max(1e-6);
+            let h0 = param(
+                &cfg.bathymetry.params,
+                &["depth0", "depth"],
+                param(ep, &["depth0", "h0"], 1.0),
+            )
+            .max(1e-4);
+            let c_sol = (g * (h0 + amp)).sqrt();
+            for j in 0..ny {
+                for i in 1..nx {
+                    let eta_u = 0.5 * (eta[grid.idx_t(j, i - 1)] + eta[grid.idx_t(j, i)]);
+                    u[grid.idx_u(j, i)] = c_sol * eta_u / (h0 + eta_u).max(1e-6);
                 }
             }
         }

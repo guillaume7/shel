@@ -1,5 +1,20 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, Download, FileArchive, GraduationCap, Link2, Sparkles, Upload, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  FileArchive,
+  GraduationCap,
+  LayoutGrid,
+  Link2,
+  Search,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
@@ -14,6 +29,7 @@ import {
 export interface PresetGalleryProps {
   scenario: ScenarioConfig;
   onSelectScenario: (next: ScenarioConfig) => void;
+  onOpenAtlas?: () => void;
   variant?: 'bar' | 'grid';
 }
 
@@ -32,12 +48,19 @@ const CATEGORY_META: Record<PresetCategory, { label: string; badge: string }> = 
   },
 };
 
-export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: PresetGalleryProps) {
+export function PresetGallery({
+  scenario,
+  onSelectScenario,
+  onOpenAtlas,
+  variant = 'grid',
+}: PresetGalleryProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [mohidImportOpen, setMohidImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
+  const [quickFilter, setQuickFilter] = useState('');
+  const [quickListOpen, setQuickListOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'json' | 'url' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -308,142 +331,163 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
         )}
       </div>
 
-      {/* Curated Core Preset Gallery */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {SCENARIO_PRESETS.map((p) => {
-          const isSelected = scenario.id === p.id;
-          const cat = CATEGORY_META[p.category];
-          return (
+      {/* Active Experiment Summary + Experiment Atlas Discovery CTA */}
+      <div className="rounded-lg border border-cyan-500/30 bg-gradient-to-br from-cyan-950/35 via-slate-900/90 to-slate-950 p-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+              Active Experiment
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-white">{scenario.name}</div>
+            {scenario.teaches && (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
+                  <GraduationCap className="h-3 w-3 shrink-0" />
+                  Teaches:
+                </span>{' '}
+                {scenario.teaches}
+              </p>
+            )}
+          </div>
+          {onOpenAtlas && (
             <button
-              key={p.id}
               type="button"
-              onClick={() => handleLoadPreset(p)}
-              className={`group flex flex-col justify-between rounded-lg border p-3 text-left transition ${
-                isSelected
-                  ? 'border-cyan-400 bg-cyan-950/35 shadow-md shadow-cyan-950/40'
-                  : 'border-slate-800 bg-slate-900/70 hover:border-slate-600 hover:bg-slate-800/80'
-              }`}
-              data-testid={`preset-card-${p.id}`}
+              onClick={onOpenAtlas}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-cyan-500"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-cyan-300">{p.code}</span>
-                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${cat.badge}`}>
-                    {cat.label}
-                  </span>
-                </div>
-                <div className="mt-1 text-sm font-semibold text-slate-100 group-hover:text-white">
-                  {p.title}
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{p.subtitle}</p>
-                {p.teaches && (
-                  <div className="mt-2 rounded border border-cyan-500/20 bg-slate-950/70 px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-300">
-                    <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
-                      <GraduationCap className="h-3 w-3 shrink-0" />
-                      Teaches:
-                    </span>{' '}
-                    {p.teaches}
-                  </div>
-                )}
-              </div>
-              <div className="mt-2.5 flex flex-wrap gap-1">
-                {p.highlights.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Browse Visual Atlas
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
-          );
-        })}
+          )}
+        </div>
       </div>
 
-      {/* Extension Preset Packs (GFD, Finite Volume, 2.5D Baroclinic, 3D Hydrostatic) */}
-      {labExtensionRegistry.listPresetPacks().map((pack) => (
-        <div key={pack.id} className="space-y-2 pt-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-              {pack.label}
-            </h4>
-            <span className="font-mono text-[10px] text-slate-500">
-              {pack.presets.length} presets
-            </span>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {pack.presets.map((p) => {
-              const isSelected = scenario.id === p.id;
-              const packBadge = p.stage2?.enabled
-                ? {
-                    label: '3D Hydrostatic',
-                    cls: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
-                  }
-                : p.twoLayer?.enabled
-                  ? {
-                      label: '2.5D Baroclinic',
-                      cls: 'border-violet-500/40 bg-violet-500/15 text-violet-300',
-                    }
-                  : p.time.integrator === 'fv_hll' || p.time.integrator === 'fv_rusanov'
-                    ? {
-                        label: 'Finite Volume',
-                        cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-                      }
-                    : {
-                        label: 'GFD Process',
-                        cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-                      };
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectScenario(structuredClone(p));
-                    flashStatus(`Loaded preset: ${p.name}`);
-                  }}
-                  className={`group flex flex-col justify-between rounded-lg border p-3 text-left transition ${
-                    isSelected
-                      ? 'border-amber-400 bg-amber-950/30 shadow-md shadow-amber-950/40'
-                      : 'border-slate-800 bg-slate-900/70 hover:border-amber-500/50 hover:bg-slate-800/80'
-                  }`}
-                  data-testid={`preset-card-${p.id}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-amber-300">
-                        {p.stage2?.enabled
-                          ? `3D CSR · n=${p.stage2.advectionOrder3d ?? 3}`
-                          : p.twoLayer?.enabled
-                            ? '2-LAYER SSP-RK3'
-                            : p.time.integrator.toUpperCase()}
-                      </span>
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${packBadge.cls}`}>
-                        {packBadge.label}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-sm font-semibold text-slate-100 group-hover:text-white">
-                      {p.name}
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                      {p.description}
-                    </p>
-                    {p.teaches && (
-                      <div className="mt-2 rounded border border-cyan-500/20 bg-slate-950/70 px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-300">
-                        <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
-                          <GraduationCap className="h-3 w-3 shrink-0" />
-                          Teaches:
-                        </span>{' '}
-                        {p.teaches}
+      {/* Compact Collapsible Quick-Switch Preset List */}
+      <div className="rounded-lg border border-slate-800 bg-slate-950/50">
+        <button
+          type="button"
+          onClick={() => setQuickListOpen((v) => !v)}
+          className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:bg-slate-900/70"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {quickListOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 text-cyan-400" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            )}
+            Quick-Switch Presets Inside Builder
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">
+            {SCENARIO_PRESETS.length +
+              labExtensionRegistry.listPresetPacks().reduce((s, p) => s + p.presets.length, 0)}{' '}
+            total
+          </span>
+        </button>
+
+        {quickListOpen && (
+          <div className="space-y-3 border-t border-slate-800 p-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={quickFilter}
+                onChange={(e) => setQuickFilter(e.target.value)}
+                placeholder="Filter presets by name or physics..."
+                className="w-full rounded border border-slate-700 bg-slate-900 py-1 pl-8 pr-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+
+            {/* Core Presets */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Core SHEL Benchmarks
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {SCENARIO_PRESETS.filter(
+                  (p) =>
+                    !quickFilter.trim() ||
+                    `${p.code} ${p.title} ${p.teaches}`.toLowerCase().includes(quickFilter.toLowerCase()),
+                ).map((p) => {
+                  const isSelected = scenario.id === p.id;
+                  const cat = CATEGORY_META[p.category];
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleLoadPreset(p)}
+                      data-testid={`preset-card-${p.id}`}
+                      className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition ${
+                        isSelected
+                          ? 'border-cyan-400 bg-cyan-950/40 text-white'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:text-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="mr-1.5 font-mono text-[10px] font-bold text-cyan-300">{p.code}</span>
+                        <span className="text-xs font-medium">{p.title}</span>
                       </div>
-                    )}
+                      <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] ${cat.badge}`}>
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Extension Packs */}
+            {labExtensionRegistry.listPresetPacks().map((pack) => {
+              const matching = pack.presets.filter(
+                (p) =>
+                  !quickFilter.trim() ||
+                  `${p.name} ${p.teaches ?? ''} ${p.description}`
+                    .toLowerCase()
+                    .includes(quickFilter.toLowerCase()),
+              );
+              if (matching.length === 0) return null;
+              return (
+                <div key={pack.id} className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                    {pack.label}
                   </div>
-                </button>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {matching.map((p) => {
+                      const isSelected = scenario.id === p.id;
+                      const dimLabel = p.stage2?.enabled
+                        ? '3D'
+                        : p.twoLayer?.enabled
+                          ? '2.5D'
+                          : '2D';
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectScenario(structuredClone(p));
+                            flashStatus(`Loaded preset: ${p.name}`);
+                          }}
+                          data-testid={`preset-card-${p.id}`}
+                          className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left transition ${
+                            isSelected
+                              ? 'border-amber-400 bg-amber-950/35 text-white'
+                              : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-amber-500/50 hover:text-white'
+                          }`}
+                        >
+                          <span className="truncate text-xs font-medium">{p.name}</span>
+                          <span className="shrink-0 rounded bg-slate-950 px-1.5 py-0.5 font-mono text-[9.5px] text-cyan-300">
+                            {dimLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
-        </div>
-      ))}
+        )}
+      </div>
     </div>
   );
 }

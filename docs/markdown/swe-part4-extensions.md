@@ -238,4 +238,19 @@ with balanced swirl energy $\mathrm{KE}_\infty = \frac{1}{2}\rho_2\int_0^{R_f} h
 
 > **Secret Recipe (`rpe_ape.rs`, `hydro3d.rs`):**
 > 1. **Anomaly-centered `f64` sorting + hypsometry:** Sorting $(\rho'_i, \Delta V_i)$ avoids 3–5 digits of cancellation from $\rho_0 \approx 1025\ \text{kg/m}^3$. Grids with $N \le 200{,}000$ use exact $O(N\log N)$ sorting into exact piecewise-constant seabed hypsometry $z^*(V)$; giant `512×512×30` grids switch to a `< 32 KB` 2048-bin histogram sort so `wasm32` RAM stays `< 250 MB`.
-> 2. **Rigid-lid divergence projection for Verzicco (1997):** A 2D Red-Black SOR solve $\nabla_H\cdot(H\nabla_H\phi) = \nabla_H\cdot(H\bar{\mathbf{u}})$ enforces $w_{\text{top}} = 0$ (exact global heat/salt conservation) while preserving 100% of barotropic swirl vorticity ($\nabla\times\nabla\phi \equiv 0$), ensuring clean $\Delta\mathrm{RPE} > 0$.
+> 2. **Rigid-lid divergence projection for Verzicco (1997) & Lock-Exchange (Ilıcak 2012):** A 2D Red-Black SOR solve $\nabla_H\cdot(H\nabla_H\phi) = \nabla_H\cdot(H\bar{\mathbf{u}})$ enforces $w_{\text{top}} = 0$ (exact global heat/salt conservation) while preserving 100% of barotropic swirl vorticity ($\nabla\times\nabla\phi \equiv 0$), ensuring clean $\Delta\mathrm{RPE} > 0$.
+
+---
+
+## 10. Weakly Non-Hydrostatic Peregrine Boussinesq Dispersion (`stepper.rs`) & Wave 9 GFD Atlas
+
+To isolate Korteweg–de Vries (KdV) solitary waves alongside classical hydrostatic shallow-water bores, `stepper.rs` implements an opt-in (`physics.boussinesqDispersion: true`) Peregrine (1967) depth-averaged non-hydrostatic dispersion filter inside `leapfrog_asselin` and both stages of `rk2_heun`:
+
+$$\left(1 - \frac{H_u^2}{3}\frac{\partial^2}{\partial x^2}\right)\frac{\partial u}{\partial t} = \mathrm{RHS}_u^{\text{SWE}}, \qquad \left(1 - \frac{H_v^2}{3}\frac{\partial^2}{\partial y^2}\right)\frac{\partial v}{\partial t} = \mathrm{RHS}_v^{\text{SWE}},$$
+
+$$\eta_{\text{KdV}}(x) = A\,\operatorname{sech}^2\!\left(\sqrt{\frac{3A}{4H_0^3}}(x - x_0)\right), \qquad u_{\text{KdV}}(x) = \frac{\sqrt{g(H_0 + A)}\,\eta}{H_0 + \eta}.$$
+
+> **Secret Recipe (`stepper.rs`, `hydro3d.rs`):**
+> 1. **SPD 1D Thomas Tridiagonal Inversion:** Discretizing $1 - \frac{H^2}{3}\partial_{xx}$ along active wet runs yields a strictly diagonally dominant SPD matrix ($b_i = 1 + \frac{2H_i^2}{3\Delta x^2}$, $a_i = c_i = -\frac{H_i^2}{3\Delta x^2}$) inverted in $O(N_x N_y)$ with zero pivoting and zero cost when disabled.
+> 2. **3D Freshwater Inflow & Open-Ocean Salinity Sponge (`hydro3d.rs`):** `riverDischarges` conservatively freshens the upper $\sim 1/3$ sigma layers in 3D CSR mode while open-boundary salinity relaxation sustains continuous estuarine salt-wedge gravitational circulation (SIPS), Yankovsky–Chapman buoyant river plumes, and DOME dense-water cascading overflows.
+> 3. **Curated 35-Experiment GFD Atlas (`v4.0.0`):** Adds 14 peer-reviewed Tier 1 & Tier 2 experiments (Planetary Rossby $\beta$-drift, Matsuno–Gill equatorial split, Taylor amphidromic gulf, Topographic Rossby shelf waves, Bickley Kelvin–Helmholtz jet, Fujiwhara vortex merger, KdV Boussinesq soliton, Coastal Upwelling, 3D Lock-Exchange Ilıcak RPE benchmark, 3D Ekman Pumping, DOME Overflow, Yankovsky–Chapman River Plume, Estuarine Salt Wedge SIPS, and 3D Internal Tide Ridge), browseable in the visual **0. Experiment Atlas** workspace.

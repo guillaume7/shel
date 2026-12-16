@@ -69,6 +69,7 @@ fn make_rotating_windy_seamount_state(
             v_wind: -4.2,
             rho_air: 1.225,
         },
+        boussinesq_dispersion: false,
     };
 
     let mut grid = Grid::new(&gcfg, &physics.coriolis);
@@ -360,6 +361,7 @@ fn geostrophic_balance_bump_has_low_residual() {
             v_wind: 0.0,
             rho_air: 1.225,
         },
+        boussinesq_dispersion: false,
     };
 
     let grid = Grid::new(&gcfg, &physics.coriolis);

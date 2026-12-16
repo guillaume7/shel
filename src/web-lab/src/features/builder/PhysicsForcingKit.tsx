@@ -442,6 +442,25 @@ export function PhysicsForcingKit({
                 )}
               </select>
             )}
+            <div className="flex items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5">
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(physics.boussinesqDispersion)}
+                  onChange={(e) => updatePhysics({ boussinesqDispersion: e.target.checked })}
+                  className="h-3 w-3 accent-amber-400"
+                />
+                <span>Boussinesq dispersion (KdV solitons)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => onOpenLexicon('algo-boussinesq-dispersion')}
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                title="Inspect Peregrine (1967) Boussinesq Dispersion & KdV Solitary Waves in Lexicon"
+              >
+                <HelpCircle className="h-3 w-3" />
+              </button>
+            </div>
           </div>
         </div>
 

@@ -98,6 +98,7 @@ fn sloping_beach_config(integrator: &str) -> ScenarioConfig {
                 v_wind: 0.0,
                 rho_air: 1.225,
             },
+            boussinesq_dispersion: false,
         },
         boundary_conditions: BoundaryConditionsConfig {
             open_boundary_numerics: "matlab".into(),
@@ -325,6 +326,7 @@ fn obc_flather_neumann_sponge_and_method_builder_modes_stable() {
                 v_wind: -2.0,
                 rho_air: 1.225,
             },
+            boussinesq_dispersion: false,
         },
         boundary_conditions: BoundaryConditionsConfig {
             open_boundary_numerics: "matlab".into(),

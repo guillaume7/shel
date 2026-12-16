@@ -7,8 +7,8 @@
  * - Stream X4 Built-in BYOK AI Assistant guided tours
  */
 
-export type DomHandleSpace = 'nav' | 'builder' | 'telemetry' | 'stencil' | 'lexicon';
-export type CoreLabTab = 'builder' | 'telemetry' | 'stencil' | 'lexicon';
+export type DomHandleSpace = 'nav' | 'atlas' | 'builder' | 'telemetry' | 'stencil' | 'lexicon';
+export type CoreLabTab = 'atlas' | 'builder' | 'telemetry' | 'stencil' | 'lexicon';
 
 export interface DomHandleMeta {
   readonly id: string;
@@ -21,6 +21,13 @@ export interface DomHandleMeta {
 
 export const DOM_HANDLES = {
   // Top navigation chrome (always visible)
+  'nav.tab.atlas': {
+    id: 'nav.tab.atlas',
+    space: 'nav',
+    tab: null,
+    label: 'Experiment Atlas Tab',
+    description: 'Browse all 35 curated GFD experiments with visual previews and learning objectives.',
+  },
   'nav.tab.builder': {
     id: 'nav.tab.builder',
     space: 'nav',

@@ -8,6 +8,7 @@ import {
   Cpu,
   HelpCircle,
   Info,
+  LayoutGrid,
   Link2,
   Sliders,
   Sparkles,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { SpotlightOverlay } from './features/ai-handles';
+import { ExperimentAtlasWorkspace } from './features/atlas';
 import { ModelBuilderWorkspace } from './features/builder';
 import { TelemetryLabWorkspace } from './features/telemetry';
 import { StencilLabWorkspace } from './features/stencil-lab';
@@ -37,6 +39,12 @@ import {
 const AiAssistantLazyHost = lazy(() => import('./app/AiAssistantLazyHost'));
 
 const WORKSPACE_TABS: Array<{ id: LabTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
+  {
+    id: 'atlas',
+    label: '0. Experiment Atlas',
+    shortLabel: '0. Atlas',
+    icon: <LayoutGrid className="h-3.5 w-3.5" />,
+  },
   {
     id: 'builder',
     label: '1. Model Builder',
@@ -64,6 +72,7 @@ const WORKSPACE_TABS: Array<{ id: LabTab; label: string; shortLabel: string; ico
 ];
 
 const DEFAULT_LEXICON_BY_TAB: Record<LabTab, string> = {
+  atlas: 'eq-continuity',
   builder: 'eq-continuity',
   telemetry: 'var-cfl',
   stencil: 'algo-cgrid',
@@ -91,6 +100,7 @@ function LabShell() {
     stencilPreset,
     openStencilLab,
     runScenarioInLab,
+    launchScenarioInLab,
     applyMethodAndRun,
     returnToBuilderAndFixDt,
     shareScenarioUrl,
@@ -376,6 +386,16 @@ function LabShell() {
 
       {/* Active Workspace Viewport */}
       <main className="min-h-0 flex-1 overflow-auto">
+        {tab === 'atlas' && (
+          <ExperimentAtlasWorkspace
+            activeScenarioId={scenario.id}
+            onLaunchLive={launchScenarioInLab}
+            onCustomizeInBuilder={(next) => {
+              setScenario(next);
+              setTab('builder');
+            }}
+          />
+        )}
         {tab === 'builder' && (
           <ModelBuilderWorkspace
             scenario={scenario}
@@ -383,6 +403,7 @@ function LabShell() {
             onRunScenario={runScenarioInLab}
             onOpenLexicon={openLexiconDrawer}
             onOpenStencil={openStencilLab}
+            onOpenAtlas={() => setTab('atlas')}
           />
         )}
         {tab === 'telemetry' && (
