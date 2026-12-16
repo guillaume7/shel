@@ -150,6 +150,8 @@ export function createStommelGyrePreset(): ScenarioConfig {
     name: 'B1-Stommel: Western Boundary Intensification (Single Gyre)',
     description:
       'Classic Stommel (1948) single subtropical gyre on a β-plane (f0 = 7×10⁻⁵ s⁻¹, β = 2×10⁻¹¹ m⁻¹s⁻¹) forced by τ_x(y) = −τ0 cos(πy/Ly) with linear bottom drag (δ_S = r/(βH) = 200 km). Toggle β = 0 to compare symmetric f-plane vs. Gulf Stream western intensification.',
+    teaches:
+      'Stommel (1948) planetary β-effect physics: how Sverdrup interior return flow balances wind-stress curl while linear bottom drag closes vorticity in a narrow intensified western boundary current (δ_S = r/(βH)).',
     grid: { nx: 64, ny: 64, dx: 50000, dy: 50000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 180, numSteps: 3200, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
@@ -197,6 +199,8 @@ export function createMunkDoubleGyrePreset(): ScenarioConfig {
     name: 'B1-Munk-DoubleGyre: Viscous Double-Gyre & Separating Jet',
     description:
       'Munk (1950) subtropical + subpolar double-gyre ocean forced by τ_x(y) = −τ0 cos(2πy/Ly) with lateral viscosity ν = 5×10⁴ m²/s (δ_M = (ν/β)^(1/3) ≈ 136 km) and no-slip walls, driving colliding western boundary currents that separate eastward into a free mid-basin jet.',
+    teaches:
+      'Munk (1950) viscous western boundary currents (δ_M = (ν/β)^(1/3)), no-slip lateral vorticity production, and mid-basin jet separation where subtropical and subpolar gyres collide—traced via 5th-order MP5 dye.',
     grid: { nx: 64, ny: 64, dx: 50000, dy: 50000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 180, numSteps: 4000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {
@@ -244,6 +248,8 @@ export function createCoastalKelvinPreset(): ScenarioConfig {
     name: 'B1-Coastal-Kelvin: Coast-Trapped Kelvin Wave (Southern Coast)',
     description:
       'Northern-Hemisphere coast-trapped Kelvin wave hugging the Southern wall with offshore exponential decay exp(−y/Rd) (Rd ≈ 99 km, c = √(gH) ≈ 9.9 m/s) and open East/West Flather boundaries. Flip f0 → −f0 to reverse propagation direction.',
+    teaches:
+      'Nondispersive coast-trapped Kelvin wave dynamics: pure gravity-wave speed c = √(gH) with geostrophic offshore decay exp(−y/Rd), strict one-way propagation (coast on the right in NH), and low-damping Asselin filtering (ν_A = 0.04).',
     grid: { nx: 160, ny: 64, dx: 10000, dy: 10000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 250, numSteps: 800, asselinNu: 0.04, integrator: 'leapfrog_asselin' },
     physics: {
@@ -288,6 +294,8 @@ export function createEquatorialKelvinPreset(): ScenarioConfig {
     name: 'B1-Equatorial-Kelvin: Equatorial β-Plane Eastward Waveguide',
     description:
       'Equatorial β-plane Kelvin wave (f0 = 0, β = 2.28×10⁻¹¹ m⁻¹s⁻¹, L_eq = √(c/β) ≈ 659 km) trapped symmetrically around the equator with Gaussian meridional decay exp(−β(y−y_c)²/(2c)), propagating strictly Eastward at c = √(gH).',
+    teaches:
+      'Equatorial waveguide trapping (exp(−βy²/2c) at scale L_eq = √(c/β)) where f = βy changes sign, driving strictly eastward ENSO-like barotropic Kelvin pulses along the equator.',
     grid: { nx: 160, ny: 64, dx: 80000, dy: 80000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 2000, numSteps: 700, asselinNu: 0.04, integrator: 'leapfrog_asselin' },
     physics: {
@@ -336,7 +344,9 @@ export function createVonKarmanSustainedPreset(): ScenarioConfig {
     id: 'b1-von-karman-sustained',
     name: 'B1-VonKarman-Sustained: Island Wake Vortex Street (256×96, Re ≈ 300)',
     description:
-      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 2.5 m, Fr = 0.10, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 5-needle wind-tunnel smoke rake advected by 5th-order Beckers MP5 + SSP-RK3.',
+      'Max-width 256×96 calibrated sustained Von Kármán vortex street behind a circular no-slip island (D = 96 m, D/Δx = 24, 8.5D wake length, H = 2.5 m, Fr = 0.10, U0 = 0.5 m/s, ν = 0.16 m²/s biharmonic + true no-slip wall shear → Re = 300, St ≈ 0.19, 0.5Δy symmetry seed) using active inflow_geostrophic OBCs + 6-needle wind-tunnel smoke rake advected by 5th-order Beckers MP5 + SSP-RK3.',
+    teaches:
+      'Bluff-body boundary-layer separation and Strouhal vortex shedding (St ≈ 0.19 at Re = 300), demonstrating the numerical synergy of scale-selective biharmonic viscosity, true no-slip wall stress, active geostrophic inflow OBCs, and 5th-order MP5 + SSP-RK3 filament advection.',
     grid: { nx: 256, ny: 96, dx: 4.0, dy: 4.0, xOrigin: 0, yOrigin: 0 },
     time: { dt: 0.18, numSteps: 28000, asselinNu: 0.06, integrator: 'leapfrog_asselin' },
     physics: {

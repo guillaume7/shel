@@ -76,6 +76,7 @@ export function parseScenarioJson(raw: string): ParseScenarioResult {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : base.id,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name : base.name,
     description: typeof obj.description === 'string' ? obj.description : '',
+    ...(typeof obj.teaches === 'string' && obj.teaches.trim() ? { teaches: obj.teaches } : {}),
     grid: {
       nx: Math.round(grid.nx),
       ny: Math.round(grid.ny),

@@ -224,58 +224,6 @@ export const SCENARIO_PRESETS = [
     }),
   },
   {
-    id: 'island-wake-vortex',
-    code: 'WAKE',
-    title: 'Island Wake / Vortex Street',
-    subtitle: 'Barotropic jet shedding von Kármán eddies past a cylindrical island.',
-    category: 'gfd',
-    highlights: ['No-slip island', 'Vortex shedding', 'Tracer dye stripe'],
-    create: () => ({
-      schemaVersion: 'shel-scenario/v1',
-      id: 'island-wake-vortex',
-      name: 'Island Wake & Vortex Street',
-      description:
-        'Steady barotropic flow past a cylindrical no-slip island on a rotating shelf, shedding alternating cyclonic/anticyclonic eddies visualized by an upstream tracer stripe.',
-      grid: { nx: 80, ny: 48, dx: 1000, dy: 1000, xOrigin: 0, yOrigin: 0 },
-      time: { dt: 14, numSteps: 1200, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
-      physics: {
-        gravity: 9.81,
-        rho0: 1033.0,
-        coriolis: { enabled: true, mode: 'f_plane', f0: 2.5e-5, beta: 0, latitudeDeg: 10.0 },
-        viscosity: { enabled: true, nu: 30.0, scheme: 'biharmonic', noslipWallStress: true },
-        advection: { enabled: true, scheme: 'centered_flux_matlab' },
-        bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.005, karman: 0.4 },
-        wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
-      },
-      boundaryConditions: {
-        openBoundaryNumerics: 'matlab',
-        noslipWalls: true,
-        sides: {
-          north: createDefaultSide('closed_freeslip'),
-          south: createDefaultSide('closed_freeslip'),
-          east: {
-            ...createDefaultSide('flather'),
-            sponge: { enabled: true, widthCells: 5, gamma: 0.04 },
-          },
-          west: createDefaultSide('flather'),
-        },
-      },
-      wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
-      bathymetry: {
-        preset: 'island',
-        params: { depth0: 50, radius: 5500, x0: 26000, y0: 24000 },
-      },
-      initialElevation: { preset: 'geostrophic_from_u', params: {} },
-      initialVelocity: { preset: 'uniform_jet', params: { u0: 0.65, v0: 0 } },
-      tracer: {
-        enabled: true,
-        diffusivityK: 15.0,
-        initPreset: 'stripe',
-        params: { c0: 1.0, width: 6000, x_offset: 24000, y_offset: 0 },
-      },
-    }),
-  },
-  {
     id: 'coastal-sloping-beach',
     code: 'RUNUP',
     title: 'Coastal Sloping Beach Run-Up',

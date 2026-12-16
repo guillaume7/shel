@@ -537,7 +537,7 @@ describe('ShelLabAiBridge (`createShelLabBridge`)', () => {
       'scenario.listPresets',
     );
     expect(listed.ok).toBe(true);
-    expect(listed.data?.count).toBeGreaterThanOrEqual(8);
+    expect(listed.data?.count).toBeGreaterThanOrEqual(7);
 
     const loaded = await bridge.invoke('scenario.loadPreset', {
       presetId: 'coastal-sloping-beach',

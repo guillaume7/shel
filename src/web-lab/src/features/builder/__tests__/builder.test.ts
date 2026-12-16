@@ -126,14 +126,17 @@ describe('Stream 2 — Model Builder Construction Kit', () => {
     });
   });
 
-  describe('8 Curated Scientific Presets (ScenarioConfig v1)', () => {
-    it('provides all 8 required presets with unique IDs and valid stable ScenarioConfig v1', () => {
-      expect(SCENARIO_PRESETS).toHaveLength(8);
+  describe('7 Curated Scientific Presets (ScenarioConfig v1)', () => {
+    it('provides all 7 required presets with unique IDs, teaches notes, and valid stable ScenarioConfig v1', () => {
+      expect(SCENARIO_PRESETS).toHaveLength(7);
       const ids = new Set(SCENARIO_PRESETS.map((p) => p.id));
-      expect(ids.size).toBe(8);
+      expect(ids.size).toBe(7);
+      expect(ids.has('island-wake-vortex')).toBe(false);
 
       for (const preset of SCENARIO_PRESETS) {
+        expect(preset.teaches.trim().length).toBeGreaterThan(20);
         const sc = preset.create();
+        expect(sc.teaches?.trim().length).toBeGreaterThan(20);
         expect(sc.schemaVersion).toBe('shel-scenario/v1');
         expect(sc.grid.nx).toBeGreaterThanOrEqual(8);
         expect(sc.grid.ny).toBeGreaterThanOrEqual(8);

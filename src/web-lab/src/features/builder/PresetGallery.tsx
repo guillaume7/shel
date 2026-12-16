@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, Download, FileArchive, Link2, Sparkles, Upload, X } from 'lucide-react';
+import { Check, Copy, Download, FileArchive, GraduationCap, Link2, Sparkles, Upload, X } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
@@ -308,7 +308,7 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
         )}
       </div>
 
-      {/* Curated 8-Preset Gallery */}
+      {/* Curated Core Preset Gallery */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {SCENARIO_PRESETS.map((p) => {
           const isSelected = scenario.id === p.id;
@@ -336,6 +336,15 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
                   {p.title}
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{p.subtitle}</p>
+                {p.teaches && (
+                  <div className="mt-2 rounded border border-cyan-500/20 bg-slate-950/70 px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-300">
+                    <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
+                      <GraduationCap className="h-3 w-3 shrink-0" />
+                      Teaches:
+                    </span>{' '}
+                    {p.teaches}
+                  </div>
+                )}
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1">
                 {p.highlights.map((tag) => (
@@ -352,7 +361,7 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
         })}
       </div>
 
-      {/* Extension Preset Packs (e.g., Wave 3 A3 Finite-Volume Shock Presets) */}
+      {/* Extension Preset Packs (GFD, Finite Volume, 2.5D Baroclinic, 3D Hydrostatic) */}
       {labExtensionRegistry.listPresetPacks().map((pack) => (
         <div key={pack.id} className="space-y-2 pt-2">
           <div className="flex items-center justify-between">
@@ -366,6 +375,25 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {pack.presets.map((p) => {
               const isSelected = scenario.id === p.id;
+              const packBadge = p.stage2?.enabled
+                ? {
+                    label: '3D Hydrostatic',
+                    cls: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+                  }
+                : p.twoLayer?.enabled
+                  ? {
+                      label: '2.5D Baroclinic',
+                      cls: 'border-violet-500/40 bg-violet-500/15 text-violet-300',
+                    }
+                  : p.time.integrator === 'fv_hll' || p.time.integrator === 'fv_rusanov'
+                    ? {
+                        label: 'Finite Volume',
+                        cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+                      }
+                    : {
+                        label: 'GFD Process',
+                        cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+                      };
               return (
                 <button
                   key={p.id}
@@ -384,10 +412,14 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs font-bold text-amber-300">
-                        {p.time.integrator.toUpperCase()}
+                        {p.stage2?.enabled
+                          ? `3D CSR · n=${p.stage2.advectionOrder3d ?? 3}`
+                          : p.twoLayer?.enabled
+                            ? '2-LAYER SSP-RK3'
+                            : p.time.integrator.toUpperCase()}
                       </span>
-                      <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                        Finite Volume
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${packBadge.cls}`}>
+                        {packBadge.label}
                       </span>
                     </div>
                     <div className="mt-1 text-sm font-semibold text-slate-100 group-hover:text-white">
@@ -396,6 +428,15 @@ export function PresetGallery({ scenario, onSelectScenario, variant = 'grid' }: 
                     <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
                       {p.description}
                     </p>
+                    {p.teaches && (
+                      <div className="mt-2 rounded border border-cyan-500/20 bg-slate-950/70 px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-300">
+                        <span className="inline-flex items-center gap-1 font-semibold text-cyan-300">
+                          <GraduationCap className="h-3 w-3 shrink-0" />
+                          Teaches:
+                        </span>{' '}
+                        {p.teaches}
+                      </div>
+                    )}
                   </div>
                 </button>
               );

@@ -61,14 +61,14 @@ describe('shel-lab CLI & Portable AI Skill', () => {
     }
   });
 
-  it('presets --json returns all 8 curated SHEL presets with safe CFL', () => {
+  it('presets --json returns all 7 curated SHEL presets with safe CFL', () => {
     const { stdout } = runCliProc(['presets', '--json']);
     const presets = JSON.parse(stdout);
     assert.equal(Array.isArray(presets), true);
-    assert.equal(presets.length, 8);
+    assert.equal(presets.length, 7);
 
     const codes = new Set(presets.map((p) => p.code));
-    for (const expected of ['IC-G', 'IC-B', 'C-SU', 'T-FT', 'WAKE', 'RUNUP', 'TIDE', 'DAM']) {
+    for (const expected of ['IC-G', 'IC-B', 'C-SU', 'T-FT', 'RUNUP', 'TIDE', 'DAM']) {
       assert.ok(codes.has(expected), `Missing preset code ${expected}`);
     }
     for (const p of presets) {

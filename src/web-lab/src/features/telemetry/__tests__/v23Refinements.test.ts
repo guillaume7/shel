@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { CreditsModal, SHEL_BIBTEX_CITATIONS } from '../../../app/CreditsModal';
 import { SHEL_BUILD_INFO } from '../../../app/buildInfo';
 import { SCENARIO_PRESETS } from '../../builder/presets';
-import { createVonKarmanSustainedPreset } from '../../presets-gfd/gfdPresets';
-import { BaroclinicControlDrawer, TwoLayerBuilderKit, createInternalGaussPreset } from '../../baroclinic';
+import { FV_PRESETS } from '../../fv-controls/fvPresets';
+import { GFD_PRESETS, createVonKarmanSustainedPreset } from '../../presets-gfd/gfdPresets';
+import { HYDRO3D_PRESETS } from '../../presets-gfd/hydro3dPresets';
+import { BAROCLINIC_PRESETS, BaroclinicControlDrawer, TwoLayerBuilderKit, createInternalGaussPreset } from '../../baroclinic';
 import { build3DQuiverSegments, build3DStreamlineSegments } from '../surface3DVectorHelpers';
 
 describe('v2.3.0 Refinements: Presets, 3D Vectors/Streamlines, 2-Layer Split & Credits', () => {
@@ -17,14 +19,19 @@ describe('v2.3.0 Refinements: Presets, 3D Vectors/Streamlines, 2-Layer Split & C
       }
     }
 
-    const wakeCore = SCENARIO_PRESETS.find((p) => p.id === 'island-wake-vortex')!.create();
-    expect(wakeCore.grid.nx).toBe(256);
-    expect(wakeCore.boundaryConditions.sides.west.kind).toBe('inflow_geostrophic');
-    expect(wakeCore.dyeEmitters?.length).toBeGreaterThan(0);
+    expect(SCENARIO_PRESETS.some((p) => p.id === 'island-wake-vortex')).toBe(false);
 
     const b1Wake = createVonKarmanSustainedPreset();
     expect(b1Wake.grid.nx).toBe(256);
     expect(b1Wake.grid.ny).toBe(96);
+    expect(b1Wake.boundaryConditions.sides.west.kind).toBe('inflow_geostrophic');
+    expect(b1Wake.dyeEmitters?.length).toBeGreaterThan(0);
+    expect(b1Wake.teaches?.trim().length).toBeGreaterThan(20);
+
+    // Every preset across core + all extension packs must carry a pedagogical `teaches` note
+    for (const p of [...FV_PRESETS, ...GFD_PRESETS, ...BAROCLINIC_PRESETS, ...HYDRO3D_PRESETS]) {
+      expect(p.teaches?.trim().length, `Missing teaches note on ${p.id}`).toBeGreaterThan(20);
+    }
   });
 
   it('builds finite 3D UV quiver and RK2 streamline segments draped on displaced 3D surface with +v -> -Z', () => {

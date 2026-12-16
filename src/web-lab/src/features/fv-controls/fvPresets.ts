@@ -16,6 +16,8 @@ export function createRitterDamBreakPreset(): ScenarioConfig {
     name: 'FV-1: Ritter Dam-Break (Dry-Bed Bore)',
     description:
       'Calibrated shock-capturing Ritter dam-break (H_L = 5 m, H_R = 0 m) solved with well-balanced 2nd-order MUSCL HLL Godunov + SSP-RK2. Zero Gibbs ringing and strict H ≥ 0 positivity across the advancing wet/dry front.',
+    teaches:
+      'Exact dry-bed shallow-water shock propagation (Ritter analytical solution) and why 2nd-order MUSCL–HLL Godunov + SSP-RK2 captures bores monotonically (H ≥ 0) without the dispersive Gibbs oscillations of centered Leapfrog.',
     grid: { nx: 120, ny: 24, dx: 2.0, dy: 2.0, xOrigin: 0, yOrigin: 0 },
     time: { dt: 0.04, numSteps: 600, asselinNu: 0.1, integrator: 'fv_hll' },
     physics: {
@@ -65,6 +67,8 @@ export function createTranscriticalBumpPreset(): ScenarioConfig {
     name: 'FV-2: Transcritical Flow Over Submerged Bump',
     description:
       'Classical Goutal–Maurel transcritical channel benchmark: subcritical inflow accelerates to supercritical (Fr > 1) over a submerged Gaussian bump and transitions back through a crisp standing hydraulic jump.',
+    teaches:
+      'Subcritical-to-supercritical transition (Fr < 1 → Fr > 1) over bathymetry and standing hydraulic jump formation, illustrating hydrostatic well-balancing (Audusse reconstruction) against spurious topographic waves.',
     grid: { nx: 120, ny: 24, dx: 2.0, dy: 2.0, xOrigin: 0, yOrigin: 0 },
     time: { dt: 0.05, numSteps: 800, asselinNu: 0.1, integrator: 'fv_hll' },
     physics: {

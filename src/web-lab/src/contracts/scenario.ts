@@ -461,6 +461,8 @@ export interface ScenarioConfig extends ScenarioConfigV2Extensions, ScenarioConf
   id: string;
   name: string;
   description: string;
+  /** Concise physical & numerical learning objective for students and scientists. */
+  teaches?: string;
   grid: {
     nx: number;
     ny: number;
@@ -569,6 +571,8 @@ export function createDefaultScenario(): ScenarioConfig {
     name: 'IC-B: Gaussian Surface Wave (Geostrophic Adjustment)',
     description:
       'Rotating Gaussian elevation bump radiating Poincaré gravity waves cleanly through 4-sided Flather characteristic open boundaries while leaving a geostrophic lump over the seamount.',
+    teaches:
+      'Rossby geostrophic adjustment: how an unbalanced free-surface mound radiates fast Poincaré inertia-gravity waves while retaining a balanced anticyclonic geostrophic core at scale Rd = √(gH)/f, verifying 4-sided Flather radiation.',
     grid: { nx: 64, ny: 64, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 2, numSteps: 2000, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
     physics: {

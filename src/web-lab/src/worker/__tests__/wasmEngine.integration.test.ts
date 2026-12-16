@@ -127,7 +127,7 @@ describe('Compiled Rust WASM ShelEngine integration, parity & throughput', () =>
     }
   });
 
-  it('runs all 8 curated Model Builder presets stably for 50 steps and packs all 14 f32 fields', () => {
+  it('runs all 7 curated Model Builder presets stably for 50 steps and packs all 14 f32 fields', () => {
     const allFields = (Object.keys(FIELD_ID_MAP) as FieldKey[]).filter(
       (k) => FIELD_ID_MAP[k] <= 13,
     );

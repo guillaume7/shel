@@ -10,7 +10,9 @@ import {
   Waves,
 } from 'lucide-react';
 import type { LexiconStencilLink, ScenarioConfig } from '../../contracts';
+import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { TwoLayerBuilderKit } from '../baroclinic';
+import { SCENARIO_PRESETS } from './presets';
 import { BathymetryKit } from './BathymetryKit';
 import { CflGuardBanner } from './CflGuardBanner';
 import {
@@ -112,8 +114,19 @@ export function ModelBuilderWorkspace({
     setActiveTool('inspect');
   };
 
+  const totalPresetsCount =
+    SCENARIO_PRESETS.length +
+    labExtensionRegistry
+      .listPresetPacks()
+      .reduce((acc, pack) => acc + pack.presets.length, 0);
+
   const tabs: Array<{ id: BuilderTab; label: string; icon: React.ReactNode; badge?: string }> = [
-    { id: 'presets', label: 'Presets & I/O', icon: <Sparkles className="h-3.5 w-3.5" />, badge: '8' },
+    {
+      id: 'presets',
+      label: 'Presets & I/O',
+      icon: <Sparkles className="h-3.5 w-3.5" />,
+      badge: String(totalPresetsCount),
+    },
     { id: 'bathymetry', label: 'Bathymetry', icon: <Mountain className="h-3.5 w-3.5" /> },
     { id: 'surface', label: 'η₀ / u₀ / Tracer', icon: <Waves className="h-3.5 w-3.5" /> },
     { id: 'physics', label: 'Physics & Wind', icon: <Gauge className="h-3.5 w-3.5" /> },

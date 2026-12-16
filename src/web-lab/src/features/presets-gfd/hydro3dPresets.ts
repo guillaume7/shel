@@ -21,6 +21,8 @@ export function createOwsPapa1DPreset(): ScenarioConfig {
     name: 'OWS Papa (50°N, 145°W): 1D Vertical Mixing & GOTM k–ε',
     description:
       'Canonical GOTM open-ocean 1D water-column benchmark at Ocean Weather Station Papa (50°N, 145°W, f₀ = 1.117×10⁻⁴ s⁻¹, H = 250 m, 50 layers, Δz = 5 m). Autumn storm wind (14 m/s) + net surface cooling (−200 W/m²) + Jerlov Type I solar shortwave (+60 W/m²) deepen the mixed layer across the seasonal thermocline/halocline using the GOTM k–ε closure.',
+    teaches:
+      'Upper-ocean mixed-layer deepening under storm wind shear, surface cooling, and Jerlov shortwave penetration—demonstrating GOTM k–ε turbulence closure and unconditionally stable SPD 1D implicit Thomas vertical diffusion.',
     grid: { nx: 8, ny: 8, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 300, numSteps: 576, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
@@ -88,6 +90,8 @@ export function createVerzicco1997VortexPreset(): ScenarioConfig {
     name: 'Verzicco et al. (1997): 3D Baroclinic Vortex Collapse (Griffiths–Linden)',
     description:
       '3D hydrostatic replication of Verzicco, Lalli & Campana (1997, Phys. Fluids 9:419–432) and Griffiths & Linden (1981): a buoyant cylindrical surface lens (R₀ = 4.5 km, h₀/H = 0.5, ΔT = +3.5 °C, mode-2 seed) released from rest collapses radially, spinning up an anticyclonic upper core (ζ_surf < 0), a cyclonic lower counter-vortex (ζ_bot > 0), and bottom-Ekman baroclinic-to-barotropic mode conversion.',
+    teaches:
+      '3D buoyant-lens radial collapse (Griffiths–Linden): upper anticyclone spin-up, lower cyclone generation, bottom-Ekman baroclinic-to-barotropic mode conversion, and Winters 3D RPE/APE energetics under rigid-lid projection.',
     grid: { nx: 36, ny: 36, dx: 1200, dy: 1200, xOrigin: 0, yOrigin: 0 },
     time: { dt: 45, numSteps: 1200, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
@@ -158,6 +162,8 @@ export function createMahdinia2017GaussianVortexPreset(): ScenarioConfig {
     name: 'Mahdinia et al. (2017): 3D Gaussian Pancake Vortex Stability',
     description:
       '3D Boussinesq stability benchmark from Mahdinia, Hassanzadeh, Marcus & Jiang (2017, J. Fluid Mech. 824:97–134): an isolated 3D Gaussian anticyclonic pancake eddy (L = 10 km, 2H_v = 70 m, V_max = 0.20 m/s) in exact thermal-wind & biconvex hydrostatic balance inside a continuously stratified rotating fluid (ΔT = 6 °C, f₀ = 10⁻⁴ s⁻¹) with an azimuthal mode-2 seed.',
+    teaches:
+      '3D hydrostatic biconvex density balance and thermal-wind equilibrium of an isolated anticyclonic subsurface eddy in continuous stratification, probing azimuthal mode-2 instability growth under 5th-order U5/MP5 + 4th-order Coriolis.',
     grid: { nx: 36, ny: 36, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 45, numSteps: 1200, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
@@ -241,6 +247,8 @@ export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig 
     name: 'Tartinville et al. (1998): 3D Freshwater Cylinder (NOMADS)',
     description:
       'Exact 3D NOMADS coastal intercomparison from Tartinville, Deleersnijder, Lazure, Proctor, Ruddick & Uittenbogaard (1998, Appl. Math. Modelling 22:165–182): a 10 m deep, 3 km radius freshwater cylinder (S(r) = 1.1(r/R₀)⁸ + 33.75 psu in S_amb = 34.85 psu; linear EOS ρ = 1025 + 0.78(S − 33.75) kg/m³; R_d = 2.49 km, Bu = 0.69) in a 30×30 km (+4-cell relaxation), 20 m deep, 20-layer basin at 52°N (f₀ = 1.15×10⁻⁴ s⁻¹) with zero wind, zero bottom drag, and zero explicit viscosity/diffusivity. Driven by Beckers 5th-order Vandermonde U5 (momentum) + Suresh–Huynh MP5 (salinity) + unsplit 3D SSP-RK3 + 4th-order skew-symmetric Kronecker Coriolis, unlocking the IF/PO Mode-2 baroclinic instability regime (avg KE = 1.69 GJ, Θ ≈ 0.40, m₂/m₄ = 3.04×, S_min = 33.752 psu, ΔRPE = +0.132 GJ).',
+    teaches:
+      'Coastal baroclinic instability wavenumber selection (n ∝ √(2/Θ)) and spurious diapycnal mixing (ΔRPE): shows how Beckers U5/MP5 + unsplit SSP-RK3 + 4th-order Kronecker Coriolis suppresses square-grid m = 4 locking to unlock physical Mode-2 splitting.',
     grid: { nx: 38, ny: 38, dx: 1000, dy: 1000, xOrigin: 0, yOrigin: 0 },
     time: { dt: 60, numSteps: 8640, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
