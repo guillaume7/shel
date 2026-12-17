@@ -1,7 +1,8 @@
-import { AlertTriangle, Check, FileArchive, Layers, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Download, FileArchive, Layers, Loader2, Upload } from 'lucide-react';
 import { type DragEvent, useRef, useState } from 'react';
 import type { ScenarioConfig } from '../../contracts';
 import { computeStabilityMetrics } from '../builder/physics';
+import { downloadMohidProjectZip, type MohidExportSummary } from './mohidExporter';
 import {
   importMohidVirtualFs,
   listMohidLevels,
@@ -15,7 +16,7 @@ export interface MohidImporterPanelProps {
   onApplyScenario: (next: ScenarioConfig) => void;
 }
 
-export function MohidImporterPanel({ onApplyScenario }: MohidImporterPanelProps) {
+export function MohidImporterPanel({ scenario, onApplyScenario }: MohidImporterPanelProps) {
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -28,6 +29,7 @@ export function MohidImporterPanel({ onApplyScenario }: MohidImporterPanelProps)
   >('semi_implicit_adi');
   const [result, setResult] = useState<MohidImportResult | null>(null);
   const [appliedFlash, setAppliedFlash] = useState(false);
+  const [lastExport, setLastExport] = useState<MohidExportSummary | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const runImport = (
@@ -114,6 +116,17 @@ export function MohidImporterPanel({ onApplyScenario }: MohidImporterPanelProps)
     ? computeStabilityMetrics(result.scenario, result.scenario.bathymetry.customDepth)
     : null;
 
+  const handleExportMohid = () => {
+    if (!scenario) return;
+    try {
+      const out = downloadMohidProjectZip(scenario);
+      setLastExport(out.summary);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -121,25 +134,39 @@ export function MohidImporterPanel({ onApplyScenario }: MohidImporterPanelProps)
           <FileArchive className="h-4 w-4 text-amber-400" />
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Native MOHID Project ZIP Importer
+              MOHID Project Blackbox (Import &amp; Export .zip)
             </h4>
             <p className="text-[11px] text-slate-400">
-              Drop a zipped MOHID folder containing <code className="text-amber-300">Nomfich*.dat</code>{' '}
-              and <code className="text-amber-300">GeneralData/</code> (zero-transpose Stage 1 2D
-              + ADI).
+              Import a zipped MOHID folder (<code className="text-amber-300">Nomfich*.dat</code> +{' '}
+              <code className="text-amber-300">GeneralData/</code>) or export the current SHEL model
+              as a runnable MOHID Water project <code className="text-emerald-300">.zip</code>.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-          Select MOHID .zip
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {scenario && (
+            <button
+              type="button"
+              onClick={handleExportMohid}
+              data-testid="mohid-export-zip-btn"
+              className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+              title="Download the active SHEL scenario as a canonical MOHID Water project ZIP"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export MOHID .zip
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            Import MOHID .zip
+          </button>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -152,6 +179,21 @@ export function MohidImporterPanel({ onApplyScenario }: MohidImporterPanelProps)
           }}
         />
       </div>
+
+      {lastExport && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-1.5 text-[11px] text-emerald-200">
+          <div className="flex items-center gap-1.5">
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+            <span>
+              Exported <code className="font-mono text-emerald-100">{lastExport.filename}</code> (
+              {lastExport.fileCount} files · {lastExport.gridDims})
+            </span>
+          </div>
+          <span className="text-[10px] text-emerald-300/80">
+            Nomfich.dat + Bathymetry.dat + Model/Geometry/Hydrodynamic
+          </span>
+        </div>
+      )}
 
       {/* Dropzone */}
       <div

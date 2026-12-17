@@ -1,6 +1,7 @@
 import type { ScenarioConfig } from '../../contracts';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { SCENARIO_PRESETS } from '../builder/presets';
+import { listUserPresets, type UserSavedPreset } from './userPresetsStore';
 
 export type AtlasDimension = 'all' | '1D' | '2D' | '2.5D' | '3D';
 export type AtlasTopic =
@@ -69,6 +70,12 @@ export interface AtlasEntry {
   durationLabel: string;
   tags: string[];
   isNewV4: boolean;
+  /** True when saved by the user from Live Lab into localStorage */
+  isUserSaved?: boolean;
+  /** Live-captured 2D/2DV PNG preview thumbnail for user-saved presets */
+  thumbnailDataUrl?: string;
+  /** Original stored user preset record (enables editing & deletion from Atlas) */
+  userPreset?: UserSavedPreset;
   create: () => ScenarioConfig;
 }
 
@@ -291,5 +298,31 @@ export function listAtlasEntries(): AtlasEntry[] {
     }
   }
 
-  return entries;
+  // Prepend user-saved custom presets from localStorage so they are immediately discoverable
+  const userEntries: AtlasEntry[] = [];
+  for (const saved of listUserPresets()) {
+    if (seen.has(saved.id)) continue;
+    seen.add(saved.id);
+    userEntries.push({
+      id: saved.id,
+      title: saved.title,
+      code: saved.code,
+      description: saved.description,
+      teaches: saved.teaches,
+      dimension: inferDimension(saved.scenario),
+      topic: saved.topic,
+      visualKind: saved.scenario.stage2?.nonHydrostatic ? 'lock-exchange-kh' : 'poincare-ring',
+      solverLabel: buildSolverLabel(saved.scenario),
+      gridSummary: buildGridSummary(saved.scenario),
+      durationLabel: formatDuration(saved.scenario.time.dt, saved.scenario.time.numSteps),
+      tags: saved.tags.length > 0 ? saved.tags : buildTags(saved.scenario),
+      isNewV4: false,
+      isUserSaved: true,
+      thumbnailDataUrl: saved.thumbnailDataUrl,
+      userPreset: saved,
+      create: () => structuredClone(saved.scenario),
+    });
+  }
+
+  return [...userEntries, ...entries];
 }

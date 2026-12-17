@@ -1,17 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Bookmark,
   Clock,
   Compass,
   Cpu,
+  Download,
   GraduationCap,
   Grid3X3,
+  Pencil,
   Play,
   Search,
   Sliders,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
+import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
 import {
   DIMENSION_FILTERS,
   listAtlasEntries,
@@ -21,6 +26,12 @@ import {
   type AtlasTopic,
 } from './atlasCatalog';
 import { PresetThumbnail } from './PresetThumbnail';
+import { SavePresetModal } from './SavePresetModal';
+import {
+  deleteUserPreset,
+  subscribeUserPresets,
+  type UserSavedPreset,
+} from './userPresetsStore';
 
 export interface ExperimentAtlasWorkspaceProps {
   activeScenarioId: string;
@@ -48,11 +59,17 @@ export function ExperimentAtlasWorkspace({
   onLaunchLive,
   onCustomizeInBuilder,
 }: ExperimentAtlasWorkspaceProps) {
-  const entries = useMemo(() => listAtlasEntries(), []);
+  const [userVersion, setUserVersion] = useState(0);
+  useEffect(() => subscribeUserPresets(() => setUserVersion((v) => v + 1)), []);
+
+  const entries = useMemo(() => listAtlasEntries(), [userVersion]);
   const [dimension, setDimension] = useState<AtlasDimension>('all');
   const [topic, setTopic] = useState<AtlasTopic>('all');
   const [onlyNew, setOnlyNew] = useState(false);
+  const [onlySaved, setOnlySaved] = useState(false);
   const [query, setQuery] = useState('');
+  const [editingPreset, setEditingPreset] = useState<UserSavedPreset | null>(null);
+  const [exportFlash, setExportFlash] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(() => {
     const match = entries.find((e) => e.id === activeScenarioId);
     return match ? match.id : (entries[0]?.id ?? '');
@@ -64,6 +81,7 @@ export function ExperimentAtlasWorkspace({
       if (dimension !== 'all' && e.dimension !== dimension) return false;
       if (topic !== 'all' && e.topic !== topic) return false;
       if (onlyNew && !e.isNewV4) return false;
+      if (onlySaved && !e.isUserSaved) return false;
       if (!q) return true;
       return (
         e.title.toLowerCase().includes(q) ||
@@ -74,7 +92,7 @@ export function ExperimentAtlasWorkspace({
         e.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [entries, dimension, topic, onlyNew, query]);
+  }, [entries, dimension, topic, onlyNew, onlySaved, query]);
 
   const selectedEntry: AtlasEntry | undefined = useMemo(() => {
     return (
@@ -86,6 +104,13 @@ export function ExperimentAtlasWorkspace({
   }, [filtered, entries, selectedId]);
 
   const newCount = useMemo(() => entries.filter((e) => e.isNewV4).length, [entries]);
+  const savedCount = useMemo(() => entries.filter((e) => e.isUserSaved).length, [entries]);
+
+  const handleExportMohid = (entry: AtlasEntry) => {
+    const out = downloadMohidProjectZip(entry.create(), { projectSlug: entry.id });
+    setExportFlash(`Exported ${out.filename}`);
+    setTimeout(() => setExportFlash(null), 2600);
+  };
 
   return (
     <div
@@ -186,7 +211,10 @@ export function ExperimentAtlasWorkspace({
             <button
               type="button"
               data-testid="atlas-filter-new"
-              onClick={() => setOnlyNew((v) => !v)}
+              onClick={() => {
+                setOnlyNew((v) => !v);
+                setOnlySaved(false);
+              }}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
                 onlyNew
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
@@ -195,6 +223,22 @@ export function ExperimentAtlasWorkspace({
             >
               <Sparkles className="h-3 w-3" />
               New in v4.0 ({newCount})
+            </button>
+            <button
+              type="button"
+              data-testid="atlas-filter-saved"
+              onClick={() => {
+                setOnlySaved((v) => !v);
+                setOnlyNew(false);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                onlySaved
+                  ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                  : 'bg-cyan-500/10 text-cyan-300 ring-1 ring-cyan-500/35 hover:bg-cyan-500/20'
+              }`}
+            >
+              <Bookmark className="h-3 w-3" />
+              My Saved ({savedCount})
             </button>
           </div>
         </div>
@@ -213,6 +257,7 @@ export function ExperimentAtlasWorkspace({
                   setDimension('all');
                   setTopic('all');
                   setOnlyNew(false);
+                  setOnlySaved(false);
                   setQuery('');
                 }}
                 className="mt-2 rounded-md bg-slate-800 px-3 py-1 text-xs font-medium text-cyan-300 hover:bg-slate-700"
@@ -245,9 +290,17 @@ export function ExperimentAtlasWorkspace({
                         : 'border-slate-800 bg-slate-900/70 hover:border-slate-600 hover:bg-slate-900'
                     }`}
                   >
-                    {/* Scientific Preview Thumbnail */}
+                    {/* Scientific Preview Thumbnail (Captured Live PNG or Procedural SVG) */}
                     <div className="relative aspect-[2/1] w-full overflow-hidden border-b border-slate-800/90 bg-slate-950">
-                      <PresetThumbnail kind={entry.visualKind} dimension={entry.dimension} />
+                      {entry.thumbnailDataUrl ? (
+                        <img
+                          src={entry.thumbnailDataUrl}
+                          alt={`${entry.title} captured preview`}
+                          className="block h-full w-full object-contain bg-[#07111e]"
+                        />
+                      ) : (
+                        <PresetThumbnail kind={entry.visualKind} dimension={entry.dimension} />
+                      )}
                       <div className="absolute left-2 top-2 flex items-center gap-1">
                         <span
                           className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold backdrop-blur-sm ${DIM_BADGE_CLASS[entry.dimension]}`}
@@ -259,6 +312,11 @@ export function ExperimentAtlasWorkspace({
                         </span>
                       </div>
                       <div className="absolute right-2 top-2 flex items-center gap-1">
+                        {entry.isUserSaved && (
+                          <span className="rounded bg-cyan-400/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-950 shadow">
+                            SAVED
+                          </span>
+                        )}
                         {entry.isNewV4 && (
                           <span className="rounded bg-amber-500/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-950 shadow">
                             NEW
@@ -320,10 +378,19 @@ export function ExperimentAtlasWorkspace({
           >
             {/* Enlarged Thumbnail Header */}
             <div className="relative aspect-[2/1] w-full shrink-0 border-b border-slate-800 bg-slate-950">
-              <PresetThumbnail
-                kind={selectedEntry.visualKind}
-                dimension={selectedEntry.dimension}
-              />
+              {selectedEntry.thumbnailDataUrl ? (
+                <img
+                  src={selectedEntry.thumbnailDataUrl}
+                  alt={`${selectedEntry.title} live preview`}
+                  data-testid="atlas-spotlight-png"
+                  className="block h-full w-full object-contain bg-[#07111e]"
+                />
+              ) : (
+                <PresetThumbnail
+                  kind={selectedEntry.visualKind}
+                  dimension={selectedEntry.dimension}
+                />
+              )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent px-4 pb-3 pt-8">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
@@ -334,6 +401,11 @@ export function ExperimentAtlasWorkspace({
                   <span className="rounded border border-indigo-500/40 bg-indigo-950/80 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
                     {TOPIC_LABELS[selectedEntry.topic]}
                   </span>
+                  {selectedEntry.isUserSaved && (
+                    <span className="rounded bg-cyan-400 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-950">
+                      MY SAVED PRESET
+                    </span>
+                  )}
                   {selectedEntry.isNewV4 && (
                     <span className="rounded bg-amber-500 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-950">
                       NEW IN v4.0
@@ -433,10 +505,58 @@ export function ExperimentAtlasWorkspace({
                 <Sliders className="h-3.5 w-3.5 text-cyan-400" />
                 Customize in Model Builder
               </button>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="atlas-export-mohid-btn"
+                  onClick={() => handleExportMohid(selectedEntry)}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-900/50"
+                  title="Download this preset as a runnable MOHID Water project ZIP"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {exportFlash ? exportFlash : 'Export MOHID .zip'}
+                </button>
+                {selectedEntry.isUserSaved && selectedEntry.userPreset && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="atlas-edit-saved-btn"
+                      onClick={() => setEditingPreset(selectedEntry.userPreset!)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-900/60"
+                      title="Edit title, tags, description, and What This Experiment Teaches"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="atlas-delete-saved-btn"
+                      onClick={() => {
+                        deleteUserPreset(selectedEntry.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/55"
+                      title="Remove this saved preset from your library"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </aside>
         )}
       </div>
+
+      {editingPreset && (
+        <SavePresetModal
+          open={Boolean(editingPreset)}
+          scenario={editingPreset.scenario}
+          editingPreset={editingPreset}
+          onSaved={(saved) => setSelectedId(saved.id)}
+          onClose={() => setEditingPreset(null)}
+        />
+      )}
     </div>
   );
 }

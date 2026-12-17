@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   Camera,
+  Check,
   Compass,
   Download,
   FastForward,
+  FileArchive,
   Gauge,
   HelpCircle,
   Layers,
@@ -18,6 +21,7 @@ import {
   StepForward,
   X,
 } from 'lucide-react';
+import { downscalePngDataUrl, SavePresetModal } from '../atlas';
 import { BaroclinicControlDrawer } from '../baroclinic';
 import {
   createDefaultPerturbToolSettings,
@@ -27,6 +31,7 @@ import {
   type InteractiveToolMode,
   type PerturbToolSettings,
 } from '../drifters-perturb';
+import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
 import { GfdTheoryBadge } from '../presets-gfd';
 import { ForceBalanceDrawer } from '../rhs-inspector';
 import type {
@@ -602,6 +607,29 @@ export function TelemetryLabWorkspace({
     setHistoryVersion((v) => v + 1);
   }, []);
 
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [capturedThumbUrl, setCapturedThumbUrl] = useState<string | undefined>(undefined);
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  const captureLiveThumb = useCallback(async (): Promise<string | undefined> => {
+    const raw = map2DRef.current?.capturePngDataUrl();
+    if (!raw) return undefined;
+    return downscalePngDataUrl(raw, 560, 280);
+  }, []);
+
+  const handleOpenSavePreset = async () => {
+    const thumb = await captureLiveThumb();
+    setCapturedThumbUrl(thumb);
+    setSaveModalOpen(true);
+  };
+
+  const handleExportMohid = () => {
+    const out = downloadMohidProjectZip(scenario);
+    setSavedToast(`Exported ${out.filename}`);
+    setTimeout(() => setSavedToast(null), 3200);
+    trackLabFeatureUsed('snapshot_exported', { format: 'mohid_zip', use_case_id: scenario.id });
+  };
+
   const handleExportPng = () => {
     const dataUrl = map2DRef.current?.capturePngDataUrl();
     if (!dataUrl) return;
@@ -858,6 +886,38 @@ export function TelemetryLabWorkspace({
             <Camera className="h-3 w-3" />
             PNG
           </button>
+
+          <button
+            type="button"
+            data-testid="live-export-mohid-btn"
+            onClick={handleExportMohid}
+            title="Export current model as a runnable MOHID Water project ZIP"
+            className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-950/45 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60"
+          >
+            <FileArchive className="h-3 w-3" />
+            MOHID .zip
+          </button>
+
+          <button
+            type="button"
+            data-testid="live-save-preset-btn"
+            onClick={() => void handleOpenSavePreset()}
+            title="Capture live 2D map PNG & save this model to your Presets Library"
+            className="flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+          >
+            <BookmarkPlus className="h-3 w-3" />
+            Save Preset
+          </button>
+
+          {savedToast && (
+            <span
+              data-testid="live-action-toast"
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-950/75 px-2 py-1 text-[10.5px] font-medium text-emerald-200"
+            >
+              <Check className="h-3 w-3 text-emerald-400" />
+              {savedToast}
+            </span>
+          )}
 
           <button
             type="button"
@@ -1159,6 +1219,24 @@ export function TelemetryLabWorkspace({
           </div>
         </aside>
       )}
+
+      <SavePresetModal
+        open={saveModalOpen}
+        scenario={scenario}
+        initialThumbnailDataUrl={capturedThumbUrl}
+        liveContext={{
+          step: displayedFrame?.step,
+          simTimeSec: displayedFrame?.time,
+          activeFieldLabel: scenario.stage2?.enabled ? hydro3d2DProp : active2DField,
+        }}
+        onRecapturePng={captureLiveThumb}
+        onSaved={(saved) => {
+          setSavedToast(`Saved "${saved.title}" to Experiment Atlas`);
+          setTimeout(() => setSavedToast(null), 3800);
+          trackLabFeatureUsed('snapshot_exported', { format: 'user_preset', use_case_id: saved.id });
+        }}
+        onClose={() => setSaveModalOpen(false)}
+      />
     </div>
   );
 }

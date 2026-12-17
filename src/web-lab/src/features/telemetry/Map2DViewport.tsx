@@ -340,6 +340,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
 
     const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 480, h: 480 });
 
+    const rootRef = useRef<HTMLDivElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -383,6 +384,21 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       ref,
       () => ({
         capturePngDataUrl: () => {
+          // If 2DV X–Z Vertical Section Hero Mode is active, capture its full-width slice canvas!
+          const containerHidden = containerRef.current?.classList.contains('hidden');
+          if (containerHidden && rootRef.current) {
+            const canvases = Array.from(rootRef.current.querySelectorAll('canvas'));
+            const heroCanvas = canvases.find(
+              (c) => c !== baseCanvasRef.current && c !== overlayCanvasRef.current && c.width > 0 && c.height > 0,
+            );
+            if (heroCanvas) {
+              try {
+                return heroCanvas.toDataURL('image/png');
+              } catch {
+                // fall through
+              }
+            }
+          }
           const base = baseCanvasRef.current;
           const overlay = overlayCanvasRef.current;
           if (!base || !overlay) return null;
@@ -1141,7 +1157,10 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           : 'cursor-default';
 
     return (
-      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg">
+      <div
+        ref={rootRef}
+        className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-slate-800 bg-slate-900/80 shadow-lg"
+      >
         {/* Top Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2.5 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
