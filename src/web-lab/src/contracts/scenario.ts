@@ -45,6 +45,7 @@ export type BathymetryPreset =
   | 'step'
   | 'island'
   | 'sloping_beach'
+  | 'shelf_slope'
   | 'canyon'
   | 'custom';
 
@@ -59,6 +60,7 @@ export type ElevationPreset =
   | 'equatorial_kelvin'
   | 'vortex_merger'
   | 'solitary_wave'
+  | 'turbulent_eddies'
   | 'custom';
 
 export interface ImportedBathymetryMeta {
@@ -392,7 +394,14 @@ export interface Stage2ConfigV3 {
       | 'dome_overflow'
       | 'river_plume'
       | 'salt_wedge'
-      | 'internal_tide_ridge';
+      | 'internal_tide_ridge'
+      | 'deep_convection'
+      | 'internal_soliton'
+      | 'lee_waves_sill'
+      | 'holmboe_shear'
+      | 'symmetric_instability'
+      | 'eady_channel'
+      | 'taylor_column';
     coareHeatFlux?: boolean;
     surfaceHeatFluxWM2?: number;
     solarIrradianceWM2?: number;

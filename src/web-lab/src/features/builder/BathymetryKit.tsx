@@ -72,6 +72,7 @@ export function BathymetryKit({
         landHeight: 5,
       },
       sloping_beach: { depth0: 20, landHeight: 3.5, channelDepth: 0, channelWidth: Math.round(ly * 0.14) },
+      shelf_slope: { depth_deep: 80, depth_shallow: 24, x_toe_frac: 0.62, x_shelf_frac: 0.92 },
       canyon: { depth0: 60, amp: 50, sigma: Math.round(ly * 0.12) },
       custom: params,
     };

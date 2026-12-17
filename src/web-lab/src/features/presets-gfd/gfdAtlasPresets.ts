@@ -939,6 +939,563 @@ export function createLockExchangeNonHydrostaticKHPreset(): ScenarioConfig {
   };
 }
 
+export function createDeepConvectionPlumesPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-deep-convection-plumes',
+    name: '2DV Deep Ocean Convection Plumes (Marshall–Schott)',
+    description:
+      'High-resolution 2DV non-hydrostatic open-ocean convection tank (288×1×88, 1.44 km × 400 m, Δx = 5 m, Δz = 4.5 m) driven by localized polar/Mistral winter surface cooling (−1200 W/m² over the central chimney). Dense surface parcels become gravitationally unstable and plunge downward as non-hydrostatic convective plumes and mushroom heads, eroding the weakly stratified interior.',
+    teaches:
+      'Open-ocean deep convection (Marshall & Schott 1999): why hydrostatic models cannot resolve gravitational overturning plumes (requiring convective adjustment hacks), whereas Marshall et al.’s (1997) non-hydrostatic Line-PCG solver resolves sinking buoyant plumes, return upwelling, and mixed-layer deepening explicitly.',
+    grid: { nx: 288, ny: 1, dx: 5.0, dy: 5.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 1.5, numSteps: 2400, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: false, mode: 'f_plane', f0: 0.0, beta: 0.0, latitudeDeg: 0.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: closed, west: closed },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 400.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 0.03,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 400.0,
+        layers: [],
+        nz: 88,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 0.015,
+        nuVMax: 0.015,
+        kvBg: 3.0e-3,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'deep_convection',
+        initialTempC: 12.0,
+        tempStratDeltaC: 1.2,
+        initialSaltPsu: 35.0,
+        surfaceHeatFluxWM2: -1200.0,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createInternalSolitonFissionPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-internal-soliton-fission',
+    name: '2DV Internal Solitary Wave Fission & Shoaling Bolus',
+    description:
+      'Non-hydrostatic 2DV stratified tank (288×1×88 Cartesian z-levels, 1.44 km × 80 m shoaling onto a 24 m eastern continental shelf) initialized with a 24 m western pycnocline depression. Nonlinear steepening balances non-hydrostatic dispersion to fission the depression into a rank-ordered train of Mode-1 internal solitary waves (solibores) that shoal and break into an upslope bolus on the shelf.',
+    teaches:
+      'Nonlinear internal solitary waves (Helfrich & Melville 2006; South China Sea / Strait of Gibraltar): how non-hydrostatic dispersion arrests internal shock steepening into rank-ordered Mode-1 depression solitons, and how shoaling across the turning point triggers polarity reversal and breaking boluses.',
+    grid: { nx: 288, ny: 1, dx: 5.0, dy: 5.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 0.8, numSteps: 2600, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: false, mode: 'f_plane', f0: 0.0, beta: 0.0, latitudeDeg: 0.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: closed, west: closed },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: {
+      preset: 'shelf_slope',
+      params: { depth_deep: 80.0, depth_shallow: 24.0, x_toe_frac: 0.62, x_shelf_frac: 0.92 },
+    },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 0.015,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'cartesian',
+        domainDepthM: 80.0,
+        layers: [],
+        nz: 88,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 1.5e-3,
+        nuVMax: 1.5e-3,
+        kvBg: 1.0e-4,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'internal_soliton',
+        initialTempC: 20.0,
+        tempStratDeltaC: 8.0,
+        initialSaltPsu: 35.0,
+        saltStratDeltaPsu: 1.5,
+        pycnoclineDepthM: 18.0,
+        pycnoclineWidthM: 4.0,
+        vortexThicknessM: 24.0,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createSillLeeWavesJumpPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-sill-lee-waves-jump',
+    name: '2DV Stratified Lee Waves, Hydraulic Jump & Sill Rotor',
+    description:
+      'Non-hydrostatic 2DV Cartesian z-level channel (288×1×88, 1.44 km × 100 m) driving linearly stratified inflow (U₀ = 0.42 m/s, ΔT = 10 °C, Fr = U₀/(N h_m) ≈ 0.62) over a 45 m Gaussian submarine sill. Flow accelerates supercritically down the lee flank, plunges into a dramatic internal hydraulic jump with a trapped lee rotor, and radiates a non-hydrostatic lee-wave train downstream.',
+    teaches:
+      'Stratified flow over topography (Long 1953; Farmer & Armi 1999, Knight Inlet): how topographic Froude number Fr = U₀/(N h_m) controls lee-wave radiation, supercritical downslope shooting flow, hydraulic jumps, wave drag, and intense benthic lee-side mixing.',
+    grid: { nx: 288, ny: 1, dx: 5.0, dy: 5.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 0.35, numSteps: 3200, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: false, mode: 'f_plane', f0: 0.0, beta: 0.0, latitudeDeg: 0.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: closed, west: closed },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: {
+      preset: 'bump',
+      params: { depth0: 100.0, amp: 45.0, sigma: 75.0, x0: 500.0 },
+    },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 0.06,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'cartesian',
+        domainDepthM: 100.0,
+        layers: [],
+        nz: 88,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 8.0e-3,
+        nuVMax: 8.0e-3,
+        kvBg: 8.0e-4,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'lee_waves_sill',
+        initialTempC: 14.0,
+        tempStratDeltaC: 10.0,
+        initialSaltPsu: 35.0,
+        vortexPeakSpeedMs: 0.42,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createHolmboeInstabilityPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  const periodic = createDefaultSide('periodic');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-holmboe-instability',
+    name: '2DV Holmboe Shear Instability (Smyth–Winters)',
+    description:
+      'Periodic E–W 2DV non-hydrostatic shear tank (288×1×88, 72 m × 10 m, Δx = 0.25 m, Δz = 0.114 m) with a thick velocity shear layer (δ_u = 1.4 m) straddling a razor-sharp pycnocline (δ_ρ = 0.28 m, scale ratio R = δ_u/δ_ρ = 5.0). Rather than stationary K–H spirals, two counter-propagating cusped Holmboe wave trains grow above and below the interface and scour wisps of fluid off the sharp density step.',
+    teaches:
+      'Holmboe vs. Kelvin–Helmholtz instability (Smyth & Winters 2003): when the density interface is much thinner than the shear layer (R = δ_u/δ_ρ > 2), gravity waves phase-lock with vorticity waves to produce propagating cusped waves and asymmetric entrainment wisps instead of central overturning billows.',
+    grid: { nx: 288, ny: 1, dx: 0.25, dy: 0.25, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 0.06, numSteps: 3000, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: false, mode: 'f_plane', f0: 0.0, beta: 0.0, latitudeDeg: 0.0 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: periodic, west: periodic },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 10.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 3.0e-4,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 10.0,
+        layers: [],
+        nz: 88,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 1.5e-4,
+        nuVMax: 1.5e-4,
+        kvBg: 1.0e-5,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'holmboe_shear',
+        initialTempC: 18.0,
+        tempStratDeltaC: 6.0,
+        initialSaltPsu: 30.0,
+        saltStratDeltaPsu: 3.0,
+        pycnoclineWidthM: 0.28,
+        vortexThicknessM: 2.8,
+        vortexPeakSpeedMs: 0.48,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createSymmetricInstabilityPreset(): ScenarioConfig {
+  const periodic = createDefaultSide('periodic');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-symmetric-instability',
+    name: '2DV Symmetric Instability & Slantwise Convection',
+    description:
+      'Rotating 2DV non-hydrostatic cross-front section (288×1×88, 2.88 km × 120 m, f₀ = 10⁻⁴ s⁻¹) with out-of-plane thermal-wind jet v(x, z), down-front wind forcing (10 m/s), and negative Ertel potential vorticity (f q = f² N² − M⁴ < 0, Ri < 1) across a periodic warm-core frontal filament. Unstable parcels erupt into parallel slantwise convective rolls aligned along tilted isopycnals.',
+    teaches:
+      'Submesoscale Symmetric Instability (Hoskins 1974; Taylor & Ferrari 2009; Thomas et al. 2013): when down-front winds or strong lateral buoyancy gradients drive Ertel PV opposite in sign to f (Ri < 1), energy extracts directly from the thermal-wind shear into slantwise overturning cells that restratify the surface mixed layer.',
+    grid: { nx: 288, ny: 1, dx: 10.0, dy: 10.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 4.0, numSteps: 2400, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: true, mode: 'f_plane', f0: 1.0e-4, beta: 0.0, latitudeDeg: 43.3 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: true, scheme: 'constant_cd', uWind: 0, vWind: 10.0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: periodic, south: periodic, east: periodic, west: periodic },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 120.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: true,
+      horizontalViscosityNu: 0.04,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 2,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 120.0,
+        layers: [],
+        nz: 88,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 2.0e-3,
+        nuVMax: 2.0e-3,
+        kvBg: 2.0e-4,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'symmetric_instability',
+        initialTempC: 14.0,
+        tempStratDeltaC: 0.12,
+        vortexDeltaTC: 0.9,
+        initialSaltPsu: 35.0,
+        horizontalDiffusivityK: 0.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createTaylorProudmanColumnPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  const inflow = {
+    ...createDefaultSide('inflow_geostrophic'),
+    sponge: { enabled: true, widthCells: 5, gamma: 0.12 },
+  };
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-taylor-proudman-column',
+    name: '3D Taylor–Proudman Column Over a Seamount',
+    description:
+      'Rotating 3D stratified channel (64×40×10, 128 km × 80 km, H₀ = 1000 m, f₀ = 10⁻⁴ s⁻¹) with steady low-Rossby eastward inflow (U₀ = 0.08 m/s, Ro ≈ 0.08) impinging on a 450 m isolated Gaussian seamount. Potential vorticity conservation forces fluid to steer asymmetrically around the seamount, trapping a stationary anticyclonic Taylor cap over the summit while shedding a cyclonic wake eddy downstream.',
+    teaches:
+      'Taylor–Proudman theorem & topographic PV conservation (Taylor 1923; Hogg 1973; Chapman & Haidvogel 1992): in rapidly rotating flow (Ro ≪ 1), water columns resist vertical squashing over a seamount—generating a trapped anticyclonic Taylor cap (ζ < 0), doming isopycnals, and downstream cyclonic eddy shedding.',
+    grid: { nx: 64, ny: 40, dx: 2000.0, dy: 2000.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 60.0, numSteps: 1440, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: true, mode: 'f_plane', f0: 1.0e-4, beta: 0.0, latitudeDeg: 43.3 },
+      viscosity: { enabled: true, nu: 20.0, scheme: 'laplacian_matlab' },
+      advection: { enabled: true, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'linear', linearDragR: 1.0e-4, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: inflow, west: inflow },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: {
+      preset: 'seamount',
+      params: { depth0: 1000.0, amp: 450.0, sigma: 10000.0, x0: 52000.0, y0: 40000.0 },
+    },
+    initialElevation: { preset: 'geostrophic_from_u', params: {} },
+    initialVelocity: { preset: 'uniform_jet', params: { u0: 0.08, v0: 0.0 } },
+    backgroundInflow: { enabled: true, u0: 0.08, v0: 0.0, geostrophicEta: true },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: true,
+      nonHydrostatic: false,
+      horizontalViscosityNu: 15.0,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 4,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 1000.0,
+        layers: [],
+        nz: 10,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 1.0e-3,
+        nuVMax: 1.0e-3,
+        kvBg: 1.0e-4,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'taylor_column',
+        initialTempC: 10.0,
+        tempStratDeltaC: 3.0,
+        initialSaltPsu: 35.0,
+        horizontalDiffusivityK: 2.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createEadyBaroclinicChannelPreset(): ScenarioConfig {
+  const closed = createDefaultSide('closed_freeslip');
+  const periodic = createDefaultSide('periodic');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-eady-baroclinic-channel',
+    name: '3D Eady Baroclinic Instability Channel (Frontal Eddies)',
+    description:
+      'Re-entrant periodic E–W 3D rotating channel (64×36×12, 320 km × 180 km, H = 500 m, f₀ = 10⁻⁴ s⁻¹) initialized with a meridional warm-south / cold-north density front in exact thermal-wind shear balance u(y, z) = Λ(y)(z + H/2) plus a mode-3 frontal meander. Available potential energy (APE) converts spontaneously into mesoscale cyclones, anticyclones, and sharp submesoscale frontal filaments.',
+    teaches:
+      'Eady (1949) & Boccaletti et al. (2007) 3D baroclinic instability: the primary engine of mid-latitude weather systems and ocean mesoscale eddies—showing thermal-wind balance, fastest growth near the deformation scale k L_d ≈ 1.6, APE → eddy KE release, and frontogenesis.',
+    grid: { nx: 64, ny: 36, dx: 5000.0, dy: 5000.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 600.0, numSteps: 1440, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: true, mode: 'f_plane', f0: 1.0e-4, beta: 0.0, latitudeDeg: 43.3 },
+      viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
+      advection: { enabled: false, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'linear', linearDragR: 1.0e-5, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: closed, south: closed, east: periodic, west: periodic },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 500.0 } },
+    initialElevation: { preset: 'flat', params: { eta0: 0 } },
+    initialVelocity: { preset: 'zero', params: {} },
+    tracer: { enabled: false, diffusivityK: 0, initPreset: 'cylinder', params: {} },
+    stage2: {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32',
+      csrActiveWaterPacking: true,
+      barotropicCoupling: false,
+      nonHydrostatic: false,
+      horizontalViscosityNu: 15.0,
+      momentumAdvection3d: true,
+      advectionOrder3d: 5,
+      coriolisOrder3d: 4,
+      verticalGrid: {
+        kind: 'sigma',
+        domainDepthM: 500.0,
+        layers: [],
+        nz: 12,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'constant',
+        nuV0: 5.0e-4,
+        nuVMax: 5.0e-4,
+        kvBg: 5.0e-5,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: 'eady_channel',
+        initialTempC: 14.0,
+        tempStratDeltaC: 4.0,
+        vortexDeltaTC: 4.5,
+        initialSaltPsu: 35.0,
+        vortexRadiusM: 22000.0,
+        perturbMode: 3,
+        perturbAmp: 0.12,
+        horizontalDiffusivityK: 5.0,
+        advectionEnabled: true,
+      },
+    },
+  };
+}
+
+export function createRhinesTurbulenceJetsPreset(): ScenarioConfig {
+  const periodic = createDefaultSide('periodic');
+  return {
+    schemaVersion: 'shel-scenario/v1',
+    id: 'w10-rhines-turbulence-jets',
+    name: '2D Turbulence, Inverse Cascade & Rhines Zonal Jets',
+    description:
+      'Doubly periodic 2D β-plane turbulence box (128×128, 2560 km × 2560 km, H = 1000 m, β = 2×10⁻¹¹ m⁻¹s⁻¹) seeded with a random-phase mesoscale eddy sea (k ∈ [5, 10]) and biharmonic enstrophy dissipation. Small eddies merge upscale via the 2D inverse energy cascade until Rossby wave dispersion arrests growth at the Rhines scale L_β = √(U/β), self-organizing into alternating East–West zonal jets (Jupiter’s bands / Southern Ocean striations)—set β = 0 in Builder to compare with isotropic f-plane vortex condensation!',
+    teaches:
+      '2D geostrophic turbulence & β-zonostrophy (Kraichnan 1967; Rhines 1975; Vallis & Maltrud 1993): dual cascade (upscale kinetic energy, downscale enstrophy filaments) and anisotropic arrest into banded zonal jets at the Rhines scale L_β = √(U/β).',
+    grid: { nx: 128, ny: 128, dx: 20000.0, dy: 20000.0, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 45.0, numSteps: 6000, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
+    physics: {
+      gravity: 9.81,
+      rho0: 1025.0,
+      coriolis: { enabled: true, mode: 'beta_plane', f0: 1.0e-4, beta: 2.0e-11, latitudeDeg: 43.3 },
+      viscosity: { enabled: true, nu: 200.0, scheme: 'biharmonic' },
+      advection: { enabled: true, scheme: 'centered_flux_matlab' },
+      bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+      wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
+    },
+    boundaryConditions: {
+      openBoundaryNumerics: 'matlab',
+      noslipWalls: false,
+      sides: { north: periodic, south: periodic, east: periodic, west: periodic },
+    },
+    wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
+    bathymetry: { preset: 'flat', params: { depth0: 1000.0 } },
+    initialElevation: {
+      preset: 'turbulent_eddies',
+      params: { amp: 0.35, k_min: 5.0, k_max: 10.0, seed: 42.0 },
+    },
+    initialVelocity: { preset: 'geostrophic_gyre', params: {} },
+    tracer: {
+      enabled: true,
+      diffusivityK: 0.0,
+      initPreset: 'stripe',
+      advectionScheme: 'mp5',
+      params: { c0: 1.0, width: 420000.0, horizontal: 1.0 },
+    },
+  };
+}
+
 export const GFD_WAVES_VORTICES_PRESETS: ScenarioConfig[] = [
   createPlanetaryRossbyPreset(),
   createMatsunoGillPreset(),
@@ -946,11 +1503,19 @@ export const GFD_WAVES_VORTICES_PRESETS: ScenarioConfig[] = [
   createTopographicRossbyPreset(),
   createBickleyKhJetPreset(),
   createVortexMergerPreset(),
+  createRhinesTurbulenceJetsPreset(),
   createBoussinesqSolitonPreset(),
 ];
 
 export const GFD_STRATIFIED_3D_PRESETS: ScenarioConfig[] = [
   createLockExchangeNonHydrostaticKHPreset(),
+  createDeepConvectionPlumesPreset(),
+  createInternalSolitonFissionPreset(),
+  createSillLeeWavesJumpPreset(),
+  createHolmboeInstabilityPreset(),
+  createSymmetricInstabilityPreset(),
+  createTaylorProudmanColumnPreset(),
+  createEadyBaroclinicChannelPreset(),
   createCoastalUpwellingPreset(),
   createLockExchangeIlicakPreset(),
   createEkmanPumpingPreset(),

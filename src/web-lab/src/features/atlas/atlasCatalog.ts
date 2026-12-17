@@ -45,7 +45,15 @@ export type ThumbnailVisualKind =
   | 'dome-overflow'
   | 'river-plume'
   | 'salt-wedge'
-  | 'internal-tide-ridge';
+  | 'internal-tide-ridge'
+  | 'deep-convection'
+  | 'internal-soliton'
+  | 'sill-lee-waves'
+  | 'holmboe-shear'
+  | 'symmetric-instability'
+  | 'taylor-column'
+  | 'eady-channel'
+  | 'rhines-jets';
 
 export interface AtlasEntry {
   id: string;
@@ -137,6 +145,15 @@ const ENTRY_META: Record<string, EntryMetaOverride> = {
   'w9-river-plume-yankovsky': { topic: 'coastal-tides', visualKind: 'river-plume', code: 'PLUME', isNewV4: true },
   'w9-estuarine-salt-wedge': { topic: 'coastal-tides', visualKind: 'salt-wedge', code: 'SIPS', isNewV4: true },
   'w9-internal-tide-ridge': { topic: 'waves-rotation', visualKind: 'internal-tide-ridge', code: 'ITIDE', isNewV4: true },
+  // Wave 10 — Capstone GFD Benchmarks (8): Non-Hydrostatic 2DV + Rotating 2D/3D Classics
+  'w10-deep-convection-plumes': { topic: 'stratified-mixing', visualKind: 'deep-convection', code: 'NH-CONV', isNewV4: true },
+  'w10-internal-soliton-fission': { topic: 'shocks-solitons', visualKind: 'internal-soliton', code: 'NH-ISW', isNewV4: true },
+  'w10-sill-lee-waves-jump': { topic: 'shocks-solitons', visualKind: 'sill-lee-waves', code: 'NH-SILL', isNewV4: true },
+  'w10-holmboe-instability': { topic: 'vortices-instability', visualKind: 'holmboe-shear', code: 'NH-HOLM', isNewV4: true },
+  'w10-symmetric-instability': { topic: 'vortices-instability', visualKind: 'symmetric-instability', code: 'NH-SI', isNewV4: true },
+  'w10-taylor-proudman-column': { topic: 'waves-rotation', visualKind: 'taylor-column', code: 'TAYLOR-3D', isNewV4: true },
+  'w10-eady-baroclinic-channel': { topic: 'vortices-instability', visualKind: 'eady-channel', code: 'EADY-3D', isNewV4: true },
+  'w10-rhines-turbulence-jets': { topic: 'vortices-instability', visualKind: 'rhines-jets', code: 'RHINES', isNewV4: true },
 };
 
 function inferDimension(cfg: ScenarioConfig): Exclude<AtlasDimension, 'all'> {
@@ -188,8 +205,12 @@ function buildGridSummary(cfg: ScenarioConfig): string {
   const nz = cfg.stage2?.enabled ? cfg.stage2.verticalGrid?.nz : undefined;
   const dims = nz ? `${nx}×${ny}×${nz}` : `${nx}×${ny}`;
   const res = dx >= 1000 ? `${(dx / 1000).toFixed(dx % 1000 === 0 ? 0 : 1)} km` : `${dx} m`;
-  const domX = nx * dx >= 2000 ? `${((nx * dx) / 1000).toFixed(0)} km` : `${(nx * dx).toFixed(0)} m`;
-  const domY = ny * dy >= 2000 ? `${((ny * dy) / 1000).toFixed(0)} km` : `${(ny * dy).toFixed(0)} m`;
+  const domX = nx * dx >= 2000 ? `${((nx * dx) / 1000).toFixed(1).replace(/\.0$/, '')} km` : `${(nx * dx).toFixed(0)} m`;
+  if (ny === 1 && nz) {
+    const depth = cfg.stage2?.verticalGrid?.domainDepthM ?? 10;
+    return `${dims} (${res}, ${domX}×${depth} m)`;
+  }
+  const domY = ny * dy >= 2000 ? `${((ny * dy) / 1000).toFixed(1).replace(/\.0$/, '')} km` : `${(ny * dy).toFixed(0)} m`;
   return `${dims} (${res}, ${domX}×${domY})`;
 }
 

@@ -171,6 +171,29 @@ pub fn build_bathymetry(cfg: &ScenarioConfig, grid: &Grid) -> Vec<f64> {
                 }
             }
         }
+        "shelf_slope" => {
+            // Flat abyssal ocean on west (x <= x_toe) smoothly shoaling up a continental slope
+            // onto a shallow eastern shelf (ideal for 2DV internal solitary wave fission & shoaling bolus).
+            let depth_deep = param(p, &["depth_deep", "depthDeep", "depth0"], 80.0);
+            let depth_shallow = param(p, &["depth_shallow", "depthShallow"], 24.0);
+            let x_toe_frac = param(p, &["x_toe_frac", "xToeFrac"], 0.62).clamp(0.05, 0.90);
+            let x_shelf_frac = param(p, &["x_shelf_frac", "xShelfFrac"], 0.92).clamp(x_toe_frac + 0.02, 1.0);
+            for j in 0..grid.ny {
+                for i in 0..grid.nx {
+                    let idx = grid.idx_t(j, i);
+                    let xf = (grid.x_t[idx] - grid.x_origin) / lx.max(1e-12);
+                    let s = if xf <= x_toe_frac {
+                        0.0
+                    } else if xf >= x_shelf_frac {
+                        1.0
+                    } else {
+                        let t = (xf - x_toe_frac) / (x_shelf_frac - x_toe_frac);
+                        0.5 * (1.0 - (PI * t).cos())
+                    };
+                    d[idx] = (depth_deep + (depth_shallow - depth_deep) * s).max(1.0);
+                }
+            }
+        }
         "canyon" => {
             let depth_shelf = param(p, &["depth_shelf", "depthShelf", "depth0"], 50.0);
             let depth_deep = param(p, &["depth_deep", "depthDeep"], 400.0);
@@ -255,6 +278,76 @@ pub fn build_elevation(cfg: &ScenarioConfig, grid: &Grid) -> Vec<f64> {
                 let dx2 = grid.x_t[idx] - (xc + 0.5 * sep);
                 eta[idx] = amp * (-(dx1 * dx1 + dy_c * dy_c) / s2).exp()
                     - amp * (-(dx2 * dx2 + dy_c * dy_c) / s2).exp();
+            }
+        }
+        "turbulent_eddies" => {
+            // Deterministic band-limited doubly-periodic random-phase Fourier streamfunction
+            // for 2D decaying turbulence, inverse energy cascade & Rhines beta-plane zonal jets.
+            let amp = param(p, &["amp", "amplitude"], 0.35);
+            let k_min = param(p, &["k_min", "kMin"], 4.0).max(1.0) as i32;
+            let k_max = param(p, &["k_max", "kMax"], 9.0).max(k_min as f64) as i32;
+            let seed = param(p, &["seed"], 42.0) as u64;
+            let lx_safe = lx.max(1e-6);
+            let ly_safe = ly.max(1e-6);
+            // Effective interior periodic span matches 1-cell periodic halo (`nx-2` x `ny-2`)
+            let lx_per = if grid.nx >= 4 {
+                ((grid.nx - 2) as f64) * grid.dx
+            } else {
+                lx_safe
+            };
+            let ly_per = if grid.ny >= 4 {
+                ((grid.ny - 2) as f64) * grid.dy
+            } else {
+                ly_safe
+            };
+
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0xBF58_476D_1CE4_E5B9);
+            let mut next_unit = || -> f64 {
+                state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^= z >> 31;
+                (z >> 11) as f64 / ((1u64 << 53) as f64)
+            };
+
+            let mut modes: Vec<(f64, f64, f64, f64)> = Vec::new();
+            for mx in -k_max..=k_max {
+                for ny_m in 0..=k_max {
+                    if ny_m == 0 && mx <= 0 {
+                        continue;
+                    }
+                    let k2 = mx * mx + ny_m * ny_m;
+                    if k2 < k_min * k_min || k2 > k_max * k_max {
+                        continue;
+                    }
+                    let kmag = (k2 as f64).sqrt();
+                    let w = 1.0 / kmag;
+                    let phase = 2.0 * PI * next_unit();
+                    modes.push((
+                        2.0 * PI * (mx as f64) / lx_per,
+                        2.0 * PI * (ny_m as f64) / ly_per,
+                        w,
+                        phase,
+                    ));
+                }
+            }
+            let mut max_abs = 0.0_f64;
+            for idx in 0..nt {
+                let x = grid.x_t[idx] - grid.x_origin;
+                let y = grid.y_t[idx] - grid.y_origin;
+                let mut acc = 0.0_f64;
+                for &(kx, ky, w, ph) in &modes {
+                    acc += w * (kx * x + ky * y + ph).cos();
+                }
+                eta[idx] = acc;
+                max_abs = max_abs.max(acc.abs());
+            }
+            if max_abs > 1.0e-12 {
+                let scale = amp / max_abs;
+                for val in &mut eta {
+                    *val *= scale;
+                }
             }
         }
         "vortex_merger" => {
@@ -428,6 +521,12 @@ pub fn build_velocities(
                         let eta_w = 0.5 * (eta[grid.idx_t(j - 1, i - 1)] + eta[grid.idx_t(j, i - 1)]);
                         v[grid.idx_v(j, i)] = (g / f_safe) * (eta_e - eta_w) / (2.0 * grid.dx);
                     }
+                }
+                if crate::forcing_presets::is_periodic_ew(cfg) {
+                    crate::forcing_presets::apply_periodic_ew_uv(&mut u, &mut v, grid);
+                }
+                if crate::forcing_presets::is_periodic_ns(cfg) {
+                    crate::forcing_presets::apply_periodic_ns_uv(&mut u, &mut v, grid);
                 }
             }
         }

@@ -155,10 +155,16 @@ impl CsrGrid3D {
                         if csr_packed && vcfg.remove_land_bottom_layers {
                             let depth = d[k_col].max(1.0e-3);
                             let z_bed = -depth;
-                            // First layer k whose top interface z_faces[k + 1] lies strictly above seabed
+                            // MITgcm hFacMin = 0.25 lopped-cell rule: avoid arbitrarily thin bottom
+                            // partial cells that would violate explicit vertical CFL on steep slopes.
                             let mut kb = 0usize;
-                            while kb + 1 < nz_max && z_faces[kb + 1] <= z_bed + 1.0e-6 {
-                                kb += 1;
+                            while kb + 1 < nz_max {
+                                let dz_nom = (z_faces[kb + 1] - z_faces[kb]).max(1.0e-6);
+                                if z_faces[kb + 1] <= z_bed + 0.25 * dz_nom {
+                                    kb += 1;
+                                } else {
+                                    break;
+                                }
                             }
                             let nz_active = (nz_max - kb).max(1);
                             (nz_active as u16, kb as u16)
@@ -340,10 +346,12 @@ impl CsrGrid3D {
             }
             VerticalGridKind::Cartesian | VerticalGridKind::SigmaTop => {
                 // Reconstruct clipped Z-level thicknesses from `z_faces[k_bot..=nz_max]`
-                // and rescale slightly only if eta drops below top interface so all dz > 0 and sum(dz) == safe_h.
+                // with MITgcm hFacMin = 0.25 floor on the bottom partial cell so steep terrain
+                // never creates a sliver cell that breaks vertical CFL.
                 let mut raw_sum = 0.0;
                 for k in 0..nz {
                     let gk = (k_bot + k).min(self.nz_max - 1);
+                    let dz_nom = (self.z_faces[gk + 1] - self.z_faces[gk]).max(1.0e-4);
                     let z_lo = if k == 0 {
                         z_bed
                     } else {
@@ -354,7 +362,8 @@ impl CsrGrid3D {
                     } else {
                         self.z_faces[gk + 1].min(eta)
                     };
-                    let dz = (z_hi - z_lo).max(1.0e-4);
+                    let dz_floor = if k == 0 { 0.25 * dz_nom } else { 1.0e-4 };
+                    let dz = (z_hi - z_lo).max(dz_floor);
                     dz_out[k] = dz;
                     raw_sum += dz;
                 }

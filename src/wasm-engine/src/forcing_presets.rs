@@ -399,6 +399,21 @@ pub fn is_periodic_ew(cfg: &ScenarioConfig) -> bool {
             .eq_ignore_ascii_case("periodic")
 }
 
+/// Returns `true` when both North and South boundaries are configured as `"periodic"`.
+pub fn is_periodic_ns(cfg: &ScenarioConfig) -> bool {
+    cfg.boundary_conditions
+        .sides
+        .south
+        .kind
+        .eq_ignore_ascii_case("periodic")
+        && cfg
+            .boundary_conditions
+            .sides
+            .north
+            .kind
+            .eq_ignore_ascii_case("periodic")
+}
+
 /// Returns `true` when at least one side uses `"inflow_geostrophic"`.
 pub fn has_inflow_geostrophic(cfg: &ScenarioConfig) -> bool {
     ["north", "south", "east", "west"].iter().any(|&side| {
@@ -470,6 +485,66 @@ pub fn apply_periodic_ew_uv(u: &mut [f64], v: &mut [f64], grid: &Grid) {
         let v_from_west = v[iv_1];
         v[iv_0] = v_from_east * (grid.mask_v[iv_0] as f64);
         v[iv_nm1] = v_from_west * (grid.mask_v[iv_nm1] as f64);
+    }
+}
+
+/// Wrap T-grid scalar `eta` (or passive tracer) periodically across North and South boundaries
+/// using 1-cell halo overlap (`row 0 <- row ny-2`, `row ny-1 <- row 1`).
+pub fn apply_periodic_ns_eta(eta: &mut [f64], grid: &Grid) {
+    let ny = grid.ny;
+    let nx = grid.nx;
+    if nx == 0 || ny < 3 {
+        return;
+    }
+    for i in 0..nx {
+        let it_s_halo = grid.idx_t(0, i);
+        let it_s_int = grid.idx_t(1, i);
+        let it_n_int = grid.idx_t(ny - 2, i);
+        let it_n_halo = grid.idx_t(ny - 1, i);
+        let e_from_north = eta[it_n_int];
+        let e_from_south = eta[it_s_int];
+        eta[it_s_halo] = e_from_north * (grid.mask_t[it_s_halo] as f64);
+        eta[it_n_halo] = e_from_south * (grid.mask_t[it_n_halo] as f64);
+    }
+}
+
+/// Wrap staggered velocities `(u, v)` periodically across North and South boundaries using
+/// 1-cell halo overlap (exact transpose mirror of `apply_periodic_ew_uv`).
+pub fn apply_periodic_ns_uv(u: &mut [f64], v: &mut [f64], grid: &Grid) {
+    let ny = grid.ny;
+    let nx = grid.nx;
+    if nx == 0 || ny < 3 {
+        return;
+    }
+
+    for i in 0..nx {
+        let iv_1 = grid.idx_v(1, i);
+        let iv_nm1 = grid.idx_v(ny - 1, i);
+        let v_seam = 0.5 * (v[iv_1] + v[iv_nm1]);
+        v[iv_1] = v_seam * (grid.mask_v[iv_1] as f64);
+        v[iv_nm1] = v_seam * (grid.mask_v[iv_nm1] as f64);
+
+        let iv_0 = grid.idx_v(0, i);
+        let iv_n = grid.idx_v(ny, i);
+        let v_from_north = v[grid.idx_v(ny - 2, i)];
+        let v_from_south = if ny >= 4 {
+            v[grid.idx_v(2, i)]
+        } else {
+            v[iv_1]
+        };
+        v[iv_0] = v_from_north * (grid.mask_v[iv_0] as f64);
+        v[iv_n] = v_from_south * (grid.mask_v[iv_n] as f64);
+    }
+
+    for i in 0..=nx {
+        let iu_0 = grid.idx_u(0, i);
+        let iu_1 = grid.idx_u(1, i);
+        let iu_nm2 = grid.idx_u(ny - 2, i);
+        let iu_nm1 = grid.idx_u(ny - 1, i);
+        let u_from_north = u[iu_nm2];
+        let u_from_south = u[iu_1];
+        u[iu_0] = u_from_north * (grid.mask_u[iu_0] as f64);
+        u[iu_nm1] = u_from_south * (grid.mask_u[iu_nm1] as f64);
     }
 }
 
@@ -943,6 +1018,10 @@ pub fn run_gfd_step_with_forcing(
     if is_periodic_ew(cfg) {
         apply_periodic_ew_eta(&mut ws.eta_new, grid);
         apply_periodic_ew_uv(&mut ws.u_new, &mut ws.v_new, grid);
+    }
+    if is_periodic_ns(cfg) {
+        apply_periodic_ns_eta(&mut ws.eta_new, grid);
+        apply_periodic_ns_uv(&mut ws.u_new, &mut ws.v_new, grid);
     }
 
     if has_inflow_geostrophic(cfg) {

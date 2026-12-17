@@ -114,6 +114,16 @@ export function evaluateBathymetry(scenario: ScenarioConfig): Float32Array {
           }
           break;
         }
+        case 'shelf_slope': {
+          const dDeep = params.depth_deep ?? params.depthDeep ?? depth0;
+          const dShallow = params.depth_shallow ?? params.depthShallow ?? 24.0;
+          const xToe = Math.max(0.05, Math.min(0.9, params.x_toe_frac ?? params.xToeFrac ?? 0.62));
+          const xShelf = Math.max(xToe + 0.02, Math.min(1.0, params.x_shelf_frac ?? params.xShelfFrac ?? 0.92));
+          const xf = (x - xOrigin) / Math.max(1e-6, lx);
+          const s = xf <= xToe ? 0 : xf >= xShelf ? 1 : 0.5 * (1 - Math.cos(Math.PI * ((xf - xToe) / (xShelf - xToe))));
+          d = Math.max(1.0, dDeep + (dShallow - dDeep) * s);
+          break;
+        }
         case 'canyon': {
           // Shelf with deep submarine canyon cutting through center y
           const xNorm = i / Math.max(1, nx - 1);
@@ -214,6 +224,19 @@ export function evaluateInitialElevation(
         case 'dam_break': {
           const xSplit = xOrigin + (params.xFrac ?? 0.45) * lx;
           eta = x < xSplit ? amp : params.etaRight ?? 0;
+          break;
+        }
+        case 'turbulent_eddies': {
+          // Lightweight preview of band-limited doubly-periodic random eddy sea
+          const kMin = params.k_min ?? params.kMin ?? 5;
+          const kx = (2 * Math.PI * (x - xOrigin)) / Math.max(1e-6, lx);
+          const ky = (2 * Math.PI * (y - yOrigin)) / Math.max(1e-6, ly);
+          eta =
+            amp *
+            0.35 *
+            (Math.cos(kMin * kx + (kMin + 1) * ky + 0.7) +
+              Math.sin((kMin + 2) * kx - kMin * ky + 1.9) +
+              0.8 * Math.cos((kMin + 3) * kx + (kMin + 2) * ky + 2.8));
           break;
         }
         case 'plane_wave': {

@@ -7,7 +7,8 @@ use crate::config::ScenarioConfig;
 use crate::continuity::compute_continuity_rhs;
 use crate::forcing_presets::{
     apply_geostrophic_inflow_obc, apply_periodic_ew_eta, apply_periodic_ew_uv,
-    has_inflow_geostrophic, is_periodic_ew, wind_stress_u_at, wind_stress_v_at,
+    apply_periodic_ns_eta, apply_periodic_ns_uv, has_inflow_geostrophic, is_periodic_ew,
+    is_periodic_ns, wind_stress_u_at, wind_stress_v_at,
 };
 use crate::fv_riemann::{step_fv_riemann, FvFluxScheme, FvWorkspace};
 use crate::grid::Grid;
@@ -401,6 +402,12 @@ pub fn step_once_with_cyclone(
         if !cfg.dye_emitters.is_empty() {
             apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
         }
+        if is_periodic_ew(cfg) {
+            apply_periodic_ew_eta(tracer, grid);
+        }
+        if is_periodic_ns(cfg) {
+            apply_periodic_ns_eta(tracer, grid);
+        }
         if !cfg.river_discharges.is_empty() {
             crate::discharges::apply_discharge_tracer_mixing(
                 tracer,
@@ -461,6 +468,12 @@ pub fn step_once_with_cyclone(
 
         if !cfg.dye_emitters.is_empty() {
             apply_dye_emitters(tracer, mt, grid, &cfg.dye_emitters);
+        }
+        if is_periodic_ew(cfg) {
+            apply_periodic_ew_eta(tracer, grid);
+        }
+        if is_periodic_ns(cfg) {
+            apply_periodic_ns_eta(tracer, grid);
         }
         ws.tracer_ws = Some(tw);
     }
@@ -622,6 +635,11 @@ fn apply_wave4_obcs(
     if is_periodic_ew(cfg) {
         apply_periodic_ew_eta(eta, grid);
         apply_periodic_ew_uv(u, v, grid);
+        touched = true;
+    }
+    if is_periodic_ns(cfg) {
+        apply_periodic_ns_eta(eta, grid);
+        apply_periodic_ns_uv(u, v, grid);
         touched = true;
     }
     if has_inflow_geostrophic(cfg) {

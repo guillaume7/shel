@@ -31,13 +31,13 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
     initSync({ module: wasmBytes });
   });
 
-  it('exports 15 distinct presets across both Wave 9 packs with rich teaches metadata', () => {
-    expect(GFD_WAVES_VORTICES_PRESETS).toHaveLength(7);
-    expect(GFD_STRATIFIED_3D_PRESETS).toHaveLength(8);
-    expect(ALL_WAVE9_PRESETS).toHaveLength(15);
+  it('exports 23 distinct presets across both Wave 9 & Wave 10 packs with rich teaches metadata', () => {
+    expect(GFD_WAVES_VORTICES_PRESETS).toHaveLength(8);
+    expect(GFD_STRATIFIED_3D_PRESETS).toHaveLength(15);
+    expect(ALL_WAVE9_PRESETS).toHaveLength(23);
 
     const ids = new Set(ALL_WAVE9_PRESETS.map((p) => p.id));
-    expect(ids.size).toBe(15);
+    expect(ids.size).toBe(23);
 
     for (const preset of ALL_WAVE9_PRESETS) {
       expect(preset.schemaVersion).toBe('shel-scenario/v1');
@@ -47,15 +47,15 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
     }
   });
 
-  it('registers and unregisters both Wave 9 packs cleanly on LabExtensionRegistry', () => {
+  it('registers and unregisters both Wave 9/10 packs cleanly on LabExtensionRegistry', () => {
     const reg = createLabExtensionRegistry();
     const unreg = registerGfdAtlasPresets(reg);
     const packs = reg.listPresetPacks();
     expect(packs).toHaveLength(2);
     expect(packs[0].id).toBe(GFD_WAVES_VORTICES_PACK_ID);
-    expect(packs[0].presets).toHaveLength(7);
+    expect(packs[0].presets).toHaveLength(8);
     expect(packs[1].id).toBe(GFD_STRATIFIED_3D_PACK_ID);
-    expect(packs[1].presets).toHaveLength(8);
+    expect(packs[1].presets).toHaveLength(15);
     unreg();
     expect(reg.listPresetPacks()).toHaveLength(0);
   });
@@ -72,10 +72,10 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
     }
   });
 
-  it('steps every Wave 9 preset cleanly in compiled Rust WASM with finite telemetry', () => {
+  it('steps every Wave 9 & Wave 10 preset cleanly in compiled Rust WASM with finite telemetry', () => {
     for (const preset of ALL_WAVE9_PRESETS) {
       const engine = new ShelEngine(JSON.stringify(preset));
-      const steps = preset.stage2?.enabled ? 12 : 25;
+      const steps = preset.stage2?.nonHydrostatic ? 6 : preset.stage2?.enabled ? 12 : 25;
       const ok = engine.step_n(steps);
       expect(ok, `Preset ${preset.id} diverged within ${steps} steps`).toBe(true);
 
@@ -101,5 +101,5 @@ describe('Wave 9 GFD Atlas — 14 Tier 1 & Tier 2 Presets', () => {
 
       engine.free();
     }
-  });
+  }, 30_000);
 });

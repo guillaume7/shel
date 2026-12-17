@@ -19,7 +19,8 @@ use crate::config::ScenarioConfig;
 use crate::discharges::discharge_eta_increment_at;
 use crate::forcing_presets::{
     apply_geostrophic_inflow_obc, apply_periodic_ew_eta, apply_periodic_ew_uv,
-    has_inflow_geostrophic, is_periodic_ew, wind_stress_u_at, wind_stress_v_at,
+    apply_periodic_ns_eta, apply_periodic_ns_uv, has_inflow_geostrophic, is_periodic_ew,
+    is_periodic_ns, wind_stress_u_at, wind_stress_v_at,
 };
 use crate::grid::Grid;
 use crate::live_perturb::MovingCyclone;
@@ -1180,6 +1181,10 @@ pub fn step_semi_implicit_adi(
     if is_periodic_ew(cfg) {
         apply_periodic_ew_eta(eta, grid);
         apply_periodic_ew_uv(u, v, grid);
+    }
+    if is_periodic_ns(cfg) {
+        apply_periodic_ns_eta(eta, grid);
+        apply_periodic_ns_uv(u, v, grid);
     }
     if has_inflow_geostrophic(cfg) {
         apply_geostrophic_inflow_obc(eta, u, v, d, grid, cfg);

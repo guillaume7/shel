@@ -223,17 +223,19 @@ export function computeStabilityMetrics(
     );
   }
 
+  const isRigidLid3D = Boolean(scenario.stage2?.enabled && scenario.stage2.barotropicCoupling === false);
+
   let status: StabilityStatus = 'safe';
   if (
     hMax <= 0 ||
-    (!isAdi && (cfl > 0.7 || cfl2d > 0.95)) ||
-    (isAdi && cfl > 20.0) ||
+    (!isRigidLid3D && !isAdi && (cfl > 0.7 || cfl2d > 0.95)) ||
+    (!isRigidLid3D && isAdi && cfl > 20.0) ||
     (viscosity.enabled && viscNumber > 0.25)
   ) {
     status = 'danger';
   } else if (
-    (!isAdi && (cfl > 0.5 || cfl2d > 0.7)) ||
-    (isAdi && cfl > 12.0) ||
+    (!isRigidLid3D && !isAdi && (cfl > 0.5 || cfl2d > 0.7)) ||
+    (!isRigidLid3D && isAdi && cfl > 12.0) ||
     (viscosity.enabled && viscNumber > 0.125)
   ) {
     status = 'caution';

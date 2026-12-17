@@ -526,6 +526,121 @@ function renderMotif(kind: ThumbnailVisualKind, accent: string) {
         </g>
       );
 
+    case 'deep-convection':
+      return (
+        <g>
+          {/* Surface cooling chimney + sinking convective mushroom plumes */}
+          <rect x="64" y="10" width="152" height="10" rx="3" fill="#38bdf8" fillOpacity="0.45" stroke="#7dd3fc" strokeWidth="1.2" />
+          <path d="M 96 22 L 96 74 C 82 74, 78 92, 96 96 C 114 92, 110 74, 96 74" fill="#0ea5e9" fillOpacity="0.48" stroke="#38bdf8" strokeWidth="2" />
+          <path d="M 140 22 L 140 94 C 122 94, 118 116, 140 120 C 162 116, 158 94, 140 94" fill="#0284c7" fillOpacity="0.58" stroke="#7dd3fc" strokeWidth="2.2" />
+          <path d="M 184 22 L 184 78 C 170 78, 166 96, 184 100 C 202 96, 198 78, 184 78" fill="#0ea5e9" fillOpacity="0.48" stroke="#38bdf8" strokeWidth="2" />
+          {/* Upward heat-loss arrows */}
+          <g stroke="#fbbf24" strokeWidth="1.6" fill="none">
+            <path d="M 106 14 L 106 3 M 102 7 L 106 3 L 110 7" />
+            <path d="M 140 14 L 140 3 M 136 7 L 140 3 L 144 7" />
+            <path d="M 174 14 L 174 3 M 170 7 L 174 3 L 178 7" />
+          </g>
+        </g>
+      );
+
+    case 'internal-soliton':
+      return (
+        <g>
+          {/* Continental shelf slope on east */}
+          <polygon points="0,140 0,126 168,126 254,76 280,76 280,140" fill="#334155" stroke="#94a3b8" strokeWidth="1.4" />
+          {/* Rank-ordered train of Mode-1 depression solitons shoaling into an upslope bolus */}
+          <path d="M 4 42 Q 36 42 52 54 Q 68 42 86 42 Q 108 42 126 74 Q 144 42 162 42 Q 186 42 204 94 Q 218 48 242 50" fill="none" stroke="#38bdf8" strokeWidth="2.5" />
+          <path d="M 4 54 Q 36 54 52 64 Q 68 54 86 54 Q 108 54 126 84 Q 144 54 162 54 Q 186 54 204 102 Q 218 58 242 60" fill="none" stroke="#34d399" strokeOpacity="0.7" strokeWidth="1.6" />
+          {/* Trapped-core breaking bolus on shelf */}
+          <ellipse cx="238" cy="70" rx="14" ry="8" transform="rotate(-24 238 70)" fill="#fb923c" fillOpacity="0.52" stroke="#fdba74" strokeWidth="1.6" />
+        </g>
+      );
+
+    case 'sill-lee-waves':
+      return (
+        <g>
+          {/* Gaussian submarine sill */}
+          <path d="M 0 132 L 42 132 Q 102 58 162 132 L 280 132 L 280 140 L 0 140 Z" fill="#475569" stroke="#94a3b8" strokeWidth="1.5" />
+          {/* Plunging downslope jet + hydraulic jump + lee wave train */}
+          <path d="M 4 54 L 68 54 Q 104 42 136 86 Q 158 108 176 70 Q 198 44 222 76 Q 246 96 274 62" fill="none" stroke="#38bdf8" strokeWidth="2.4" />
+          <path d="M 4 82 L 62 82 Q 102 64 142 108 Q 162 122 184 86 Q 206 62 230 92 Q 252 108 274 80" fill="none" stroke="#22d3ee" strokeWidth="1.9" />
+          {/* Lee rotor swirl */}
+          <circle cx="164" cy="100" r="11" fill="#fb923c" fillOpacity="0.34" stroke="#fbbf24" strokeWidth="1.6" strokeDasharray="4 2" />
+        </g>
+      );
+
+    case 'holmboe-shear':
+      return (
+        <g>
+          {/* Upper/lower counter-propagating cusped Holmboe waves along a razor-sharp pycnocline */}
+          <rect x="0" y="18" width="280" height="52" fill="#f97316" fillOpacity="0.14" />
+          <rect x="0" y="70" width="280" height="52" fill="#0284c7" fillOpacity="0.24" />
+          <path d="M 0 70 Q 34 70 48 44 Q 56 64 88 70 Q 124 70 140 96 Q 150 76 182 70 Q 216 70 232 42 Q 242 64 280 70" fill="none" stroke="#e2e8f0" strokeWidth="2.2" />
+          {/* Opposing shear arrows */}
+          <path d="M 28 32 L 94 32 M 86 27 L 94 32 L 86 37" fill="none" stroke="#fb923c" strokeWidth="2" />
+          <path d="M 252 108 L 186 108 M 194 103 L 186 108 L 194 113" fill="none" stroke="#38bdf8" strokeWidth="2" />
+        </g>
+      );
+
+    case 'symmetric-instability':
+      return (
+        <g>
+          {/* Slanted isopycnals + parallel slantwise convective rolls (fq < 0) */}
+          <g stroke="#38bdf8" strokeOpacity="0.5" strokeWidth="1.4">
+            <line x1="20" y1="126" x2="108" y2="16" />
+            <line x1="72" y1="126" x2="160" y2="16" />
+            <line x1="124" y1="126" x2="212" y2="16" />
+            <line x1="176" y1="126" x2="264" y2="16" />
+          </g>
+          {/* Slanted overturning cells aligned along isopycnals */}
+          <ellipse cx="90" cy="70" rx="16" ry="44" transform="rotate(38 90 70)" fill="#fb923c" fillOpacity="0.28" stroke="#fb923c" strokeWidth="1.8" />
+          <ellipse cx="142" cy="70" rx="16" ry="44" transform="rotate(38 142 70)" fill="#38bdf8" fillOpacity="0.28" stroke="#22d3ee" strokeWidth="1.8" />
+          <ellipse cx="194" cy="70" rx="16" ry="44" transform="rotate(38 194 70)" fill="#fb923c" fillOpacity="0.28" stroke="#fb923c" strokeWidth="1.8" />
+        </g>
+      );
+
+    case 'taylor-column':
+      return (
+        <g>
+          {/* 3D Seamount + rigid vertical Taylor-Proudman column & shed wake eddy */}
+          <ellipse cx="118" cy="112" rx="42" ry="15" fill="#475569" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="92" y="26" width="52" height="84" fill="#38bdf8" fillOpacity="0.18" stroke="#38bdf8" strokeDasharray="4 3" strokeWidth="1.4" />
+          <ellipse cx="118" cy="26" rx="26" ry="10" fill="#fbbf24" fillOpacity="0.3" stroke="#fbbf24" strokeWidth="2" />
+          {/* Deflected rotating flow + downstream cyclonic wake eddy */}
+          <path d="M 10 56 Q 68 52 118 22 Q 168 48 268 56" fill="none" stroke="#22d3ee" strokeWidth="2" />
+          <path d="M 10 86 Q 68 92 118 118 Q 168 92 268 86" fill="none" stroke="#22d3ee" strokeWidth="1.8" />
+          <circle cx="216" cy="72" r="20" fill="#38bdf8" fillOpacity="0.22" stroke="#7dd3fc" strokeWidth="1.8" />
+        </g>
+      );
+
+    case 'eady-channel':
+      return (
+        <g>
+          {/* Periodic 3D channel with warm-south / cold-north front rolling into cyclones & anticyclones */}
+          <rect x="0" y="10" width="280" height="58" fill="#0284c7" fillOpacity="0.2" />
+          <rect x="0" y="72" width="280" height="58" fill="#f97316" fillOpacity="0.2" />
+          <path d="M 0 70 C 32 28, 66 28, 92 70 C 118 112, 152 112, 180 70 C 208 28, 244 28, 280 70" fill="none" stroke="#fde047" strokeWidth="2.6" />
+          <circle cx="52" cy="52" r="16" fill="#fb923c" fillOpacity="0.42" stroke="#fdba74" strokeWidth="1.6" />
+          <circle cx="136" cy="88" r="16" fill="#38bdf8" fillOpacity="0.42" stroke="#7dd3fc" strokeWidth="1.6" />
+          <circle cx="226" cy="52" r="16" fill="#fb923c" fillOpacity="0.42" stroke="#fdba74" strokeWidth="1.6" />
+        </g>
+      );
+
+    case 'rhines-jets':
+      return (
+        <g>
+          {/* Alternating East-West Rhines zonal bands (Jupiter / Southern Ocean striations) */}
+          <rect x="0" y="14" width="280" height="24" fill="#fb923c" fillOpacity="0.24" />
+          <rect x="0" y="42" width="280" height="24" fill="#38bdf8" fillOpacity="0.24" />
+          <rect x="0" y="70" width="280" height="24" fill="#fb923c" fillOpacity="0.24" />
+          <rect x="0" y="98" width="280" height="24" fill="#38bdf8" fillOpacity="0.24" />
+          <path d="M 10 26 Q 75 18 140 28 T 270 24" fill="none" stroke="#fdba74" strokeWidth="2.2" />
+          <path d="M 270 54 Q 205 62 140 52 T 10 56" fill="none" stroke="#7dd3fc" strokeWidth="2.2" />
+          <path d="M 10 82 Q 75 74 140 84 T 270 80" fill="none" stroke="#fdba74" strokeWidth="2.2" />
+          <path d="M 270 110 Q 205 118 140 108 T 10 112" fill="none" stroke="#7dd3fc" strokeWidth="2.2" />
+        </g>
+      );
+
     default:
       return <circle cx="140" cy="70" r="32" fill="none" stroke={accent} strokeWidth="2" />;
   }

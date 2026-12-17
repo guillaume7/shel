@@ -67,6 +67,7 @@ export function InitialSurfaceKit({
       equatorial_kelvin: { amp: 0.4, sigma: Math.round(domainMin * 0.12) },
       vortex_merger: { amp: 0.4, sigma: Math.round(domainMin * 0.09), sep: Math.round(domainMin * 0.22) },
       solitary_wave: { amp: 0.22, x0: Math.round(lx * 0.25) },
+      turbulent_eddies: { amp: 0.35, k_min: 5, k_max: 10, seed: 42 },
       custom: elev.params,
     };
     onChangeScenario({
