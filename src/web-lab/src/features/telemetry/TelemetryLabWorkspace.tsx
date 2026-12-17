@@ -4,6 +4,7 @@ import {
   BookmarkPlus,
   Camera,
   Check,
+  ChevronDown,
   Compass,
   Download,
   FastForward,
@@ -12,6 +13,7 @@ import {
   HelpCircle,
   Layers,
   LayoutGrid,
+  Link2,
   Lock,
   Pause,
   Play,
@@ -77,6 +79,8 @@ export interface TelemetryLabWorkspaceProps {
   workerClient: SimWorkerClient;
   onOpenLexicon: (entryId: string) => void;
   onEditScenario: () => void;
+  onShareScenario?: () => void;
+  shareFeedback?: string | null;
   externalControllerRef?: MutableRefObject<LiveTelemetryBridgeHandle | null>;
 }
 
@@ -96,11 +100,33 @@ export function TelemetryLabWorkspace({
   workerClient,
   onOpenLexicon,
   onEditScenario,
+  onShareScenario,
+  shareFeedback,
   externalControllerRef,
 }: TelemetryLabWorkspaceProps) {
   const is2dvTank = Boolean(scenario.stage2?.enabled && scenario.grid.ny <= 8);
+  const is3dCsr = Boolean(scenario.stage2?.enabled);
   const [layout, setLayout] = useState<WorkspaceLayout>(() => (is2dvTank ? '2d' : 'split'));
   const [activeDrawer, setActiveDrawer] = useState<ActiveSideDrawer>('none');
+  const [analysisMenuOpen, setAnalysisMenuOpen] = useState<boolean>(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+  const analysisMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!analysisMenuOpen && !exportMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (analysisMenuOpen && analysisMenuRef.current && !analysisMenuRef.current.contains(target)) {
+        setAnalysisMenuOpen(false);
+      }
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [analysisMenuOpen, exportMenuOpen]);
   const [perturbMode, setPerturbMode] = useState<InteractiveToolMode>('inspect');
   const [perturbSettings] = useState<PerturbToolSettings>(() =>
     createDefaultPerturbToolSettings({
@@ -752,15 +778,6 @@ export function TelemetryLabWorkspace({
           <span className="rounded bg-slate-950 px-2 py-0.5 text-emerald-300 ring-1 ring-slate-800">
             Wet <b>{wetPct.toFixed(1)}%</b>
           </span>
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-              workerClient.backendName === 'wasm'
-                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                : 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
-            }`}
-          >
-            {workerClient.backendName}
-          </span>
           {isUnstable && (
             <span
               title={statusMessage ?? 'Numerical instability (NaN/Inf) detected'}
@@ -772,7 +789,7 @@ export function TelemetryLabWorkspace({
           )}
         </div>
 
-        {/* Right: Layout Switcher, Export & Scenario Edit */}
+        {/* Right: Layout Switcher, Analysis/Perturb, Export Dropdown, Save Preset & Edit Setup */}
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-[11px]">
             <span className="px-1.5 text-slate-500">
@@ -803,22 +820,6 @@ export function TelemetryLabWorkspace({
 
           <button
             type="button"
-            data-testid="toggle-rhs-drawer-btn"
-            data-shel-handle="telemetry.rhsDrawer"
-            onClick={() => setActiveDrawer((prev) => (prev === 'rhs' ? 'none' : 'rhs'))}
-            title="Toggle Live Momentum RHS Force-Balance & Wake Diagnostics Drawer"
-            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-              activeDrawer === 'rhs'
-                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            <Gauge className="h-3 w-3" />
-            Force Balance
-          </button>
-
-          <button
-            type="button"
             data-testid="toggle-perturb-drawer-btn"
             data-shel-handle="telemetry.perturbDrawer"
             onClick={() => setActiveDrawer((prev) => (prev === 'perturb' ? 'none' : 'perturb'))}
@@ -830,73 +831,170 @@ export function TelemetryLabWorkspace({
             }`}
           >
             <Sparkles className="h-3 w-3" />
-            Perturb/Drifters
+            Perturb
           </button>
 
-          <button
-            type="button"
-            data-testid="toggle-baroclinic-drawer-btn"
-            data-shel-handle="telemetry.baroclinicDrawer"
-            onClick={() =>
-              setActiveDrawer((prev) => (prev === 'baroclinic' ? 'none' : 'baroclinic'))
-            }
-            title="Two-Layer Reduced-Gravity Baroclinic Mode (η₁, η₂)"
-            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-              activeDrawer === 'baroclinic' || scenario.twoLayer?.enabled
-                ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200'
-                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            <Layers className="h-3 w-3" />
-            2-Layer
-          </button>
+          {/* Consolidated Context-Aware Analysis Drawers Menu */}
+          <div className="relative" ref={analysisMenuRef}>
+            <button
+              type="button"
+              data-testid="live-analysis-menu-btn"
+              onClick={() => setAnalysisMenuOpen((prev) => !prev)}
+              aria-expanded={analysisMenuOpen}
+              className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                activeDrawer === 'rhs' || activeDrawer === 'gfd' || activeDrawer === 'baroclinic'
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+              title="Open physics & diagnostics drawers (Force Balance, GFD Scales, 2-Layer)"
+            >
+              <Gauge className="h-3 w-3" />
+              <span>
+                {activeDrawer === 'rhs'
+                  ? 'Force Balance'
+                  : activeDrawer === 'gfd'
+                    ? 'GFD Scales'
+                    : activeDrawer === 'baroclinic'
+                      ? '2-Layer'
+                      : 'Analysis'}
+              </span>
+              <ChevronDown className="h-3 w-3 opacity-75" />
+            </button>
 
-          <button
-            type="button"
-            data-testid="toggle-gfd-drawer-btn"
-            onClick={() => setActiveDrawer((prev) => (prev === 'gfd' ? 'none' : 'gfd'))}
-            title="Analytical GFD Length & Speed Scales (Rd, δS, δM, Leq)"
-            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-              activeDrawer === 'gfd'
-                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            <Compass className="h-3 w-3" />
-            GFD
-          </button>
+            {analysisMenuOpen && (
+              <div
+                data-testid="live-analysis-dropdown"
+                className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  data-testid="toggle-rhs-drawer-btn"
+                  data-shel-handle="telemetry.rhsDrawer"
+                  onClick={() => {
+                    setActiveDrawer((prev) => (prev === 'rhs' ? 'none' : 'rhs'));
+                    setAnalysisMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
+                    activeDrawer === 'rhs'
+                      ? 'bg-cyan-500/20 font-semibold text-cyan-200'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                  Force Balance (RHS)
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-gfd-drawer-btn"
+                  onClick={() => {
+                    setActiveDrawer((prev) => (prev === 'gfd' ? 'none' : 'gfd'));
+                    setAnalysisMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
+                    activeDrawer === 'gfd'
+                      ? 'bg-emerald-500/20 font-semibold text-emerald-200'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5 text-emerald-400" />
+                  GFD Theory &amp; Scales
+                </button>
+                {!is3dCsr && (
+                  <button
+                    type="button"
+                    data-testid="toggle-baroclinic-drawer-btn"
+                    data-shel-handle="telemetry.baroclinicDrawer"
+                    onClick={() => {
+                      setActiveDrawer((prev) => (prev === 'baroclinic' ? 'none' : 'baroclinic'));
+                      setAnalysisMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
+                      activeDrawer === 'baroclinic'
+                        ? 'bg-indigo-500/20 font-semibold text-indigo-200'
+                        : 'text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5 text-indigo-400" />
+                    2-Layer Telemetry
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
-          <button
-            type="button"
-            data-shel-handle="telemetry.export"
-            onClick={handleExportJson}
-            title="Export current frame snapshot as JSON"
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
-          >
-            <Download className="h-3 w-3" />
-            JSON
-          </button>
+          {/* Consolidated Export & Share Menu */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              data-testid="live-export-menu-btn"
+              data-shel-handle="telemetry.export"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-expanded={exportMenuOpen}
+              title="Export PNG, JSON snapshot, MOHID Water project (.zip), or Share URL"
+              className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <Download className="h-3 w-3 text-cyan-400" />
+              <span>Export</span>
+              <ChevronDown className="h-3 w-3 opacity-75" />
+            </button>
 
-          <button
-            type="button"
-            onClick={handleExportPng}
-            title="Export 2D map viewport as PNG image"
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
-          >
-            <Camera className="h-3 w-3" />
-            PNG
-          </button>
-
-          <button
-            type="button"
-            data-testid="live-export-mohid-btn"
-            onClick={handleExportMohid}
-            title="Export current model as a runnable MOHID Water project ZIP"
-            className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-950/45 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60"
-          >
-            <FileArchive className="h-3 w-3" />
-            MOHID .zip
-          </button>
+            {exportMenuOpen && (
+              <div
+                data-testid="live-export-dropdown"
+                className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleExportPng();
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 transition hover:bg-slate-800"
+                >
+                  <Camera className="h-3.5 w-3.5 text-cyan-400" />
+                  Save 2D Map (.png)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleExportJson();
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 transition hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5 text-slate-400" />
+                  Frame Snapshot (.json)
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-export-mohid-btn"
+                  onClick={() => {
+                    handleExportMohid();
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-emerald-200 transition hover:bg-slate-800"
+                >
+                  <FileArchive className="h-3.5 w-3.5 text-emerald-400" />
+                  MOHID Project (.zip)
+                </button>
+                {onShareScenario && (
+                  <button
+                    type="button"
+                    data-testid="share-scenario-btn"
+                    data-shel-handle="nav.share"
+                    onClick={() => {
+                      onShareScenario();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 border-t border-slate-800 px-3 py-1.5 text-left text-xs text-cyan-200 transition hover:bg-slate-800"
+                  >
+                    <Link2 className="h-3.5 w-3.5 text-cyan-400" />
+                    {shareFeedback ?? 'Copy Share URL'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -909,13 +1007,13 @@ export function TelemetryLabWorkspace({
             Save Preset
           </button>
 
-          {savedToast && (
+          {(savedToast || shareFeedback) && (
             <span
               data-testid="live-action-toast"
               className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-950/75 px-2 py-1 text-[10.5px] font-medium text-emerald-200"
             >
               <Check className="h-3 w-3 text-emerald-400" />
-              {savedToast}
+              {savedToast ?? shareFeedback}
             </span>
           )}
 

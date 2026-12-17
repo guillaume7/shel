@@ -348,6 +348,7 @@ impl CsrGrid3D {
                 // Reconstruct clipped Z-level thicknesses from `z_faces[k_bot..=nz_max]`
                 // with MITgcm hFacMin = 0.25 floor on the bottom partial cell so steep terrain
                 // never creates a sliver cell that breaks vertical CFL.
+                // Preserve exact interior z-level alignment whenever raw_sum matches safe_h.
                 let mut raw_sum = 0.0;
                 for k in 0..nz {
                     let gk = (k_bot + k).min(self.nz_max - 1);
@@ -367,8 +368,11 @@ impl CsrGrid3D {
                     dz_out[k] = dz;
                     raw_sum += dz;
                 }
-                // Exact normalization to safe_h guarantees exact volume conservation
-                let scale = safe_h / raw_sum.max(1.0e-12);
+                let scale = if (raw_sum - safe_h).abs() > 1.0e-12 {
+                    safe_h / raw_sum.max(1.0e-12)
+                } else {
+                    1.0
+                };
                 let mut z_acc = z_bed;
                 for k in 0..nz {
                     let dz = dz_out[k] * scale;
@@ -378,6 +382,22 @@ impl CsrGrid3D {
                 }
             }
         }
+    }
+
+    /// True when active water columns have varying vertical layer counts (Cartesian stair-step topography).
+    pub fn has_variable_nz(&self) -> bool {
+        let mut first: Option<u16> = None;
+        for &nz in &self.col_nz {
+            if nz == 0 {
+                continue;
+            }
+            match first {
+                None => first = Some(nz),
+                Some(f) if f != nz => return true,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Approximate heap bytes owned by CSR topology index vectors.

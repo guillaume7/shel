@@ -23,6 +23,7 @@ import {
   getHydro3DVolumeArray,
   HYDRO3D_PROPERTY_KEYS,
   HYDRO3D_PROPERTY_META,
+  layerZMidMeters,
   sampleHydro3DVerticalSlice2D,
 } from './hydro3dVizHelpers';
 import {
@@ -987,19 +988,22 @@ export function Surface3DViewport({
             continue;
           }
           const k = layerSlots[slot];
-          const fracK = nz > 1 ? k / (nz - 1) : 0.5;
           const layerSlice = extractHydro3DLayerSlice(colorVol, nx, ny, nz, k);
           const geom = mesh.geometry;
           const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
           const scAttr = geom.getAttribute('aScalar') as THREE.BufferAttribute;
           const wAttr = geom.getAttribute('aWet') as THREE.BufferAttribute;
+          const vKind = hydro3dVol.verticalGridKind ?? 'sigma';
+          const domDepth = hydro3dVol.domainDepthM || 80;
 
           for (let idx = 0; idx < count; idx++) {
             const isLand = staticMask.length > idx && staticMask[idx] === 0;
             const val = layerSlice[idx];
             const ok = !isLand && Number.isFinite(val);
             const yBed = seabedY.length > idx ? seabedY[idx] : -1.5;
-            const yLayer = ok ? yBed + fracK * (0 - yBed) + 0.015 : yBed - 0.12;
+            const dVal = bathymetry.length > idx && Number.isFinite(bathymetry[idx]) && bathymetry[idx] > 0 ? bathymetry[idx] : domDepth;
+            const zPhys = layerZMidMeters(k, nz, -dVal, vKind, domDepth);
+            const yLayer = ok ? zPhys * scale + 0.015 : yBed - 0.12;
             posAttr.setY(idx, yLayer);
             scAttr.setX(idx, ok ? val : 0);
             wAttr.setX(idx, ok ? 1 : 0);
@@ -1035,6 +1039,8 @@ export function Surface3DViewport({
               scale,
               lv,
               staticMask,
+              hydro3dVol.verticalGridKind ?? 'sigma',
+              hydro3dVol.domainDepthM,
             ),
           );
           const totalVerts = meshes.reduce((acc, m) => acc + m.scalars.length, 0);

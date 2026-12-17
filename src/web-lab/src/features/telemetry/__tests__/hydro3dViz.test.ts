@@ -29,6 +29,8 @@ import {
   HYDRO3D_PROPERTY_KEYS,
   HYDRO3D_PROPERTY_META,
   layerDepthMeters,
+  layerZBoundsMeters,
+  layerZMidMeters,
   sampleHydro3DVerticalSlice2D,
 } from '../hydro3dVizHelpers';
 import {
@@ -331,5 +333,25 @@ describe('Wave 8 v3.1 — 3D Baroclinic Layer, Vertical Slice, Isosurface & 3D V
     expect(html).toContain('Θ = KE/APE');
     expect(html).toContain('3D Baroclinic Energetics: APE(t), KE(t), ΔRPE(t)');
     expect(html).toContain('Reference Potential Energy RPE(t)');
+  });
+
+  it('maps Cartesian z-level slices flush to bathymetry without sigma compression over shallow shelves', () => {
+    // 80 m abyssal domain shoaling to a 24 m shelf across 80 uniform layers (1 m per layer):
+    // Surface layer k=79 sits in [-1, 0], bottom active shelf layer k=56 sits in [-24, -23],
+    // and bedrock layers k < 56 clip flush at zBed = -24 m (zero floating black gap).
+    const [zLoTop, zHiTop] = layerZBoundsMeters(79, 80, -24, 'cartesian', 80);
+    expect(zLoTop).toBeCloseTo(-1, 6);
+    expect(zHiTop).toBeCloseTo(0, 6);
+
+    const [zLoShelfBot, zHiShelfBot] = layerZBoundsMeters(56, 80, -24, 'cartesian', 80);
+    expect(zLoShelfBot).toBeCloseTo(-24, 6);
+    expect(zHiShelfBot).toBeCloseTo(-23, 6);
+
+    const [zLoRock, zHiRock] = layerZBoundsMeters(40, 80, -24, 'cartesian', 80);
+    expect(zHiRock - zLoRock).toBeCloseTo(0, 6);
+
+    // Sigma grid still stretches k=0..79 linearly across [-24, 0]
+    expect(layerZMidMeters(0, 80, -24, 'sigma', 80)).toBeCloseTo(-23.85, 6);
+    expect(layerZMidMeters(79, 80, -24, 'sigma', 80)).toBeCloseTo(-0.15, 6);
   });
 });

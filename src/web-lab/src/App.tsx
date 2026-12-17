@@ -1,15 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   BookOpen,
-  Check,
+  ChevronDown,
   Compass,
-  Cpu,
   HelpCircle,
   Info,
   LayoutGrid,
-  Link2,
   Sliders,
   Sparkles,
   Wrench,
@@ -38,35 +36,29 @@ import {
 
 const AiAssistantLazyHost = lazy(() => import('./app/AiAssistantLazyHost'));
 
-const WORKSPACE_TABS: Array<{ id: LabTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
+const PRIMARY_TABS: Array<{ id: LabTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
   {
     id: 'atlas',
-    label: '0. Experiment Atlas',
-    shortLabel: '0. Atlas',
+    label: 'Atlas',
+    shortLabel: 'Atlas',
     icon: <LayoutGrid className="h-3.5 w-3.5" />,
   },
   {
     id: 'builder',
-    label: '1. Model Builder',
-    shortLabel: '1. Builder',
+    label: 'Builder',
+    shortLabel: 'Builder',
     icon: <Sliders className="h-3.5 w-3.5" />,
   },
   {
     id: 'telemetry',
-    label: '2. Live Lab & Telemetry',
-    shortLabel: '2. Live Lab',
+    label: 'Live Lab',
+    shortLabel: 'Live',
     icon: <Activity className="h-3.5 w-3.5" />,
   },
   {
-    id: 'stencil',
-    label: '3. C-Grid Stencil Lab',
-    shortLabel: '3. Stencils',
-    icon: <Compass className="h-3.5 w-3.5" />,
-  },
-  {
     id: 'lexicon',
-    label: '4. Lexicon',
-    shortLabel: '4. Lexicon',
+    label: 'Lexicon',
+    shortLabel: 'Lexicon',
     icon: <BookOpen className="h-3.5 w-3.5" />,
   },
 ];
@@ -109,9 +101,22 @@ function LabShell() {
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
   const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const { bridge, brainStore, telemetryControllerRef } = useShelAiIntegration();
   const analyticsConfigured = isAnalyticsConfigured();
   const [analyticsOptOut, setAnalyticsOptOutState] = useState<boolean>(() => isAnalyticsOptedOut());
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [toolsMenuOpen]);
 
   const handleToggleAiDrawer = (next?: boolean) => {
     setAiDrawerOpen((prev) => {
@@ -153,176 +158,149 @@ function LabShell() {
   };
 
   const showAlertBanner = workerStatus === 'unstable' || workerStatus === 'error';
+  const extensionTabs = labExtensionRegistry.listWorkspaceTabs();
+  const isToolTabActive =
+    tab === 'stencil' || extensionTabs.some((ext) => ext.id === tab);
+  const activeToolLabel =
+    tab === 'stencil'
+      ? 'Stencils'
+      : extensionTabs.find((ext) => ext.id === tab)?.label ?? 'Tools';
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
-      {/* Top Application Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-4 py-2">
-        <div className="flex items-center gap-2.5">
+      {/* Compact Single-Row Application Header */}
+      <header className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-bold text-cyan-300 ring-1 ring-cyan-500/40">
             SHEL WASM
           </span>
-          <h1 className="hidden text-sm font-semibold tracking-wide text-slate-100 sm:block">
-            Shallow-Water Numerical Laboratory
-          </h1>
           <button
             type="button"
             data-testid="open-credits-btn"
             onClick={() => setCreditsOpen(true)}
-            title={`SHEL WASM v${SHEL_BUILD_INFO.version} (build ${SHEL_BUILD_INFO.gitSha}) — Credits, Product Owner & Citations`}
-            className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-200"
+            title={`SHEL WASM v${SHEL_BUILD_INFO.version} (build ${SHEL_BUILD_INFO.gitSha}) — Credits, Engine Diagnostics & Privacy`}
+            className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-200"
           >
             <Info className="h-3 w-3 text-cyan-400" />
             <span>v{SHEL_BUILD_INFO.version}</span>
-            <span className="hidden lg:inline text-slate-500">· Credits</span>
           </button>
         </div>
 
-        {/* Workspace Navigation Tabs */}
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Laboratory workspaces">
-          {WORKSPACE_TABS.map((t) => (
+        {/* Workspace Navigation Tabs (4 primary + Tools dropdown) */}
+        <nav className="flex items-center gap-1" aria-label="Laboratory workspaces">
+          {PRIMARY_TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               data-testid={`nav-tab-${t.id}`}
               data-shel-handle={`nav.tab.${t.id}`}
-              onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              onClick={() => {
+                setTab(t.id);
+                setToolsMenuOpen(false);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                 tab === t.id
                   ? 'bg-cyan-600 text-white shadow'
                   : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
               {t.icon}
-              <span className="hidden md:inline">{t.label}</span>
-              <span className="md:hidden">{t.shortLabel}</span>
+              <span className="hidden sm:inline">{t.label}</span>
+              <span className="sm:hidden">{t.shortLabel}</span>
             </button>
           ))}
-          {labExtensionRegistry.listWorkspaceTabs().map((ext, idx) => (
+
+          {/* Grouped Numerical Analysis Tools Dropdown (Stencils, Twin Diff, Dispersion) */}
+          <div className="relative" ref={toolsMenuRef}>
             <button
-              key={ext.id}
               type="button"
-              data-testid={`nav-tab-${ext.id}`}
-              data-shel-handle={ext.domHandle}
-              onClick={() => setTab(ext.id as LabTab)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                tab === ext.id
+              data-testid="nav-tools-menu-btn"
+              onClick={() => setToolsMenuOpen((prev) => !prev)}
+              aria-expanded={toolsMenuOpen}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                isToolTabActive
                   ? 'bg-cyan-600 text-white shadow'
                   : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
+              title="Open numerical analysis tools (C-Grid Stencil Lab, Twin Diff, Dispersion Lab)"
             >
-              <span>
-                {5 + idx}. {ext.label}
-              </span>
-              {ext.badge && (
-                <span className="rounded bg-slate-950/60 px-1 py-0.5 font-mono text-[9px] text-cyan-200">
-                  {ext.badge}
-                </span>
-              )}
+              <Compass className="h-3.5 w-3.5" />
+              <span>{isToolTabActive ? activeToolLabel : 'Tools'}</span>
+              <ChevronDown className="h-3 w-3 opacity-80" />
             </button>
-          ))}
+
+            {toolsMenuOpen && (
+              <div
+                data-testid="nav-tools-dropdown"
+                className="absolute right-0 z-40 mt-1.5 w-52 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  data-testid="nav-tab-stencil"
+                  data-shel-handle="nav.tab.stencil"
+                  onClick={() => {
+                    setTab('stencil');
+                    setToolsMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
+                    tab === 'stencil'
+                      ? 'bg-cyan-600/20 font-semibold text-cyan-200'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Compass className="h-3.5 w-3.5 text-cyan-400" />
+                    C-Grid Stencil Lab
+                  </span>
+                  <span className="font-mono text-[9px] text-slate-400">484</span>
+                </button>
+                {extensionTabs.map((ext) => (
+                  <button
+                    key={ext.id}
+                    type="button"
+                    data-testid={`nav-tab-${ext.id}`}
+                    data-shel-handle={ext.domHandle}
+                    onClick={() => {
+                      setTab(ext.id as LabTab);
+                      setToolsMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
+                      tab === ext.id
+                        ? 'bg-cyan-600/20 font-semibold text-cyan-200'
+                        : 'text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{ext.label}</span>
+                    {ext.badge && (
+                      <span className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9px] text-cyan-300">
+                        {ext.badge}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </nav>
 
-        {/* Right Utility Controls: Engine Backend Toggle, URL Share, Quick Lexicon */}
-        <div className="flex items-center gap-2">
-          {/* Live WASM vs Mock Toggle */}
-          <div
-            className="flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-[11px]"
-            role="group"
-            aria-label="Simulation engine backend"
-          >
-            <span className="flex items-center px-1.5 text-slate-500" title="Simulation Engine">
-              <Cpu className="h-3.5 w-3.5" />
-            </span>
-            <button
-              type="button"
-              data-testid="engine-toggle-wasm"
-              onClick={() => setEngineBackend('wasm')}
-              className={`px-2 py-1 font-mono font-semibold transition ${
-                engineBackend === 'wasm'
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-              }`}
-              title="Run calibrated Rust WebAssembly engine in dedicated Web Worker"
-            >
-              WASM
-            </button>
-            <button
-              type="button"
-              data-testid="engine-toggle-mock"
-              onClick={() => setEngineBackend('mock')}
-              className={`px-2 py-1 font-mono font-semibold transition ${
-                engineBackend === 'mock'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-              }`}
-              title="Run synthetic analytic mock worker (fallback/preview)"
-            >
-              Mock
-            </button>
-          </div>
-
-          {/* Share Scenario URL Hash */}
-          <button
-            type="button"
-            data-testid="share-scenario-btn"
-            data-shel-handle="nav.share"
-            onClick={handleShare}
-            title="Encode current ScenarioConfig into #scenario=... URL hash and copy link"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60 hover:bg-slate-700"
-          >
-            {shareFeedback ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="text-emerald-300">{shareFeedback}</span>
-              </>
-            ) : (
-              <>
-                <Link2 className="h-3.5 w-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">Share</span>
-              </>
-            )}
-          </button>
-
-          {/* Built-in BYOK AI Lab Tutor + Second Brain Drawer Toggle */}
+        {/* Compact Right Utility Controls: AI Tutor & Quick Reference */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             data-testid="ai-assistant-toggle-btn"
             data-shel-handle="nav.ai-assistant"
             onClick={() => handleToggleAiDrawer()}
-            title="Open BYOK AI Lab Tutor, Site Tutorials & Persistent Second Brain (Ctrl/Cmd+K)"
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
+            title="Open BYOK AI Lab Tutor, Site Tutorials & Second Brain (Ctrl/Cmd+K)"
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition ${
               aiDrawerOpen
                 ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-sm'
                 : 'border-cyan-500/40 bg-slate-800 text-cyan-200 hover:border-cyan-400 hover:bg-slate-700'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">AI Tutor</span>
+            <span className="hidden md:inline">AI Tutor</span>
           </button>
 
-          {/* Optional Privacy-First PostHog Opt-Out Toggle (visible only when VITE_POSTHOG_KEY is set) */}
-          {analyticsConfigured && (
-            <button
-              type="button"
-              data-testid="analytics-opt-out-btn"
-              onClick={handleToggleAnalytics}
-              title={
-                analyticsOptOut
-                  ? 'Anonymous usage telemetry is paused — click to re-enable'
-                  : 'Anonymous PostHog use-case telemetry active (zero PII) — click to opt out'
-              }
-              className={`rounded-md border px-2 py-1 font-mono text-[10px] font-medium transition ${
-                analyticsOptOut
-                  ? 'border-slate-700 bg-slate-900 text-slate-500 hover:text-slate-300'
-                  : 'border-cyan-500/30 bg-cyan-950/40 text-cyan-300 hover:border-cyan-400/60'
-              }`}
-            >
-              {analyticsOptOut ? 'Telemetry: Off' : 'Telemetry: On'}
-            </button>
-          )}
-
-          {/* Contextual Quick Reference Drawer Trigger */}
           <button
             type="button"
             data-testid="global-lexicon-help-btn"
@@ -404,6 +382,8 @@ function LabShell() {
             onOpenLexicon={openLexiconDrawer}
             onOpenStencil={openStencilLab}
             onOpenAtlas={() => setTab('atlas')}
+            onShareScenario={handleShare}
+            shareFeedback={shareFeedback}
           />
         )}
         {tab === 'telemetry' && (
@@ -412,6 +392,8 @@ function LabShell() {
             workerClient={workerClient}
             onOpenLexicon={openLexiconDrawer}
             onEditScenario={() => setTab('builder')}
+            onShareScenario={handleShare}
+            shareFeedback={shareFeedback}
             externalControllerRef={telemetryControllerRef}
           />
         )}
@@ -443,8 +425,16 @@ function LabShell() {
       {/* AI Visual Spotlight Overlay (driven by window.__SHEL_LAB__ & guided tours) */}
       <SpotlightOverlay bridge={bridge} />
 
-      {/* Credits, Build Version & Academic Citations Modal */}
-      <CreditsModal isOpen={creditsOpen} onClose={() => setCreditsOpen(false)} />
+      {/* Credits, Build Version, Engine Diagnostics & Privacy Modal */}
+      <CreditsModal
+        isOpen={creditsOpen}
+        onClose={() => setCreditsOpen(false)}
+        engineBackend={engineBackend}
+        onChangeEngineBackend={setEngineBackend}
+        analyticsConfigured={analyticsConfigured}
+        analyticsOptOut={analyticsOptOut}
+        onToggleAnalytics={handleToggleAnalytics}
+      />
 
       {/* Lazy-loaded BYOK AI Assistant Chat & Client-Side Second Brain */}
       {aiDrawerOpen && (

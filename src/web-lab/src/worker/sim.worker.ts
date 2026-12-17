@@ -347,6 +347,7 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
           currentScenario.stage2.verticalGrid?.domainDepthM ??
           currentScenario.bathymetry.params?.depth0 ??
           80,
+        verticalGridKind: currentScenario.stage2.verticalGrid?.kind ?? 'sigma',
         u: uVol,
         v: vVol,
         w: wVol,

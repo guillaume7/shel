@@ -85,6 +85,8 @@ export interface Hydro3DVolumeSnapshot {
   ny: number;
   nz: number;
   domainDepthM: number;
+  /** Vertical coordinate kind (`cartesian` packs surface-down with NaN bedrock; `sigma` stretches bed-to-surface). */
+  verticalGridKind?: 'sigma' | 'cartesian' | 'sigma_top';
   /** Dense [nz * ny * nx] T-centered velocities (k=0 seabed .. nz-1 surface), NaN on land/rock. */
   u: Float32Array;
   v: Float32Array;

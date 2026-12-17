@@ -6,12 +6,17 @@
  */
 
 import { useState } from 'react';
-import { Award, BookOpen, Check, Copy, ExternalLink, Info, X } from 'lucide-react';
+import { Award, BookOpen, Check, Copy, Cpu, ExternalLink, Info, ShieldCheck, X } from 'lucide-react';
 import { SHEL_BUILD_INFO } from './buildInfo';
 
 export interface CreditsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  engineBackend?: 'wasm' | 'mock';
+  onChangeEngineBackend?: (backend: 'wasm' | 'mock') => void;
+  analyticsConfigured?: boolean;
+  analyticsOptOut?: boolean;
+  onToggleAnalytics?: () => void;
 }
 
 export const SHEL_BIBTEX_CITATIONS = `@phdthesis{riflet2010downscaling,
@@ -30,7 +35,15 @@ export const SHEL_BIBTEX_CITATIONS = `@phdthesis{riflet2010downscaling,
   url         = {https://github.com/guillaume7/shel}
 }`;
 
-export function CreditsModal({ isOpen, onClose }: CreditsModalProps) {
+export function CreditsModal({
+  isOpen,
+  onClose,
+  engineBackend = 'wasm',
+  onChangeEngineBackend,
+  analyticsConfigured = false,
+  analyticsOptOut = false,
+  onToggleAnalytics,
+}: CreditsModalProps) {
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
@@ -184,6 +197,67 @@ export function CreditsModal({ isOpen, onClose }: CreditsModalProps) {
               {SHEL_BIBTEX_CITATIONS}
             </pre>
           </section>
+
+          {/* Engine Runtime & Privacy Settings (moved out of main top bar for a cleaner workspace) */}
+          {(onChangeEngineBackend || (analyticsConfigured && onToggleAnalytics)) && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
+              {onChangeEngineBackend && (
+                <div className="flex items-center gap-2">
+                  <Cpu className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="text-[11px] font-medium text-slate-300">Simulation Engine</span>
+                  <div
+                    className="flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-[10px]"
+                    role="group"
+                    aria-label="Simulation engine backend"
+                  >
+                    <button
+                      type="button"
+                      data-testid="engine-toggle-wasm"
+                      onClick={() => onChangeEngineBackend('wasm')}
+                      className={`px-2 py-0.5 font-mono font-semibold transition ${
+                        engineBackend === 'wasm'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      }`}
+                    >
+                      WASM
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="engine-toggle-mock"
+                      onClick={() => onChangeEngineBackend('mock')}
+                      className={`px-2 py-0.5 font-mono font-semibold transition ${
+                        engineBackend === 'mock'
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      }`}
+                    >
+                      Mock
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {analyticsConfigured && onToggleAnalytics && (
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="text-[11px] text-slate-400">Anonymous usage telemetry</span>
+                  <button
+                    type="button"
+                    data-testid="analytics-opt-out-btn"
+                    onClick={onToggleAnalytics}
+                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                      analyticsOptOut
+                        ? 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                        : 'border-cyan-500/40 bg-cyan-950/50 text-cyan-300 hover:border-cyan-400'
+                    }`}
+                  >
+                    {analyticsOptOut ? 'Paused (Opted Out)' : 'Active (Zero PII)'}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Links Footer */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-400">

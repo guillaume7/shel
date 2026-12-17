@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, Wind, X } from 'lucide-react';
+import { Maximize2, Minimize2, Sparkles, Wind, X } from 'lucide-react';
 import { sampleColormap, type ColormapName } from './colormaps';
 import { formatScientific } from './fieldMetadata';
 import {
   HYDRO3D_PROPERTY_META,
-  layerSigmaFraction,
+  layerZBoundsMeters,
+  layerZMidMeters,
   type VerticalSlice2DResult,
 } from './hydro3dVizHelpers';
 import type { Hydro3DPropertyKey } from '../../contracts';
@@ -19,6 +20,8 @@ export interface VerticalSlice2DPanelProps {
   expanded?: boolean;
   onToggleExpanded?: () => void;
   nonHydrostaticBadge?: string;
+  showStreamlines?: boolean;
+  onToggleStreamlines?: () => void;
   onSelectLayerK?: (k: number) => void;
   onPresetAxis?: (axis: 'xz' | 'yz') => void;
   onClose: () => void;
@@ -45,6 +48,8 @@ export function VerticalSlice2DPanel({
   expanded = false,
   onToggleExpanded,
   nonHydrostaticBadge,
+  showStreamlines: externalShowStreamlines,
+  onToggleStreamlines,
   onSelectLayerK,
   onPresetAxis,
   onClose,
@@ -52,6 +57,15 @@ export function VerticalSlice2DPanel({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showInPlaneQuivers, setShowInPlaneQuivers] = useState(true);
   const [showContours, setShowContours] = useState(true);
+  const [localShowStreamlines, setLocalShowStreamlines] = useState(false);
+  const showStreamlines = externalShowStreamlines ?? localShowStreamlines;
+  const handleToggleStreamlines = () => {
+    if (onToggleStreamlines) {
+      onToggleStreamlines();
+    } else {
+      setLocalShowStreamlines((prev) => !prev);
+    }
+  };
   const meta = HYDRO3D_PROPERTY_META[propKey];
 
   useEffect(() => {
@@ -77,8 +91,20 @@ export function VerticalSlice2DPanel({
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
-    const { numSamples: ns, nz, zBed, wetCol, values, uTan, wVert, minZBed } = slice;
-    const zMin = Math.min(minZBed, -1);
+    const {
+      numSamples: ns,
+      nz,
+      zBed,
+      wetCol,
+      values,
+      uTan,
+      wVert,
+      minZBed,
+      verticalGridKind,
+      domainDepthM,
+    } = slice;
+    const isCartesian = verticalGridKind === 'cartesian' || verticalGridKind === 'sigma_top';
+    const zMin = isCartesian ? -Math.max(Math.abs(minZBed), domainDepthM, 1) : Math.min(minZBed, -1);
     const zMax = 0;
     const zSpan = Math.max(1e-3, zMax - zMin);
 
@@ -86,19 +112,19 @@ export function VerticalSlice2DPanel({
     const sy = (z: number) => padT + ((zMax - z) / zSpan) * plotH;
 
     // 1. Render 2D vertical heatmap cells (distance s × depth layer k)
+    // Honors exact Cartesian z-levels (clipped flush at zBed) as well as sigma-stretched grids.
     const colW = plotW / Math.max(1, ns - 1);
     for (let s = 0; s < ns; s++) {
       if (wetCol[s] === 0) continue;
       const zb = zBed[s];
-      const depthCol = Math.max(1e-3, -zb);
       const xLeft = s === 0 ? padL : sx(s) - 0.5 * colW;
       const wPx = s === 0 || s === ns - 1 ? 0.5 * colW + 1 : colW + 1;
 
       for (let k = 0; k < nz; k++) {
         const val = values[k * ns + s];
         if (!Number.isFinite(val)) continue;
-        const zLo = zb + (k / nz) * depthCol;
-        const zHi = zb + ((k + 1) / nz) * depthCol;
+        const [zLo, zHi] = layerZBoundsMeters(k, nz, zb, verticalGridKind, domainDepthM);
+        if (zHi <= zb + 1e-6) continue;
         const yTop = sy(zHi);
         const yBot = sy(zLo);
         const [r, g, b] = sampleColormap(colormap, val, rangeMin, rangeMax);
@@ -119,8 +145,6 @@ export function VerticalSlice2DPanel({
           const thr = rangeMin + (lv / nLevels) * span;
           ctx.beginPath();
           for (let k = 0; k < nz - 1; k++) {
-            const f0 = layerSigmaFraction(k, nz);
-            const f1 = layerSigmaFraction(k + 1, nz);
             for (let s = 0; s < ns - 1; s++) {
               if (wetCol[s] === 0 || wetCol[s + 1] === 0) continue;
               const v00 = values[k * ns + s];
@@ -138,10 +162,10 @@ export function VerticalSlice2DPanel({
 
               const x0 = sx(s);
               const x1 = sx(s + 1);
-              const y00 = sy(zBed[s] * (1 - f0));
-              const y10 = sy(zBed[s + 1] * (1 - f0));
-              const y11 = sy(zBed[s + 1] * (1 - f1));
-              const y01 = sy(zBed[s] * (1 - f1));
+              const y00 = sy(layerZMidMeters(k, nz, zBed[s], verticalGridKind, domainDepthM));
+              const y10 = sy(layerZMidMeters(k, nz, zBed[s + 1], verticalGridKind, domainDepthM));
+              const y11 = sy(layerZMidMeters(k + 1, nz, zBed[s + 1], verticalGridKind, domainDepthM));
+              const y01 = sy(layerZMidMeters(k + 1, nz, zBed[s], verticalGridKind, domainDepthM));
 
               const pts: Array<[number, number]> = [];
               const interp = (va: number, vb: number) => {
@@ -194,11 +218,124 @@ export function VerticalSlice2DPanel({
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
+    // 3b. Optional in-plane (u_tan, w) RK2 Streamlines
+    if (showStreamlines && ns >= 3 && nz >= 3) {
+      let maxU = 0;
+      let maxW = 0;
+      for (let idx = 0; idx < uTan.length; idx++) {
+        if (!Number.isFinite(values[idx])) continue;
+        const au = Math.abs(uTan[idx]);
+        const aw = Math.abs(wVert[idx]);
+        if (au > maxU) maxU = au;
+        if (aw > maxW) maxW = aw;
+      }
+      if (maxU > 1e-8 || maxW > 1e-8) {
+        const lenPhys = Math.max(1e-3, slice.totalLengthMeters);
+        const aspect = zSpan / lenPhys;
+        const sampleVelXZ = (sF: number, zM: number): [number, number] | null => {
+          if (sF < 0 || sF > ns - 1 || zM > 0 || zM < zMin) return null;
+          const s0 = Math.min(ns - 2, Math.max(0, Math.floor(sF)));
+          const fs = sF - s0;
+          if (wetCol[s0] === 0 && wetCol[s0 + 1] === 0) return null;
+          const zbLocal = zBed[s0] * (1 - fs) + zBed[s0 + 1] * fs;
+          if (zM < zbLocal) return null;
+
+          // Map physical zM back to continuous layer index kF in [0..nz-1]
+          let kF: number;
+          if (isCartesian) {
+            kF = ((zM - (-domainDepthM)) / Math.max(1e-3, domainDepthM)) * nz - 0.5;
+          } else {
+            kF = ((zM - zbLocal) / Math.max(1e-3, -zbLocal)) * nz - 0.5;
+          }
+          if (kF < 0 || kF > nz - 1) return null;
+          const k0 = Math.min(nz - 2, Math.max(0, Math.floor(kF)));
+          const fk = kF - k0;
+
+          const i00 = k0 * ns + s0;
+          const i10 = k0 * ns + s0 + 1;
+          const i01 = (k0 + 1) * ns + s0;
+          const i11 = (k0 + 1) * ns + s0 + 1;
+          if (
+            !Number.isFinite(values[i00]) &&
+            !Number.isFinite(values[i10]) &&
+            !Number.isFinite(values[i01]) &&
+            !Number.isFinite(values[i11])
+          ) {
+            return null;
+          }
+          const u =
+            (uTan[i00] * (1 - fs) + uTan[i10] * fs) * (1 - fk) +
+            (uTan[i01] * (1 - fs) + uTan[i11] * fs) * fk;
+          const w =
+            (wVert[i00] * (1 - fs) + wVert[i10] * fs) * (1 - fk) +
+            (wVert[i01] * (1 - fs) + wVert[i11] * fs) * fk;
+          if (!Number.isFinite(u) || !Number.isFinite(w)) return null;
+          return [u, w];
+        };
+
+        const seedCols = expanded ? 18 : 11;
+        const seedRows = expanded ? 9 : 5;
+        const maxSteps = expanded ? 34 : 20;
+        const dsStep = (ns - 1) / (expanded ? 64 : 42);
+        const dzPerDs = zSpan / Math.max(1, ns - 1);
+        const wVisualScale = Math.max(1, Math.min(8, (maxU > 1e-8 && maxW > 1e-8 ? (maxU / maxW) * aspect : 1)));
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = expanded ? 1.25 : 1.0;
+
+        for (let r = 0; r < seedRows; r++) {
+          const zSeed = zMin + ((r + 0.5) / seedRows) * zSpan;
+          for (let c = 0; c < seedCols; c++) {
+            const sSeed = ((c + 0.5) / seedCols) * (ns - 1);
+            const v0 = sampleVelXZ(sSeed, zSeed);
+            if (!v0) continue;
+            const speed0 = Math.hypot(v0[0], v0[1] * wVisualScale);
+            if (speed0 < Math.max(maxU, maxW * wVisualScale) * 0.04) continue;
+
+            const pts: Array<[number, number]> = [[sSeed, zSeed]];
+            let cs = sSeed;
+            let cz = zSeed;
+            for (let step = 0; step < maxSteps; step++) {
+              const vel1 = sampleVelXZ(cs, cz);
+              if (!vel1) break;
+              const mag1 = Math.hypot(vel1[0], vel1[1] * wVisualScale);
+              if (mag1 < 1e-10) break;
+              const dS1 = (vel1[0] / mag1) * dsStep;
+              const dZ1 = ((vel1[1] * wVisualScale) / mag1) * dsStep * dzPerDs;
+              const vel2 = sampleVelXZ(cs + 0.5 * dS1, cz + 0.5 * dZ1);
+              if (!vel2) break;
+              const mag2 = Math.hypot(vel2[0], vel2[1] * wVisualScale);
+              if (mag2 < 1e-10) break;
+              cs += (vel2[0] / mag2) * dsStep;
+              cz += ((vel2[1] * wVisualScale) / mag2) * dsStep * dzPerDs;
+              if (!sampleVelXZ(cs, cz)) break;
+              pts.push([cs, cz]);
+            }
+
+            if (pts.length >= 3) {
+              for (let p = 1; p < pts.length; p++) {
+                const alpha = 0.22 + 0.62 * (p / pts.length);
+                ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.moveTo(sx(pts[p - 1][0]), sy(pts[p - 1][1]));
+                ctx.lineTo(sx(pts[p][0]), sy(pts[p][1]));
+                ctx.stroke();
+              }
+            }
+          }
+        }
+        ctx.restore();
+      }
+    }
+
     // 4. Optional 2D in-plane velocity quivers (u_tan along A->B, w vertical)
     if (showInPlaneQuivers) {
       let maxU = 0;
       let maxW = 0;
       for (let idx = 0; idx < uTan.length; idx++) {
+        if (!Number.isFinite(values[idx])) continue;
         const au = Math.abs(uTan[idx]);
         const aw = Math.abs(wVert[idx]);
         if (au > maxU) maxU = au;
@@ -218,6 +355,7 @@ export function VerticalSlice2DPanel({
           for (let s = Math.floor(strideS / 2); s < ns; s += strideS) {
             if (wetCol[s] === 0) continue;
             const idx = k * ns + s;
+            if (!Number.isFinite(values[idx])) continue;
             const ut = uTan[idx];
             const wv = wVert[idx];
             const nxComp = maxU > 1e-10 ? ut / maxU : 0;
@@ -226,7 +364,8 @@ export function VerticalSlice2DPanel({
             if (mag < 0.08) continue;
 
             const zb = zBed[s];
-            const zMid = zb + layerSigmaFraction(k, nz) * (0 - zb);
+            const zMid = layerZMidMeters(k, nz, zb, verticalGridKind, domainDepthM);
+            if (zMid <= zb + 1e-4) continue;
             const px = sx(s);
             const py = sy(zMid);
             const len = maxLen * Math.min(1, mag);
@@ -253,8 +392,8 @@ export function VerticalSlice2DPanel({
 
     // 5. Horizontal dashed indicator showing active 2D Map layer k (subtle in Hero mode)
     if (!expanded) {
-      const kFrac = layerSigmaFraction(Math.max(0, Math.min(nz - 1, activeLayerK)), nz);
-      const zLayer = zMin + kFrac * zSpan;
+      const kClamped = Math.max(0, Math.min(nz - 1, activeLayerK));
+      const zLayer = layerZMidMeters(kClamped, nz, zMin, verticalGridKind, domainDepthM);
       const yLayer = sy(zLayer);
       ctx.save();
       ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
@@ -296,7 +435,7 @@ export function VerticalSlice2DPanel({
     ctx.fillText(`B (${formatSliceLength(slice.totalLengthMeters)})`, padL + plotW, H - 6);
 
     ctx.restore();
-  }, [activeLayerK, colormap, expanded, rangeMax, rangeMin, showContours, showInPlaneQuivers, slice]);
+  }, [activeLayerK, colormap, expanded, rangeMax, rangeMin, showContours, showInPlaneQuivers, showStreamlines, slice]);
 
   const handleClickCanvas = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onSelectLayerK || slice.nz <= 1) return;
@@ -371,6 +510,20 @@ export function VerticalSlice2DPanel({
           </button>
           <button
             type="button"
+            data-testid="vertical-slice-streamlines-btn"
+            onClick={handleToggleStreamlines}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] transition ${
+              showStreamlines
+                ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                : 'border-slate-700 bg-slate-900 text-slate-400'
+            }`}
+            title="Toggle 2D in-plane (u∥, w) RK2 streamlines on the vertical slice"
+          >
+            <Sparkles className="h-3 w-3" />
+            Streamlines
+          </button>
+          <button
+            type="button"
             onClick={() => setShowInPlaneQuivers((prev) => !prev)}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] transition ${
               showInPlaneQuivers
@@ -392,10 +545,10 @@ export function VerticalSlice2DPanel({
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500 hover:text-cyan-200'
               }`}
-              title={expanded ? 'Return to split X–Y Plan + X–Z Slice view' : 'Expand X–Z Vertical Cross-Section to Hero View'}
+              title={expanded ? 'Switch to split X–Y Plan + X–Z Section view' : 'Expand X–Z Vertical Section to full height'}
             >
               {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-              {expanded ? 'X–Y Plan' : 'X–Z Hero'}
+              {expanded ? 'Show X–Y Plan' : 'Expand X–Z'}
             </button>
           )}
           {!expanded && (

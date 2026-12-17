@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   Compass,
   Droplets,
   Gauge,
   Layers,
   LayoutGrid,
+  Link2,
   Mountain,
   Play,
   Sparkles,
@@ -43,6 +45,8 @@ export interface ModelBuilderWorkspaceProps {
   onOpenLexicon: (entryId: string) => void;
   onOpenStencil: (preset: LexiconStencilLink) => void;
   onOpenAtlas?: () => void;
+  onShareScenario?: () => void;
+  shareFeedback?: string | null;
 }
 
 type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry' | 'twolayer';
@@ -54,6 +58,8 @@ export function ModelBuilderWorkspace({
   onOpenLexicon,
   onOpenStencil,
   onOpenAtlas,
+  onShareScenario,
+  shareFeedback,
 }: ModelBuilderWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<BuilderTab>('presets');
   const [activeLayer, setActiveLayer] = useState<PreviewLayer>('bathymetry');
@@ -189,25 +195,49 @@ export function ModelBuilderWorkspace({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onRunScenario}
-          data-testid="run-in-laboratory-btn"
-          data-shel-handle="builder.launch"
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow transition ${
-            stabilityMetrics.status === 'danger'
-              ? 'bg-rose-600 hover:bg-rose-500'
-              : 'bg-cyan-600 hover:bg-cyan-500'
-          }`}
-          title={
-            stabilityMetrics.status === 'danger'
-              ? 'Warning: CFL or diffusion number is outside the stable region'
-              : 'Launch this ScenarioConfig in the Live Laboratory'
-          }
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          Run in Laboratory
-        </button>
+        <div className="flex items-center gap-2">
+          {onShareScenario && (
+            <button
+              type="button"
+              data-testid="share-scenario-btn"
+              data-shel-handle="nav.share"
+              onClick={onShareScenario}
+              title="Copy a self-contained #scenario=... link for this model"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60 hover:bg-slate-700"
+            >
+              {shareFeedback ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">{shareFeedback}</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Share</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRunScenario}
+            data-testid="run-in-laboratory-btn"
+            data-shel-handle="builder.launch"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow transition ${
+              stabilityMetrics.status === 'danger'
+                ? 'bg-rose-600 hover:bg-rose-500'
+                : 'bg-cyan-600 hover:bg-cyan-500'
+            }`}
+            title={
+              stabilityMetrics.status === 'danger'
+                ? 'Warning: CFL or diffusion number is outside the stable region'
+                : 'Launch this ScenarioConfig in the Live Laboratory'
+            }
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Run in Laboratory
+          </button>
+        </div>
       </div>
 
       {/* Live Stability Health Strip */}

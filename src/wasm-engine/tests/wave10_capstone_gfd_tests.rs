@@ -450,3 +450,61 @@ fn w10_8_rhines_2d_turbulence_doubly_periodic() {
     assert!(ke.is_finite() && ke > 1.0e11, "2D turbulence must sustain finite kinetic energy: {ke}");
     assert!(ens.is_finite() && ens > 0.0);
 }
+
+#[test]
+fn w10_9_cartesian_stratified_lake_at_rest_over_shelf_slope_and_sill() {
+    // Regression: level-aligned hydrostatic baroclinic PG must preserve exact lake-at-rest
+    // over Cartesian z-level partial-bottom-cell topography (`shelf_slope` and `bump`),
+    // eliminating spurious pressure-gradient pumping that previously destabilized NH-ISW & NH-SILL.
+    for (label, bathy) in [
+        (
+            "shelf_slope",
+            serde_json::json!({
+                "preset": "shelf_slope",
+                "params": { "depth_deep": 80.0, "depth_shallow": 24.0, "x_toe_frac": 0.55, "x_shelf_frac": 0.90 }
+            }),
+        ),
+        (
+            "sill_bump",
+            serde_json::json!({
+                "preset": "bump",
+                "params": { "depth0": 100.0, "amp": 45.0, "sigma": 75.0, "x0": 320.0 }
+            }),
+        ),
+    ] {
+        let dom_d = if label == "shelf_slope" { 80.0 } else { 100.0 };
+        let cfg = base_with(serde_json::json!({
+            "grid": { "nx": 96, "ny": 1, "dx": 8.0, "dy": 8.0, "xOrigin": 0.0, "yOrigin": 0.0 },
+            "time": { "dt": 0.5, "numSteps": 100, "asselinNu": 0.1, "integrator": "semi_implicit_adi" },
+            "bathymetry": bathy,
+            "stage2": {
+                "enabled": true,
+                "precisionMode": "strict_f64",
+                "csrActiveWaterPacking": true,
+                "barotropicCoupling": false,
+                "horizontalViscosityNu": 0.0,
+                "momentumAdvection3d": true,
+                "advectionOrder3d": 5,
+                "coriolisOrder3d": 2,
+                "nonHydrostatic": true,
+                "verticalGrid": { "kind": "cartesian", "domainDepthM": dom_d, "layers": [], "nz": 32, "removeLandBottomLayers": true },
+                "verticalMixing": { "scheme": "constant", "nuV0": 0.0, "nuVMax": 0.0, "kvBg": 0.0, "implicitThomasVertical": true },
+                "baroclinic3D": {
+                    "enabled": true, "eos": "tartinville_linear", "initial3dPreset": "internal_tide_ridge",
+                    "initialTempC": 14.0, "tempStratDeltaC": 0.0, "initialSaltPsu": 34.0, "saltStratDeltaPsu": 4.0,
+                    "horizontalDiffusivityK": 0.0, "advectionEnabled": true
+                }
+            }
+        }));
+        let mut eng = ShelEngine::new(&cfg).expect(label);
+        assert!(eng.step_n(40), "{label} lake-at-rest must step cleanly");
+        let tel: serde_json::Value = serde_json::from_str(&eng.hydro3d_telemetry_json()).unwrap();
+        let max_u = tel["maxSpeed3dMs"].as_f64().unwrap();
+        let max_w = tel["maxAbsWMs"].as_f64().unwrap();
+        println!("[W10.9 Lake-at-Rest {label}] max|u|={max_u:.2e} m/s | max|w|={max_w:.2e} m/s");
+        assert!(
+            max_u < 1.0e-8 && max_w < 1.0e-8,
+            "{label}: Cartesian partial-cell baroclinic PG pumped spurious flow at rest (maxU={max_u:.3e}, maxW={max_w:.3e})"
+        );
+    }
+}

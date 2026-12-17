@@ -249,6 +249,10 @@ export interface VerticalSlice2DResult {
   nz: number;
   totalLengthMeters: number;
   endpoints: TransectEndpoints;
+  /** Vertical coordinate system used by the packed 3D volume. */
+  verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top';
+  /** Reference abyssal domain depth [m] for Cartesian z-level mapping. */
+  domainDepthM: number;
   /** Sampled grid coordinates along the A->B transect. */
   gx: Float32Array;
   gy: Float32Array;
@@ -369,6 +373,8 @@ export function sampleHydro3DVerticalSlice2D(
     nz,
     totalLengthMeters,
     endpoints,
+    verticalGridKind: volume.verticalGridKind ?? 'sigma',
+    domainDepthM: Math.max(1e-3, volume.domainDepthM || Math.abs(minZBed)),
     gx,
     gy,
     distMeters,
@@ -382,6 +388,46 @@ export function sampleHydro3DVerticalSlice2D(
     maxVal,
     minZBed,
   };
+}
+
+/**
+ * Exact vertical elevation bounds `[zLo, zHi]` [m] (z <= 0) for global packed layer `k in [0..nz-1]`.
+ * - `sigma`: stretches linearly from `zBed` to `0`.
+ * - `cartesian` / `sigma_top`: fixed uniform z-levels across `[-domainDepthM, 0]`, clipped flush at `zBed`.
+ */
+export function layerZBoundsMeters(
+  k: number,
+  nz: number,
+  zBed: number,
+  verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top' = 'sigma',
+  domainDepthM = Math.max(1e-3, -zBed),
+): [number, number] {
+  const safeNz = Math.max(1, nz);
+  if (verticalGridKind === 'cartesian' || verticalGridKind === 'sigma_top') {
+    const H = Math.max(1e-3, domainDepthM);
+    const zMinDom = -H;
+    const rawLo = zMinDom + (k / safeNz) * H;
+    const rawHi = zMinDom + ((k + 1) / safeNz) * H;
+    const zHi = Math.min(0, Math.max(zBed, rawHi));
+    const zLo = Math.min(zHi, Math.max(zBed, rawLo));
+    return [zLo, zHi];
+  }
+  const depthCol = Math.max(1e-3, -zBed);
+  return [zBed + (k / safeNz) * depthCol, zBed + ((k + 1) / safeNz) * depthCol];
+}
+
+/**
+ * Mid-layer physical elevation `z_mid` [m] (z <= 0) for global packed layer `k in [0..nz-1]`.
+ */
+export function layerZMidMeters(
+  k: number,
+  nz: number,
+  zBed: number,
+  verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top' = 'sigma',
+  domainDepthM = Math.max(1e-3, -zBed),
+): number {
+  const [zLo, zHi] = layerZBoundsMeters(k, nz, zBed, verticalGridKind, domainDepthM);
+  return 0.5 * (zLo + zHi);
 }
 
 export interface SliceCurtainMeshData {
@@ -404,7 +450,7 @@ export function build3DSliceCurtainMesh(
   depthZ: number,
   bedScale: number,
 ): SliceCurtainMeshData {
-  const { numSamples: ns, nz, gx, gy, zBed, wetCol, values } = slice2D;
+  const { numSamples: ns, nz, gx, gy, zBed, wetCol, values, verticalGridKind, domainDepthM } = slice2D;
   const vertCount = ns * nz;
   const positions = new Float32Array(vertCount * 3);
   const normals = new Float32Array(vertCount * 3);
@@ -423,16 +469,14 @@ export function build3DSliceCurtainMesh(
   const normZ = dxW / lenW;
 
   for (let k = 0; k < nz; k++) {
-    const frac = nz > 1 ? k / (nz - 1) : 0.5; // span edge-to-edge from bed (k=0) to surface (k=nz-1)
     for (let s = 0; s < ns; s++) {
       const idx = k * ns + s;
       const ux = nx > 1 ? gx[s] / (nx - 1) : 0.5;
       const vy = ny > 1 ? gy[s] / (ny - 1) : 0.5;
       const wx = (ux - 0.5) * widthX;
       const wz = (0.5 - vy) * depthZ;
-      const yBed = zBed[s] * bedScale;
-      const yTop = 0.0;
-      const wy = yBed + frac * (yTop - yBed);
+      const zPhys = layerZMidMeters(k, nz, zBed[s], verticalGridKind, domainDepthM);
+      const wy = zPhys * bedScale;
 
       positions[idx * 3] = wx;
       positions[idx * 3 + 1] = wy;
@@ -524,6 +568,8 @@ export function build3DIsosurfaceMesh(
   bedScale: number,
   isoLevel: number,
   staticMask: Uint8Array,
+  verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top' = 'sigma',
+  domainDepthM?: number,
 ): IsosurfaceMeshData {
   const nt = nx * ny;
   if (
@@ -654,7 +700,6 @@ export function build3DIsosurfaceMesh(
 
   const invNx1 = 1 / Math.max(1, nx - 1);
   const invNy1 = 1 / Math.max(1, ny - 1);
-  const invNz1 = 1 / Math.max(1, nz - 1);
 
   for (let k = 0; k < nz - 1; k++) {
     for (let j = 0; j < ny - 1; j++) {
@@ -681,11 +726,10 @@ export function build3DIsosurfaceMesh(
           if (vIso < isoLevel) belowCount++;
           const dVal = bathymetry.length === nt && Number.isFinite(bathymetry[it]) && bathymetry[it] > 0
             ? bathymetry[it]
-            : 80;
-          const yBed = -dVal * bedScale;
-          const fracK = kk * invNz1;
+            : (domainDepthM ?? 80);
+          const zPhys = layerZMidMeters(kk, nz, -dVal, verticalGridKind, domainDepthM ?? dVal);
           cx[c] = (ii * invNx1 - 0.5) * widthX;
-          cy[c] = yBed + fracK * (0 - yBed);
+          cy[c] = zPhys * bedScale;
           cz[c] = (0.5 - jj * invNy1) * depthZ;
           cIso[c] = vIso;
           cCol[c] = Number.isFinite(vCol) ? vCol : vIso;

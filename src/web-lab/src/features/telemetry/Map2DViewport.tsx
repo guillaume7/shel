@@ -597,14 +597,19 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       wetMask,
     ]);
 
-    // Helper: spawn a random particle on a wet cell
+    // Helper: spawn a random particle on a wet cell (skipping NaN Cartesian bedrock cells)
     const spawnParticle = useCallback(
-      (wet: Float32Array | null): StreamParticle => {
-        for (let attempt = 0; attempt < 20; attempt++) {
-          const x = Math.random() * Math.max(1, nx - 1);
-          const y = Math.random() * Math.max(1, ny - 1);
+      (wet: Float32Array | null, uCheck?: Float32Array | null): StreamParticle => {
+        const maxX = Math.max(0, nx - 1);
+        const maxY = Math.max(0, ny - 1);
+        for (let attempt = 0; attempt < 30; attempt++) {
+          const x = maxX > 0 ? Math.random() * maxX : 0;
+          const y = maxY > 0 ? Math.random() * maxY : 0;
           const idx = Math.floor(y) * nx + Math.floor(x);
-          const isWet = (!staticMask.length || staticMask[idx] === 1) && (!wet || wet[idx] >= 0.5);
+          const isWet =
+            (!staticMask.length || staticMask[idx] === 1) &&
+            (!wet || wet[idx] >= 0.5) &&
+            (!uCheck || Number.isFinite(uCheck[idx]));
           if (isWet) {
             return {
               x,
@@ -615,8 +620,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             };
           }
         }
-        const fx = Math.random() * Math.max(1, nx - 1);
-        const fy = Math.random() * Math.max(1, ny - 1);
+        const fx = maxX > 0 ? Math.random() * maxX : 0;
+        const fy = maxY > 0 ? Math.random() * maxY : 0;
         return { x: fx, y: fy, age: 0, maxAge: 45, trail: [[fx, fy]] };
       },
       [nx, ny, staticMask],
@@ -766,26 +771,33 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             const p = particles[pIdx];
             if (advanceParticles) {
               const u = bilinearSample(uField, nx, ny, p.x, p.y);
-              const v = bilinearSample(vField, nx, ny, p.x, p.y);
+              const v = ny > 1 ? bilinearSample(vField, nx, ny, p.x, p.y) : 0;
               const spd = Math.hypot(u, v);
               const nxPos = p.x + u * stepScale;
-              const nyPos = p.y + v * stepScale;
+              const nyPos = ny > 1 ? p.y + v * stepScale : 0;
               p.age++;
 
-              const outOfBounds = nxPos < 0 || nxPos > nx - 1 || nyPos < 0 || nyPos > ny - 1;
+              const invalidVel = !Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(spd);
+              const outOfBounds =
+                invalidVel ||
+                nxPos < 0 ||
+                nxPos > Math.max(0, nx - 1) ||
+                nyPos < 0 ||
+                nyPos > Math.max(0, ny - 1);
               let hitDry = false;
               if (!outOfBounds) {
                 const ci = Math.floor(nyPos) * nx + Math.floor(nxPos);
                 if (
                   (staticMask.length && staticMask[ci] === 0) ||
-                  (wet && wet[ci] < 0.5)
+                  (wet && wet[ci] < 0.5) ||
+                  !Number.isFinite(uField[ci])
                 ) {
                   hitDry = true;
                 }
               }
 
               if (outOfBounds || hitDry || p.age > p.maxAge || spd < speedNorm * 0.008) {
-                particles[pIdx] = spawnParticle(wet);
+                particles[pIdx] = spawnParticle(wet, uField);
                 continue;
               }
 
@@ -1121,6 +1133,23 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       transect,
     ]);
 
+    // Full vertical slice color range (prevents single-layer surface range from squashing 2DV vertical gradients)
+    const verticalSliceRange = useMemo(() => {
+      if (rangeMode === 'manual' || !verticalSlice2D) return computedRange;
+      const lo = verticalSlice2D.minVal;
+      const hi = verticalSlice2D.maxVal;
+      if (!Number.isFinite(lo) || !Number.isFinite(hi)) return computedRange;
+      if (rangeMode === 'symmetric') {
+        const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-9);
+        return { min: -m, max: m };
+      }
+      if (Math.abs(hi - lo) < 1e-12) return { min: lo - 1, max: hi + 1 };
+      return { min: lo, max: hi };
+    }, [computedRange, rangeMode, verticalSlice2D]);
+
+    const footerRange =
+      hydro3dEnabled && verticalHeroMode && verticalSlice2D ? verticalSliceRange : computedRange;
+
     const nonHydrostaticBadge = useMemo(() => {
       const t3d = frame?.hydro3dTelemetry;
       if (!t3d?.nonHydrostaticEnabled) return undefined;
@@ -1406,7 +1435,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           </div>
         </div>
 
-        {/* Overlay Toggle Strip */}
+        {/* Overlay Toggle Strip (hidden in full-height 2DV X-Z Hero mode where VerticalSlice2DPanel owns its controls) */}
+        {!(hydro3dEnabled && verticalHeroMode && verticalSlice2D) && (
         <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800/80 bg-slate-950/60 px-2.5 py-1 text-[11px]">
           <div className="flex flex-wrap items-center gap-1">
             <Layers className="mr-0.5 h-3 w-3 text-slate-500" />
@@ -1443,6 +1473,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             {rendererMode === 'webgl2' ? 'WebGL2 R32F' : 'Canvas2D'}
           </span>
         </div>
+        )}
 
         {/* Main Canvas Viewport Area (hidden when full-height 2DV X-Z Hero View is active) */}
         <div
@@ -1561,12 +1592,14 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             slice={verticalSlice2D}
             propKey={activeHydro3dProp}
             colormap={colormap}
-            rangeMin={computedRange.min}
-            rangeMax={computedRange.max}
+            rangeMin={verticalSliceRange.min}
+            rangeMax={verticalSliceRange.max}
             activeLayerK={activeHydro3dLayerK}
             expanded={verticalHeroMode}
             onToggleExpanded={() => setVerticalHeroMode((prev) => !prev)}
             nonHydrostaticBadge={nonHydrostaticBadge}
+            showStreamlines={layers.streamlines}
+            onToggleStreamlines={() => toggleLayer('streamlines')}
             onSelectLayerK={setActiveHydro3dLayerK}
             onPresetAxis={handleSetAxisSlice}
             onClose={() => {
@@ -1615,14 +1648,14 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         {/* Colorbar Footer */}
         <div className="flex items-center gap-2 border-t border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[11px]">
           <span className="font-mono text-slate-300">
-            {formatScientific(computedRange.min, 3)}
+            {formatScientific(footerRange.min, 3)}
           </span>
           <div
             className="h-2.5 flex-1 rounded-sm ring-1 ring-slate-700"
             style={{ background: lut.cssGradient }}
           />
           <span className="font-mono text-slate-300">
-            {formatScientific(computedRange.max, 3)}
+            {formatScientific(footerRange.max, 3)}
           </span>
           <span className="font-mono text-[10px] text-slate-400">{descriptor.units}</span>
           {layers.dryHatch && (
