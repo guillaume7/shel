@@ -13,7 +13,7 @@ export interface ShelBuildInfo {
 }
 
 export const SHEL_BUILD_INFO: ShelBuildInfo = {
-  version: typeof __SHEL_APP_VERSION__ !== 'undefined' ? __SHEL_APP_VERSION__ : '4.4.0',
+  version: typeof __SHEL_APP_VERSION__ !== 'undefined' ? __SHEL_APP_VERSION__ : '4.5.0',
   gitSha: typeof __SHEL_GIT_SHA__ !== 'undefined' ? __SHEL_GIT_SHA__ : 'dev',
   buildDate: typeof __SHEL_BUILD_DATE__ !== 'undefined' ? __SHEL_BUILD_DATE__ : '2026-12-17',
 };

@@ -8,6 +8,12 @@ import {
   layerZMidMeters,
   type VerticalSlice2DResult,
 } from './hydro3dVizHelpers';
+import {
+  computeNiceScaleBar,
+  drawCanvasScaleBar,
+  drawCanvasWindCompass,
+  type ActiveWindSummary,
+} from './mapScaleWindHelpers';
 import type { Hydro3DPropertyKey } from '../../contracts';
 
 export interface VerticalSlice2DPanelProps {
@@ -20,12 +26,27 @@ export interface VerticalSlice2DPanelProps {
   expanded?: boolean;
   onToggleExpanded?: () => void;
   nonHydrostaticBadge?: string;
+  windForcing?: ActiveWindSummary | null;
   showStreamlines?: boolean;
   onToggleStreamlines?: () => void;
   onSelectLayerK?: (k: number) => void;
   onPresetAxis?: (axis: 'xz' | 'yz') => void;
   onClose: () => void;
 }
+
+interface SliceStreamParticle {
+  /** Horizontal physical coordinate along transect [0, totalLengthMeters]. */
+  x: number;
+  /** Physical depth coordinate [zMin, 0] (z <= 0). */
+  z: number;
+  age: number;
+  maxAge: number;
+  trail: Array<[number, number]>;
+}
+
+const SLICE_PARTICLE_COUNT_HERO = 460;
+const SLICE_PARTICLE_COUNT_COMPACT = 210;
+const SLICE_TRAIL_LENGTH = 14;
 
 function formatSliceLength(meters: number): string {
   if (meters < 1000) return `${meters.toFixed(meters < 20 ? 1 : 0)} m`;
@@ -48,6 +69,7 @@ export function VerticalSlice2DPanel({
   expanded = false,
   onToggleExpanded,
   nonHydrostaticBadge,
+  windForcing = null,
   showStreamlines: externalShowStreamlines,
   onToggleStreamlines,
   onSelectLayerK,
@@ -55,6 +77,10 @@ export function VerticalSlice2DPanel({
   onClose,
 }: VerticalSlice2DPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const particlesRef = useRef<SliceStreamParticle[]>([]);
+  const latestSliceRef = useRef<VerticalSlice2DResult>(slice);
+  latestSliceRef.current = slice;
   const [showInPlaneQuivers, setShowInPlaneQuivers] = useState(true);
   const [showContours, setShowContours] = useState(true);
   const [localShowStreamlines, setLocalShowStreamlines] = useState(false);
@@ -218,118 +244,6 @@ export function VerticalSlice2DPanel({
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // 3b. Optional in-plane (u_tan, w) RK2 Streamlines
-    if (showStreamlines && ns >= 3 && nz >= 3) {
-      let maxU = 0;
-      let maxW = 0;
-      for (let idx = 0; idx < uTan.length; idx++) {
-        if (!Number.isFinite(values[idx])) continue;
-        const au = Math.abs(uTan[idx]);
-        const aw = Math.abs(wVert[idx]);
-        if (au > maxU) maxU = au;
-        if (aw > maxW) maxW = aw;
-      }
-      if (maxU > 1e-8 || maxW > 1e-8) {
-        const lenPhys = Math.max(1e-3, slice.totalLengthMeters);
-        const aspect = zSpan / lenPhys;
-        const sampleVelXZ = (sF: number, zM: number): [number, number] | null => {
-          if (sF < 0 || sF > ns - 1 || zM > 0 || zM < zMin) return null;
-          const s0 = Math.min(ns - 2, Math.max(0, Math.floor(sF)));
-          const fs = sF - s0;
-          if (wetCol[s0] === 0 && wetCol[s0 + 1] === 0) return null;
-          const zbLocal = zBed[s0] * (1 - fs) + zBed[s0 + 1] * fs;
-          if (zM < zbLocal) return null;
-
-          // Map physical zM back to continuous layer index kF in [0..nz-1]
-          let kF: number;
-          if (isCartesian) {
-            kF = ((zM - (-domainDepthM)) / Math.max(1e-3, domainDepthM)) * nz - 0.5;
-          } else {
-            kF = ((zM - zbLocal) / Math.max(1e-3, -zbLocal)) * nz - 0.5;
-          }
-          if (kF < 0 || kF > nz - 1) return null;
-          const k0 = Math.min(nz - 2, Math.max(0, Math.floor(kF)));
-          const fk = kF - k0;
-
-          const i00 = k0 * ns + s0;
-          const i10 = k0 * ns + s0 + 1;
-          const i01 = (k0 + 1) * ns + s0;
-          const i11 = (k0 + 1) * ns + s0 + 1;
-          if (
-            !Number.isFinite(values[i00]) &&
-            !Number.isFinite(values[i10]) &&
-            !Number.isFinite(values[i01]) &&
-            !Number.isFinite(values[i11])
-          ) {
-            return null;
-          }
-          const u =
-            (uTan[i00] * (1 - fs) + uTan[i10] * fs) * (1 - fk) +
-            (uTan[i01] * (1 - fs) + uTan[i11] * fs) * fk;
-          const w =
-            (wVert[i00] * (1 - fs) + wVert[i10] * fs) * (1 - fk) +
-            (wVert[i01] * (1 - fs) + wVert[i11] * fs) * fk;
-          if (!Number.isFinite(u) || !Number.isFinite(w)) return null;
-          return [u, w];
-        };
-
-        const seedCols = expanded ? 18 : 11;
-        const seedRows = expanded ? 9 : 5;
-        const maxSteps = expanded ? 34 : 20;
-        const dsStep = (ns - 1) / (expanded ? 64 : 42);
-        const dzPerDs = zSpan / Math.max(1, ns - 1);
-        const wVisualScale = Math.max(1, Math.min(8, (maxU > 1e-8 && maxW > 1e-8 ? (maxU / maxW) * aspect : 1)));
-
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = expanded ? 1.25 : 1.0;
-
-        for (let r = 0; r < seedRows; r++) {
-          const zSeed = zMin + ((r + 0.5) / seedRows) * zSpan;
-          for (let c = 0; c < seedCols; c++) {
-            const sSeed = ((c + 0.5) / seedCols) * (ns - 1);
-            const v0 = sampleVelXZ(sSeed, zSeed);
-            if (!v0) continue;
-            const speed0 = Math.hypot(v0[0], v0[1] * wVisualScale);
-            if (speed0 < Math.max(maxU, maxW * wVisualScale) * 0.04) continue;
-
-            const pts: Array<[number, number]> = [[sSeed, zSeed]];
-            let cs = sSeed;
-            let cz = zSeed;
-            for (let step = 0; step < maxSteps; step++) {
-              const vel1 = sampleVelXZ(cs, cz);
-              if (!vel1) break;
-              const mag1 = Math.hypot(vel1[0], vel1[1] * wVisualScale);
-              if (mag1 < 1e-10) break;
-              const dS1 = (vel1[0] / mag1) * dsStep;
-              const dZ1 = ((vel1[1] * wVisualScale) / mag1) * dsStep * dzPerDs;
-              const vel2 = sampleVelXZ(cs + 0.5 * dS1, cz + 0.5 * dZ1);
-              if (!vel2) break;
-              const mag2 = Math.hypot(vel2[0], vel2[1] * wVisualScale);
-              if (mag2 < 1e-10) break;
-              cs += (vel2[0] / mag2) * dsStep;
-              cz += ((vel2[1] * wVisualScale) / mag2) * dsStep * dzPerDs;
-              if (!sampleVelXZ(cs, cz)) break;
-              pts.push([cs, cz]);
-            }
-
-            if (pts.length >= 3) {
-              for (let p = 1; p < pts.length; p++) {
-                const alpha = 0.22 + 0.62 * (p / pts.length);
-                ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(3)})`;
-                ctx.beginPath();
-                ctx.moveTo(sx(pts[p - 1][0]), sy(pts[p - 1][1]));
-                ctx.lineTo(sx(pts[p][0]), sy(pts[p][1]));
-                ctx.stroke();
-              }
-            }
-          }
-        }
-        ctx.restore();
-      }
-    }
-
     // 4. Optional 2D in-plane velocity quivers (u_tan along A->B, w vertical)
     if (showInPlaneQuivers) {
       let maxU = 0;
@@ -434,8 +348,224 @@ export function VerticalSlice2DPanel({
     ctx.fillStyle = '#fbbf24';
     ctx.fillText(`B (${formatSliceLength(slice.totalLengthMeters)})`, padL + plotW, H - 6);
 
+    // 7. Spatial Scale Bar & Active Wind Forcing Indicator (when expanded or sufficiently wide)
+    const sliceScale = computeNiceScaleBar(slice.totalLengthMeters, plotW, expanded ? 128 : 78);
+    if (sliceScale && plotH >= 64) {
+      drawCanvasScaleBar(ctx, padL + plotW - 6, padT + plotH - 6, sliceScale);
+    }
+    if (windForcing && expanded && plotW >= 320 && plotH >= 120) {
+      const dxE = slice.endpoints.x1 - slice.endpoints.x0;
+      const dyE = slice.endpoints.y1 - slice.endpoints.y0;
+      const eLen = Math.max(1e-6, Math.hypot(dxE, dyE));
+      drawCanvasWindCompass(ctx, padL + plotW - 6, padT + 6, windForcing, [dxE / eLen, dyE / eLen]);
+    }
+
     ctx.restore();
-  }, [activeLayerK, colormap, expanded, rangeMax, rangeMin, showContours, showInPlaneQuivers, showStreamlines, slice]);
+  }, [activeLayerK, colormap, expanded, rangeMax, rangeMin, showContours, showInPlaneQuivers, slice, windForcing]);
+
+  // 60 FPS Animated Advected Streamline Particles in physical (x, z) space —
+  // matches the organic comet-tail particle rendering of Map2DViewport's X–Y Plan!
+  useEffect(() => {
+    const overlay = overlayCanvasRef.current;
+    if (!overlay) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = expanded ? 1152 : 540;
+    const H = expanded ? 396 : 114;
+    if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) {
+      overlay.width = Math.round(W * dpr);
+      overlay.height = Math.round(H * dpr);
+    }
+    const ctx = overlay.getContext('2d');
+    if (!ctx) return;
+
+    if (!showStreamlines) {
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      return;
+    }
+
+    const padL = expanded ? 50 : 44;
+    const padR = expanded ? 18 : 14;
+    const padT = expanded ? 14 : 12;
+    const padB = expanded ? 24 : 20;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const targetCount = expanded ? SLICE_PARTICLE_COUNT_HERO : SLICE_PARTICLE_COUNT_COMPACT;
+
+    const getSliceGeometry = (sl: VerticalSlice2DResult) => {
+      const isCart = sl.verticalGridKind === 'cartesian' || sl.verticalGridKind === 'sigma_top';
+      const zMin = isCart ? -Math.max(Math.abs(sl.minZBed), sl.domainDepthM, 1) : Math.min(sl.minZBed, -1);
+      const zSpan = Math.max(1e-3, -zMin);
+      const lenPhys = Math.max(1e-3, sl.totalLengthMeters);
+      return { isCart, zMin, zSpan, lenPhys };
+    };
+
+    const sampleVelPhys = (
+      sl: VerticalSlice2DResult,
+      xPhys: number,
+      zM: number,
+      isCart: boolean,
+      zMin: number,
+      lenPhys: number,
+    ): [number, number] | null => {
+      const { numSamples: ns, nz, zBed, wetCol, values, uTan, wVert, domainDepthM } = sl;
+      if (ns < 2 || nz < 2 || xPhys < 0 || xPhys > lenPhys || zM > 0 || zM < zMin) return null;
+      const sF = (xPhys / lenPhys) * (ns - 1);
+      const s0 = Math.min(ns - 2, Math.max(0, Math.floor(sF)));
+      const fs = sF - s0;
+      if (wetCol[s0] === 0 && wetCol[s0 + 1] === 0) return null;
+      const zbLocal = zBed[s0] * (1 - fs) + zBed[s0 + 1] * fs;
+      if (zM <= zbLocal + 1e-4) return null;
+
+      const kF = isCart
+        ? ((zM + domainDepthM) / Math.max(1e-3, domainDepthM)) * nz - 0.5
+        : ((zM - zbLocal) / Math.max(1e-3, -zbLocal)) * nz - 0.5;
+      if (kF < -0.5 || kF > nz - 0.5) return null;
+      const kClamped = Math.max(0, Math.min(nz - 1.0001, kF));
+      const k0 = Math.min(nz - 2, Math.max(0, Math.floor(kClamped)));
+      const fk = kClamped - k0;
+
+      const i00 = k0 * ns + s0;
+      const i10 = k0 * ns + s0 + 1;
+      const i01 = (k0 + 1) * ns + s0;
+      const i11 = (k0 + 1) * ns + s0 + 1;
+      if (
+        !Number.isFinite(values[i00]) &&
+        !Number.isFinite(values[i10]) &&
+        !Number.isFinite(values[i01]) &&
+        !Number.isFinite(values[i11])
+      ) {
+        return null;
+      }
+      const u =
+        (uTan[i00] * (1 - fs) + uTan[i10] * fs) * (1 - fk) +
+        (uTan[i01] * (1 - fs) + uTan[i11] * fs) * fk;
+      const w =
+        (wVert[i00] * (1 - fs) + wVert[i10] * fs) * (1 - fk) +
+        (wVert[i01] * (1 - fs) + wVert[i11] * fs) * fk;
+      if (!Number.isFinite(u) || !Number.isFinite(w)) return null;
+      return [u, w];
+    };
+
+    const spawnParticle = (sl: VerticalSlice2DResult, randomizeAge: boolean): SliceStreamParticle => {
+      const { isCart, zMin, lenPhys } = getSliceGeometry(sl);
+      const { numSamples: ns, zBed, wetCol } = sl;
+      const maxAge = 38 + Math.floor(Math.random() * 52);
+      const age = randomizeAge ? Math.floor(Math.random() * maxAge) : 0;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const x = Math.random() * lenPhys;
+        const sIdx = Math.min(ns - 1, Math.max(0, Math.round((x / lenPhys) * (ns - 1))));
+        if (wetCol[sIdx] === 0) continue;
+        const zb = zBed[sIdx];
+        if (zb >= -1e-3) continue;
+        const z = zb + 0.02 * -zb + Math.random() * (0.96 * -zb);
+        if (sampleVelPhys(sl, x, z, isCart, zMin, lenPhys)) {
+          return { x, z, age, maxAge, trail: [[x, z]] };
+        }
+      }
+      const fx = Math.random() * lenPhys;
+      const fz = zMin * (0.1 + 0.8 * Math.random());
+      return { x: fx, z: fz, age, maxAge, trail: [[fx, fz]] };
+    };
+
+    // Initialize or resize particle pool cleanly
+    const initSlice = latestSliceRef.current;
+    if (particlesRef.current.length !== targetCount) {
+      const arr: SliceStreamParticle[] = [];
+      for (let i = 0; i < targetCount; i++) {
+        arr.push(spawnParticle(initSlice, true));
+      }
+      particlesRef.current = arr;
+    }
+
+    let rafId = 0;
+    const tick = () => {
+      const sl = latestSliceRef.current;
+      const { isCart, zMin, zSpan, lenPhys } = getSliceGeometry(sl);
+      const pxPerMeterX = plotW / lenPhys;
+      const pxPerMeterZ = plotH / zSpan;
+      const toPxX = (xPhys: number) => padL + (xPhys / lenPhys) * plotW;
+      const toPxY = (zM: number) => padT + ((0 - zM) / zSpan) * plotH;
+
+      // Compute peak visual pixel speed so particles glide at ~2.6 px/frame (identical feel to X-Y top view)
+      let maxSpdPx = 0;
+      const { uTan, wVert, values } = sl;
+      for (let idx = 0; idx < uTan.length; idx++) {
+        if (!Number.isFinite(values[idx])) continue;
+        const sp = Math.hypot(uTan[idx] * pxPerMeterX, wVert[idx] * pxPerMeterZ);
+        if (Number.isFinite(sp) && sp > maxSpdPx) maxSpdPx = sp;
+      }
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      // Clip cleanly to the plot viewport box
+      ctx.beginPath();
+      ctx.rect(padL, padT, plotW, plotH);
+      ctx.clip();
+
+      if (maxSpdPx > 1e-6) {
+        const dtVis = (expanded ? 3.4 : 2.2) / maxSpdPx; // physical seconds per animation frame -> exact streamlines dx/u = dz/w!
+        const particles = particlesRef.current;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const lw = expanded ? 1.3 : 1.05;
+
+        for (let pIdx = 0; pIdx < particles.length; pIdx++) {
+          const p = particles[pIdx];
+          const v1 = sampleVelPhys(sl, p.x, p.z, isCart, zMin, lenPhys);
+          if (!v1) {
+            particles[pIdx] = spawnParticle(sl, false);
+            continue;
+          }
+          const spdPx = Math.hypot(v1[0] * pxPerMeterX, v1[1] * pxPerMeterZ);
+          p.age++;
+          if (p.age > p.maxAge || spdPx < maxSpdPx * 0.008) {
+            particles[pIdx] = spawnParticle(sl, false);
+            continue;
+          }
+
+          // RK2 midpoint advection in exact physical (x, z) coordinates
+          const midX = p.x + 0.5 * v1[0] * dtVis;
+          const midZ = p.z + 0.5 * v1[1] * dtVis;
+          const v2 = sampleVelPhys(sl, midX, midZ, isCart, zMin, lenPhys) ?? v1;
+          const nextX = p.x + v2[0] * dtVis;
+          const nextZ = p.z + v2[1] * dtVis;
+
+          if (!sampleVelPhys(sl, nextX, nextZ, isCart, zMin, lenPhys)) {
+            particles[pIdx] = spawnParticle(sl, false);
+            continue;
+          }
+
+          p.x = nextX;
+          p.z = nextZ;
+          p.trail.push([p.x, p.z]);
+          if (p.trail.length > SLICE_TRAIL_LENGTH) {
+            p.trail.shift();
+          }
+
+          if (p.trail.length >= 2) {
+            const lifeFade = Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI);
+            for (let t = 1; t < p.trail.length; t++) {
+              const alpha = (t / p.trail.length) * 0.78 * Math.max(0.2, lifeFade);
+              ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
+              ctx.lineWidth = lw;
+              ctx.beginPath();
+              ctx.moveTo(toPxX(p.trail[t - 1][0]), toPxY(p.trail[t - 1][1]));
+              ctx.lineTo(toPxX(p.trail[t][0]), toPxY(p.trail[t][1]));
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      ctx.restore();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [expanded, showStreamlines]);
 
   const handleClickCanvas = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onSelectLayerK || slice.nz <= 1) return;
@@ -563,15 +693,31 @@ export function VerticalSlice2DPanel({
           )}
         </div>
       </div>
-      <canvas
-        ref={canvasRef}
-        onClick={handleClickCanvas}
+      <div
         className={
           expanded
-            ? 'min-h-[240px] w-full flex-1 cursor-ns-resize rounded border border-slate-800 object-contain'
-            : 'h-[114px] w-full cursor-ns-resize rounded border border-slate-800'
+            ? 'relative flex min-h-[240px] w-full flex-1 items-center justify-center'
+            : 'relative h-[114px] w-full'
         }
-      />
+      >
+        <canvas
+          ref={canvasRef}
+          onClick={handleClickCanvas}
+          className={
+            expanded
+              ? 'h-full w-full cursor-ns-resize rounded border border-slate-800 object-contain'
+              : 'h-[114px] w-full cursor-ns-resize rounded border border-slate-800'
+          }
+        />
+        <canvas
+          ref={overlayCanvasRef}
+          className={
+            expanded
+              ? 'pointer-events-none absolute inset-0 h-full w-full rounded object-contain'
+              : 'pointer-events-none absolute inset-0 h-[114px] w-full rounded'
+          }
+        />
+      </div>
     </div>
   );
 }

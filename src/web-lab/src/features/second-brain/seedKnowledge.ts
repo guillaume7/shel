@@ -1141,7 +1141,66 @@ Enabling \`stage2.nonHydrostatic = true\` activates SHEL's full 3D/2DV fractiona
 2. **Exact Symmetric Finite-Volume 3D Poisson Solve:** Solves $A\\phi = -\\nabla_{3D}\\cdot\\mathbf{u}^*$ ($\\phi = (\\Delta t/\\rho_0)q$) using a cache-local **vertical-line-preconditioned Conjugate Gradient (Line-PCG)** solver (\`NhCellStencil\`, zero per-step heap allocations) that removes $\\Delta z \\ll \\Delta x$ stiffness in one Thomas sweep per iteration.
 3. **Exact 3D Projection:** Updates $(u,v,w)^{n+1} = (u^*,v^*,w^*) - \\nabla_{3D}\\phi$, maintaining $|\\nabla_{3D}\\cdot\\mathbf{u}|_\\infty < 10^{-5}\\text{ s}^{-1}$ and global salt conservation $\\sim 5\\times 10^{-10}$.
 
-Try the **2DV Non-Hydrostatic Lock-Exchange (288×88 K–H Billows)** preset (\`w9-lock-exchange-kh-nonhydrostatic\`, \`288×1×88\`, Δx = 0.25 m, Δz = 0.114 m) or the 5 new Wave 10 Non-Hydrostatic & Rotating Capstone presets (**Deep Ocean Convection Plumes**, **Internal Solitary Wave Fission & Shoaling Bolus**, **Sill Lee Waves & Hydraulic Jump**, **Holmboe Shear Instability**, **Symmetric Instability**, **3D Taylor–Proudman Column**, **3D Eady Baroclinic Channel**, **2D Turbulence & Rhines Zonal Jets** — 44 curated presets total). Use **Save Preset** in Live Lab to snapshot your own run with a live 2D/2DV PNG thumbnail and editable *"What This Experiment Teaches..."* metadata, or click **MOHID .zip** to export any model as a runnable MOHID Water project archive. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]] and [[science/rpe-ape-baroclinic-energetics]].`,
+Try the **2DV Non-Hydrostatic Lock-Exchange (288×88 K–H Billows)** preset (\`w9-lock-exchange-kh-nonhydrostatic\`, \`288×1×88\`, Δx = 0.25 m, Δz = 0.114 m) or the 5 new Wave 10 Non-Hydrostatic & Rotating Capstone presets (**Deep Ocean Convection Plumes**, **Internal Solitary Wave Fission & Shoaling Bolus**, **Sill Lee Waves & Hydraulic Jump**, **Holmboe Shear Instability**, **Symmetric Instability**, **3D Taylor–Proudman Column**, **3D Eady Baroclinic Channel**, **2D Turbulence & Rhines Zonal Jets** — 44 curated presets total). Use **Save Preset** in Live Lab to snapshot your own run with a live 2D/2DV PNG thumbnail and editable *"What This Experiment Teaches..."* metadata, or click **MOHID .zip** to export any model as a runnable MOHID Water project archive. See [[science/gfd-atlas-waves-vortices-and-stratified-regimes]], [[science/rpe-ape-baroclinic-energetics]], and [[science/dimensional-analysis-similitude-and-gfd-numbers]].`,
+  },
+  {
+    id: 'science/dimensional-analysis-similitude-and-gfd-numbers',
+    title: 'Dimensional Analysis, Similitude Theory & Vaschy–Buckingham Π-Theorem',
+    category: 'science',
+    tags: [
+      'vaschy-buckingham',
+      'similitude',
+      'dimensional-analysis',
+      'reynolds',
+      'burger',
+      'mach',
+      'rossby',
+      'froude',
+      'ekman',
+      'richardson',
+      'peclet',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Dimensional Analysis, Similitude Theory & Vaschy–Buckingham Π-Theorem
+
+Every physical simulation in SHEL—from a 10 m lab lock-exchange tank to a 3,200 km subtropical gyre—is governed by the same dimensionless force ratios predicted by the **Vaschy–Buckingham $\\Pi$-Theorem** (Vaschy 1892; Buckingham 1914).
+
+## 1. The Vaschy–Buckingham $\\Pi$-Theorem
+
+If a dimensionally homogeneous physical law relates $n$ physical variables $(q_1, \\dots, q_n)$ expressed in $r$ independent fundamental dimensions ($M, L, T, \\Theta$), it can always be collapsed to $k = n - r$ independent dimensionless groups $\\Pi_1, \\dots, \\Pi_k$:
+
+$$f(q_1, q_2, \\dots, q_n) = 0 \\iff \\Phi(\\Pi_1, \\Pi_2, \\dots, \\Pi_{n-r}) = 0$$
+
+For rotating, stratified, viscous Boussinesq geophysical flow with $n = 8$ scales $(U, L, H, f_0, N, \\nu, K, g)$ and $r = 2$ independent kinematic dimensions $(L, T)$, exactly $k = 6$ independent $\\Pi$-groups completely determine the dynamical regime.
+
+## 2. Similitude Theory (Geometric, Kinematic & Dynamic)
+
+Two flows at different physical scales (e.g., a rotating tank model and a real ocean basin) exhibit identical dimensionless dynamics when they satisfy three nested conditions:
+1. **Geometric Similitude:** Identical shape ratios and aspect ratio $\\delta = H/L$.
+2. **Kinematic Similitude:** Geometrically similar streamlines and velocity/period ratios (e.g., Strouhal number $\\mathrm{St} = f_{\\text{shed}} D / U_0$).
+3. **Dynamic Similitude:** Identical values of every active governing $\\Pi$-group ($\\mathrm{Re}, \\mathrm{Ro}, \\mathrm{Bu}, \\mathrm{Fr}, \\mathrm{Ek}, \\mathrm{Ri}, \\mathrm{Pe}, \\delta$).
+
+## 3. Canonical GFD Dimensionless Numbers Computed Live in SHEL
+
+| Number | Formula | Physical Ratio | Regime Thresholds |
+| :--- | :--- | :--- | :--- |
+| **Reynolds ($\\mathrm{Re}$)** | $UL/\\nu$ | Inertia / Viscosity | $\\mathrm{Re} < 47$ laminar wake; $47 \\le \\mathrm{Re} \\lesssim 250$ Von Kármán street; $\\mathrm{Re} \\gg 10^3$ turbulent |
+| **Rossby ($\\mathrm{Ro}$)** | $U/(|f_0|L)$ | Inertia / Coriolis | $\\mathrm{Ro} \\ll 1$ geostrophic balance; $\\mathrm{Ro} \\sim O(1)$ ageostrophic/cyclostrophic |
+| **Burger ($\\mathrm{Bu}$)** | $(R_d/L)^2 = (NH/(f_0 L))^2$ | Stratification / Rotation | $\\mathrm{Bu} \\ll 1$ rotation-trapped; $\\mathrm{Bu} \\sim 0.7$ baroclinic $m=2$ splitting; $\\mathrm{Bu} \\gg 1$ gravity-wave dominated |
+| **Froude ($\\mathrm{Fr}, \\mathrm{Fr}_t$)** | $U/\\sqrt{gH}$, $U/(N h_m)$ | Flow / Wave Speed ($\\mathrm{Ma}_{\\text{sw}}$) | $\\mathrm{Fr} < 1$ subcritical; $\\mathrm{Fr} > 1$ supercritical jump; $\\mathrm{Fr}_t \\approx 0.6$ sill lee waves |
+| **Mach ($\\mathrm{Ma}$)** | $U/c_s$ ($c_s \\approx 1500\\text{ m/s}$) | Flow / Sound Speed | $\\mathrm{Ma} \\ll 0.3$ ($\\sim 10^{-4}$ in oceans) confirms incompressible Boussinesq validity |
+| **Ekman ($\\mathrm{Ek}$)** | $\\nu_V/(|f_0|H^2)$ | Viscous Friction / Coriolis | $\\mathrm{Ek} \\ll 1$ thin Ekman layer $\\delta_E = H\\sqrt{2\\,\\mathrm{Ek}_V}$ |
+| **Richardson ($\\mathrm{Ri}$)** | $N^2 / (\\partial u/\\partial z)^2$ | Buoyancy / Vertical Shear | $\\mathrm{Ri}_g < 1/4$ (Miles–Howard) Kelvin–Helmholtz billows; $\\mathrm{Ri}_b < 1$ Symmetric Instability |
+| **Péclet ($\\mathrm{Pe}$)** | $UL/K$ (grid $\\mathrm{Pe}_\\Delta = U\\Delta x/K$) | Advection / Diffusion | $\\mathrm{Pe}_\\Delta > 2$ triggers oscillations in centered schemes (use Beckers \`U5\`/\`MP5\`) |
+| **Aspect Ratio ($\\delta$)** | $H/L$ | Depth / Horizontal Scale | $\\delta^2 \\ll 1$ hydrostatic; $\\delta \\sim O(0.1\\text{–}1)$ requires non-hydrostatic Line-PCG |
+
+## 4. Exploring Regimes Interactively in SHEL
+
+- **Model Builder → Critical GFD Controls:** Every preset (and any custom model) dynamically exposes 2–4 critical sliders—such as direct **Reynolds Number ($\\mathrm{Re}$)** on Von Kármán Street, **Planetary $\\beta$ & Drag $r$** on Stommel Gyre, **Coriolis $f_0$ & $\\Delta S$/$\\Delta T$** (controlling $\\mathrm{Bu}$ and $R_{d1}$) on 3D vortices, and **Inflow $U_0$** (controlling $\\mathrm{Fr}_t$) on 2DV Sill Lee Waves.
+- **Live Lab → Analysis → GFD Scales:** Inspect the full Vaschy–Buckingham $\\Pi$-group matrix and click any badge to open its KaTeX definition in the Lexicon. See [[science/geostrophic-adjustment-rossby-radius]] and [[numerics/numerical-vs-physical-viscosity-peclet]].`,
   },
 ];
 

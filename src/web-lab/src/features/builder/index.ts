@@ -6,6 +6,9 @@ export { BathymetryKit, type BathymetryKitProps } from './BathymetryKit';
 export { InitialSurfaceKit, type InitialSurfaceKitProps } from './InitialSurfaceKit';
 export { PhysicsForcingKit, type PhysicsForcingKitProps } from './PhysicsForcingKit';
 export { CflGuardBanner, type CflGuardBannerProps } from './CflGuardBanner';
+export { CriticalParamsPanel, type CriticalParamsPanelProps } from './CriticalParamsPanel';
+export { resolveCriticalSliders, type CriticalSliderSpec } from './criticalParamSliders';
+export { VerticalGridPreview, type VerticalGridPreviewProps } from './VerticalGridPreview';
 export {
   OpenBoundaryKit,
   buildCombinedStencilLink,

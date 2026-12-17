@@ -18,6 +18,7 @@ import { TwoLayerBuilderKit } from '../baroclinic';
 import { SCENARIO_PRESETS } from './presets';
 import { BathymetryKit } from './BathymetryKit';
 import { CflGuardBanner } from './CflGuardBanner';
+import { CriticalParamsPanel } from './CriticalParamsPanel';
 import {
   computeDryWetStats,
   evaluateBathymetry,
@@ -252,6 +253,13 @@ export function ModelBuilderWorkspace({
           compact
         />
       </div>
+
+      {/* Dynamic Critical-Parameter Sliders & Vaschy–Buckingham Dimensionless Strip */}
+      <CriticalParamsPanel
+        scenario={scenario}
+        onChangeScenario={onChangeScenario}
+        onOpenLexicon={onOpenLexicon}
+      />
 
       {/* Main 2-Pane Construction Studio */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">

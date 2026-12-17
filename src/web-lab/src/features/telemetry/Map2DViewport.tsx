@@ -56,6 +56,12 @@ import {
   sampleTransect1D,
   type TransectEndpoints,
 } from './telemetryStore';
+import {
+  computeNiceScaleBar,
+  drawCanvasScaleBar,
+  drawCanvasWindCompass,
+  resolveActiveWindForcing,
+} from './mapScaleWindHelpers';
 import { VerticalSlice2DPanel } from './VerticalSlice2DPanel';
 import {
   createMap2DRenderer,
@@ -384,16 +390,25 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       ref,
       () => ({
         capturePngDataUrl: () => {
-          // If 2DV X–Z Vertical Section Hero Mode is active, capture its full-width slice canvas!
+          // If 2DV X–Z Vertical Section Hero Mode is active, composite its base + streamline canvases!
           const containerHidden = containerRef.current?.classList.contains('hidden');
           if (containerHidden && rootRef.current) {
-            const canvases = Array.from(rootRef.current.querySelectorAll('canvas'));
-            const heroCanvas = canvases.find(
+            const heroCanvases = Array.from(rootRef.current.querySelectorAll('canvas')).filter(
               (c) => c !== baseCanvasRef.current && c !== overlayCanvasRef.current && c.width > 0 && c.height > 0,
             );
-            if (heroCanvas) {
+            if (heroCanvases.length > 0) {
               try {
-                return heroCanvas.toDataURL('image/png');
+                const outHero = document.createElement('canvas');
+                outHero.width = heroCanvases[0].width;
+                outHero.height = heroCanvases[0].height;
+                const hCtx = outHero.getContext('2d');
+                if (hCtx) {
+                  for (const hc of heroCanvases) {
+                    hCtx.drawImage(hc, 0, 0, outHero.width, outHero.height);
+                  }
+                  return outHero.toDataURL('image/png');
+                }
+                return heroCanvases[0].toDataURL('image/png');
               } catch {
                 // fall through
               }
@@ -975,12 +990,23 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           }
         }
 
+        // 7. Cartographic Spatial Scale Bar (bottom-right) & Active Wind Forcing Compass (top-right)
+        const scaleSpec = computeNiceScaleBar(nx * dx, W, compact ? 84 : 112);
+        if (scaleSpec && W >= 140 && H >= 80) {
+          drawCanvasScaleBar(ctx, W - 8, H - 8, scaleSpec);
+        }
+        const activeWind = resolveActiveWindForcing(scenario, currentFrame?.time ?? 0);
+        if (activeWind && W >= 180 && H >= 90) {
+          drawCanvasWindCompass(ctx, W - 8, 8, activeWind);
+        }
+
         ctx.restore();
       },
       [
         canvasSize,
         compact,
         contours,
+        dx,
         layers.contours,
         layers.obc,
         layers.probes,
@@ -989,7 +1015,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         nx,
         ny,
         probes,
-        scenario.boundaryConditions.sides,
+        scenario,
         spawnParticle,
         staticMask,
         transect,
@@ -1598,6 +1624,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             expanded={verticalHeroMode}
             onToggleExpanded={() => setVerticalHeroMode((prev) => !prev)}
             nonHydrostaticBadge={nonHydrostaticBadge}
+            windForcing={resolveActiveWindForcing(scenario, frame?.time ?? 0)}
             showStreamlines={layers.streamlines}
             onToggleStreamlines={() => toggleLayer('streamlines')}
             onSelectLayerK={setActiveHydro3dLayerK}

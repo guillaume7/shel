@@ -1886,6 +1886,207 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-hydro3d-csr', 'algo-beckers-vandermonde', 'diag-rpe-ape', 'eq-internal-tides-overflows'],
   },
+  // =========================================================================
+  // 7. SIMILITUDE THEORY, VASCHY–BUCKINGHAM Π-THEOREM & DIMENSIONLESS NUMBERS
+  // =========================================================================
+  {
+    id: 'theory-vaschy-buckingham',
+    title: 'Vaschy–Buckingham Π-Theorem & Similitude Theory',
+    category: 'equation',
+    symbolLatex: String.raw`\Phi(\Pi_1, \Pi_2, \dots, \Pi_{n-r}) = 0, \qquad k = n - r`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Foundational theorem of dimensional analysis (Aimé Vaschy, 1892; Edgar Buckingham, 1914): any dimensionally homogeneous physical law involving n variables spanning r independent fundamental dimensions (M, L, T, Θ) collapses to k = n − r independent dimensionless Π-groups. Two flows at vastly different scales (e.g., a 1 m rotating laboratory tank vs. a 100 km ocean eddy) are dynamically similar if and only if they share geometric, kinematic, and dynamic similitude.',
+    equationsLatex: [
+      String.raw`f(q_1, q_2, \dots, q_n) = 0 \iff \Phi(\Pi_1, \Pi_2, \dots, \Pi_k) = 0, \qquad k = n - \operatorname{rank}(\mathbf{D})`,
+      String.raw`\Pi_j = q_{r+j}\,\prod_{i=1}^{r} q_i^{-\alpha_{ij}}, \qquad \text{with } [\Pi_j] = M^0 L^0 T^0 \Theta^0 = 1`,
+      String.raw`\text{GFD Navier–Stokes Scaling:}\quad \mathrm{Ro}\,\frac{D\mathbf{u}^*}{Dt^*} + \hat{\mathbf{k}}\times\mathbf{u}^* = -\nabla^*\! p^* + \mathrm{Ek}\,\nabla^{*2}\mathbf{u}^*`,
+      String.raw`\text{Dynamic Similitude:}\quad (\mathrm{Re}, \mathrm{Ro}, \mathrm{Bu}, \mathrm{Fr}, \mathrm{Ek}, \mathrm{Ri}, \mathrm{Pe}, \delta)_{\text{model}} = (\mathrm{Re}, \mathrm{Ro}, \mathrm{Bu}, \mathrm{Fr}, \mathrm{Ek}, \mathrm{Ri}, \mathrm{Pe}, \delta)_{\text{prototype}}`,
+    ],
+    numericalNotes: [
+      'Three nested levels of similitude govern laboratory-to-ocean and numerical scaling: (1) Geometric similitude (matching aspect ratio δ = H/L and boundary shapes), (2) Kinematic similitude (matching streamline geometry and velocity/time ratios such as Strouhal number St = fL/U), and (3) Dynamic similitude (matching all governing force ratios: Re, Ro, Bu, Fr, Ek, Ri).',
+      'In coastal and geophysical modeling, exact simultaneous matching of Re and Fr (or Re and Ro) is rarely possible in physical tanks; numerical models like SHEL allow independent sweeps of each Π-group via the Critical GFD Controls sliders in Model Builder.',
+      'For rotating stratified Boussinesq flow with n = 8 variables (U, L, H, f₀, N, ν, K, g) and r = 2 mechanical dimensions (L, T), the Vaschy–Buckingham theorem guarantees exactly k = 6 independent Π-groups (e.g., Ro, Bu, Re, Fr, Pe, δ).',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/web-lab/src/features/presets-gfd/GfdTheoryBadge.tsx',
+      'src/web-lab/src/features/builder/criticalParamSliders.ts',
+    ],
+    relatedIds: [
+      'dim-reynolds',
+      'dim-rossby',
+      'dim-burger',
+      'dim-mach-froude',
+      'dim-ekman',
+      'dim-richardson',
+      'dim-peclet-aspect',
+    ],
+  },
+  {
+    id: 'dim-reynolds',
+    title: 'Reynolds Number (Re)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Re} = \frac{U L}{\nu}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Ratio of inertial advection to viscous momentum diffusion. Controls the transition from steady laminar wakes (Re < 47) to periodic Von Kármán vortex streets (47 ≤ Re ≲ 250) and fully turbulent eddy cascades (Re ≫ 10³).',
+    equationsLatex: [
+      String.raw`\mathrm{Re} = \frac{|\mathbf{u}\cdot\nabla\mathbf{u}|}{|\nu\nabla^2\mathbf{u}|} \sim \frac{U L}{\nu}, \qquad \mathrm{Re}_\Delta = \frac{U \Delta x}{\nu}`,
+      String.raw`\text{Island Wake Shedding:}\quad \mathrm{Re}_D = \frac{U_0 D}{\nu}, \qquad \mathrm{St} = \frac{f_{\text{shed}} D}{U_0} \approx 0.165 \text{–} 0.21`,
+    ],
+    numericalNotes: [
+      'In SHEL, the Von Kármán Island Wake preset exposes a direct Re slider in Model Builder that solves ν = U₀ D / Re automatically while preserving exact D = 2R.',
+      'Grid Reynolds number Re_Δ = U Δx / ν > 2 causes spurious 2Δx dispersion wiggles under centered advection; SHEL overcomes this using Beckers 5th-order U5/MP5 + biharmonic scale-selective damping.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/web-lab/src/features/builder/criticalParamSliders.ts',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'var-nu', 'algo-biharmonic-viscosity', 'dim-peclet-aspect'],
+  },
+  {
+    id: 'dim-burger',
+    title: 'Burger Number (Bu)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Bu} = \left(\frac{R_d}{L}\right)^2 = \left(\frac{N H}{f_0 L}\right)^2 = \frac{\mathrm{Ro}^2}{\mathrm{Fr}_i^2}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Ratio of buoyancy stratification to planetary rotation effects in a rotating stratified fluid. Governs whether eddies remain coherent (Bu ≪ 1, rotation-dominated), split via baroclinic instability (Bu ~ O(1)), or radiate away as gravity waves (Bu ≫ 1, stratification-dominated).',
+    equationsLatex: [
+      String.raw`\mathrm{Bu} = \left(\frac{R_{d1}}{L}\right)^2 = \frac{g' h_0}{f_0^2 L^2} = \left(\frac{N H}{f_0 L}\right)^2`,
+      String.raw`\text{Griffiths–Linden / Tartinville Instability Parameter:}\quad \Theta = \frac{1}{\mathrm{Bu}} = \left(\frac{R_0}{R_{d1}}\right)^2, \qquad m_{\max} \approx \sqrt{\frac{2}{\Theta}}`,
+    ],
+    numericalNotes: [
+      'In Tartinville et al. (1998), the 3 km freshwater cylinder has R_d1 = 2.49 km and Bu = (2.49/3.0)² = 0.69, placing it squarely in the azimuthal mode-2 baroclinic splitting window.',
+      'When Bu → 0 (L ≫ R_d), vortex adjustment is confined to a narrow rim of width R_d; when Bu ≫ 1 (L ≪ R_d), stratification dominates and rotational trapping weakens.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/web-lab/src/features/presets-gfd/hydro3dPresets.ts',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'dim-rossby', 'dim-mach-froude', 'diag-rpe-ape', 'eq-two-layer-baroclinic'],
+  },
+  {
+    id: 'dim-mach-froude',
+    title: 'Mach Number (Ma) & Shallow-Water / Internal Froude Number (Fr, Fr_i)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Ma} = \frac{U}{c_s}, \qquad \mathrm{Fr} = \frac{U}{\sqrt{gH}}, \qquad \mathrm{Fr}_t = \frac{U}{N h_m}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Acoustic Mach number Ma = U/c_s (c_s ≈ 1500 m/s in seawater) measures fluid compressibility; ocean flows satisfy Ma ~ 10⁻⁴ ≪ 0.3, proving the incompressible Boussinesq approximation holds to O(Ma²). The barotropic Froude number Fr = U/√(gH) is the exact shallow-water analogue of Mach number (Ma_sw), while internal/topographic Froude Fr_t = U/(N h_m) controls stratified lee waves and hydraulic jumps.',
+    equationsLatex: [
+      String.raw`\mathrm{Ma} = \frac{U}{c_s} \ll 1 \implies \frac{\delta \rho_{\text{acoustic}}}{\rho_0} \sim \mathrm{Ma}^2 \sim 10^{-8} \quad (\text{Incompressible Boussinesq})`,
+      String.raw`\mathrm{Fr} \equiv \mathrm{Ma}_{\text{sw}} = \frac{U}{\sqrt{g H}} \begin{cases} < 1 & \text{subcritical (upstream wave propagation)} \\ = 1 & \text{critical hydraulic control} \\ > 1 & \text{supercritical shooting flow / hydraulic jump} \end{cases}`,
+      String.raw`\mathrm{Fr}_i = \frac{U}{c_1} = \frac{\pi U}{N H}, \qquad \mathrm{Fr}_t = \frac{U}{N h_m} \quad (\text{sill height } h_m)`,
+    ],
+    numericalNotes: [
+      'Because the 2D shallow-water equations are mathematically isomorphic to 2D isentropic gas dynamics with γ = 2, subcritical (Fr < 1) vs. supercritical (Fr > 1) flows mirror subsonic vs. supersonic shocks (hydraulic jumps / tidal bores).',
+      'In SHEL’s 2DV Sill Lee Waves preset (w10-sill-lee-waves-jump), sweeping the U₀ slider moves Fr_t = U₀/(N h_m) from upstream blocking (Fr_t < 0.4) through lee-wave radiation and hydraulic jump (Fr_t ≈ 0.62) into supercritical flow (Fr_t > 1).',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/web-lab/src/features/presets-gfd/gfdAtlasPresets.ts',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'var-froude', 'dim-burger', 'algo-fv-godunov-hll', 'recipe-low-froude-hll'],
+  },
+  {
+    id: 'dim-rossby',
+    title: 'Rossby Number (Ro) & Deformation Radius (R_d, R_d1)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Ro} = \frac{U}{|f_0| L}, \qquad R_d = \frac{\sqrt{gH}}{|f_0|}, \qquad R_{d1} = \frac{c_1}{|f_0|}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Ratio of inertial acceleration to Coriolis deflection. When Ro ≪ 1, pressure gradients balance Coriolis in geostrophic equilibrium; when Ro ~ O(1), centrifugal and ageostrophic instabilities emerge (e.g. mesoscale fronts and submesoscale filaments).',
+    equationsLatex: [
+      String.raw`\mathrm{Ro} = \frac{|\mathbf{u}\cdot\nabla\mathbf{u}|}{|f_0 \hat{\mathbf{k}}\times\mathbf{u}|} \sim \frac{U}{|f_0| L}, \qquad \mathrm{Ro}_t = \frac{1}{|f_0| T}`,
+      String.raw`R_d = \frac{\sqrt{g H}}{|f_0|}, \qquad R_{d1} = \frac{N H}{\pi |f_0|}, \qquad L_{\text{eq}} = \sqrt{\frac{c}{\beta}}, \qquad L_\beta = \sqrt{\frac{U}{\beta}}`,
+    ],
+    numericalNotes: [
+      'A grid must resolve R_d (or R_d1 in stratified 3D runs) with at least 3–5 grid cells (R_d / Δx ≥ 3) to capture geostrophic adjustment, coastal Kelvin trapping, and baroclinic eddies accurately.',
+      'The Rhines scale L_β = √(U/β) marks the crossover where inverse-cascade 2D turbulence arrests into alternating zonal jets (see w10-rhines-turbulence-jets).',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/web-lab/src/features/presets-gfd/GfdTheoryBadge.tsx',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'eq-geostrophic', 'eq-rossby-waves', 'var-f-beta', 'dim-burger'],
+  },
+  {
+    id: 'dim-ekman',
+    title: 'Ekman Number (Ek) & Boundary Layer Thickness (δ_E)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Ek}_V = \frac{\nu_V}{|f_0| H^2}, \qquad \delta_E = \sqrt{\frac{2\nu_V}{|f_0|}}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Ratio of viscous friction to Coriolis force. In the ocean interior Ek ≪ 1 so flow is nearly inviscid and geostrophic; viscous stresses concentrate inside thin surface and bottom Ekman spirals of thickness δ_E = H √(2 Ek_V).',
+    equationsLatex: [
+      String.raw`\mathrm{Ek}_V = \frac{\nu_V}{|f_0| H^2}, \qquad \mathrm{Ek}_H = \frac{\nu_H}{|f_0| L^2}, \qquad \delta_E = \sqrt{\frac{2\nu_V}{|f_0|}} = H\sqrt{2\,\mathrm{Ek}_V}`,
+      String.raw`\text{Ekman Spin-Down Timescale:}\quad \tau_E = \frac{H}{\sqrt{\nu_V |f_0| / 2}} = \frac{1}{|f_0|\sqrt{\mathrm{Ek}_V / 2}}`,
+    ],
+    numericalNotes: [
+      'In Verzicco et al. (1997), bottom Ekman friction selectively damps the lower-layer cyclone on timescale τ_E, driving baroclinic-to-barotropic mode conversion of the upper anticyclone.',
+      'In 3D Coastal Upwelling and Ekman Pumping presets, vertical mixing (GOTM k–ε or constant ν_V) sets δ_E and redirects surface wind stress 90° to the right (NH) of the wind.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/wasm-engine/src/hydro3d/baroclinic.rs',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'algo-ekman-vertical-mixing', 'eq-coastal-upwelling-ekman', 'dim-rossby'],
+  },
+  {
+    id: 'dim-richardson',
+    title: 'Gradient & Bulk Richardson Number (Ri)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Ri}_g = \frac{N^2}{(\partial u/\partial z)^2}, \qquad \mathrm{Ri}_b = \frac{g' \Delta z}{(\Delta U)^2}`,
+    units: 'dimensionless',
+    staggerLocation: 'T',
+    summary:
+      'Ratio of stabilizing buoyancy stratification to destabilizing vertical velocity shear. By the Miles–Howard theorem, Ri_g < 1/4 somewhere in a parallel stratified shear flow is a necessary condition for Kelvin–Helmholtz shear instability.',
+    equationsLatex: [
+      String.raw`\mathrm{Ri}_g = \frac{N^2}{(\partial u/\partial z)^2 + (\partial v/\partial z)^2}, \qquad N^2 = -\frac{g}{\rho_0}\frac{\partial \rho}{\partial z}`,
+      String.raw`\text{Miles–Howard Criterion:}\quad \min_z \mathrm{Ri}_g < \frac{1}{4} \implies \text{Kelvin–Helmholtz billows possible}`,
+      String.raw`\text{Pacanowski–Philander Closure:}\quad \nu_V = \nu_{\text{bg}} + \frac{\nu_0}{(1 + 5\,\mathrm{Ri}_g)^2}, \qquad K_V = K_{\text{bg}} + \frac{\nu_V}{1 + 5\,\mathrm{Ri}_g}`,
+    ],
+    numericalNotes: [
+      'When the density interface is much thinner than the shear layer (δ_ρ ≪ δ_u) and Ri_b ≳ 0.25, Kelvin–Helmholtz billows give way to counter-propagating Holmboe cusps (see w10-holmboe-instability).',
+      'In rotating fronts with lateral buoyancy gradient M² = |∇_H b|, Symmetric Instability triggers whenever Ertel PV turns negative (f q < 0, equivalent to Ri_b < 1; see w10-symmetric-instability).',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/hydro3d/baroclinic.rs',
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'algo-ekman-vertical-mixing', 'algo-nonhydrostatic-line-pcg', 'dim-burger'],
+  },
+  {
+    id: 'dim-peclet-aspect',
+    title: 'Péclet Number (Pe) & Aspect Ratio (δ = H/L)',
+    category: 'diagnostic',
+    symbolLatex: String.raw`\mathrm{Pe} = \frac{U L}{K}, \qquad \mathrm{Pe}_\Delta = \frac{U \Delta x}{K}, \qquad \delta = \frac{H}{L}`,
+    units: 'dimensionless',
+    staggerLocation: 'scalar',
+    summary:
+      'Péclet number Pe = UL/K compares advective tracer transport to molecular/eddy diffusion; grid Péclet Pe_Δ = UΔx/K governs numerical dispersion. Aspect ratio δ = H/L quantifies vertical-to-horizontal slenderness: hydrostatic pressure holds to O(δ²), whereas δ ~ O(0.1–1) demands full non-hydrostatic pressure projection.',
+    equationsLatex: [
+      String.raw`\mathrm{Pe} = \frac{U L}{K} = \mathrm{Re}\,\mathrm{Pr}, \qquad \mathrm{Pe}_\Delta = \frac{U \Delta x}{K}`,
+      String.raw`\delta = \frac{H}{L}, \qquad \frac{|Dw/Dt|}{|g\,\rho'/\rho_0|} \sim \delta^2 \begin{cases} \ll 1 & \text{hydrostatic } (\partial p_h/\partial z = -\rho g) \\ O(1) & \text{non-hydrostatic Line-PCG } (p = p_h + q) \end{cases}`,
+    ],
+    numericalNotes: [
+      'Second-order centered advection exhibits dispersive over/undershoots whenever Pe_Δ > 2. SHEL’s TVD-MC, Koren U3, and Suresh–Huynh MP5 limiters remain monotonicity-preserving even at Pe = ∞ (K = 0).',
+      'Compare a 100 km ocean eddy (H = 200 m, δ = 0.002 → δ² = 4×10⁻⁶, strictly hydrostatic) against a 2DV lock-exchange tank or submarine sill (H = 100 m, L = 150 m, δ = 0.67 → non-hydrostatic Line-PCG essential).',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/presets-gfd/gfdPresets.ts',
+      'src/wasm-engine/src/hydro3d/non_hydrostatic.rs',
+    ],
+    relatedIds: ['theory-vaschy-buckingham', 'var-k-diff', 'algo-beckers-vandermonde', 'algo-nonhydrostatic-line-pcg', 'dim-reynolds'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -1998,6 +2199,21 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'non-hydrostatic': 'algo-nonhydrostatic-line-pcg',
   'nonhydrostatic': 'algo-nonhydrostatic-line-pcg',
   'line-pcg': 'algo-nonhydrostatic-line-pcg',
+  'vaschy-buckingham': 'theory-vaschy-buckingham',
+  'buckingham': 'theory-vaschy-buckingham',
+  'pi-theorem': 'theory-vaschy-buckingham',
+  'similitude': 'theory-vaschy-buckingham',
+  'reynolds': 'dim-reynolds',
+  'burger': 'dim-burger',
+  'mach': 'dim-mach-froude',
+  'froude': 'dim-mach-froude',
+  'rossby-number': 'dim-rossby',
+  'var-rossby-radius': 'dim-rossby',
+  'ekman-number': 'dim-ekman',
+  'richardson': 'dim-richardson',
+  'peclet': 'dim-peclet-aspect',
+  'aspect-ratio': 'dim-peclet-aspect',
+  'eq-wind-stress': 'var-wind-stress',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

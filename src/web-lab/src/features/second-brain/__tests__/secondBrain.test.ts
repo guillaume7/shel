@@ -35,6 +35,7 @@ const EXPECTED_SEED_IDS = [
   'science/hydrostatic-3d-papa-verzicco-mahdinia',
   'science/rpe-ape-baroclinic-energetics',
   'science/gfd-atlas-waves-vortices-and-stratified-regimes',
+  'science/dimensional-analysis-similitude-and-gfd-numbers',
   // 9 Numerical Methods & SHEL Secret Recipes
   'numerics/beckers-vandermonde-3d-cgrid-synthesis',
   'numerics/peregrine-boussinesq-kdv-dispersion',
@@ -129,11 +130,11 @@ describe('wikilinks & slug normalization', () => {
   });
 });
 
-describe('seedKnowledge integrity (30 curated notes)', () => {
-  it('contains all 30 expected seed notes across the 4 learning tracks', () => {
-    expect(SEED_NOTES).toHaveLength(30);
+describe('seedKnowledge integrity (31 curated notes)', () => {
+  it('contains all 31 expected seed notes across the 4 learning tracks', () => {
+    expect(SEED_NOTES).toHaveLength(31);
     const ids = new Set(SEED_NOTES.map((n) => n.id));
-    expect(ids.size).toBe(30);
+    expect(ids.size).toBe(31);
     for (const expectedId of EXPECTED_SEED_IDS) {
       expect(ids.has(expectedId)).toBe(true);
     }
@@ -149,7 +150,7 @@ describe('seedKnowledge integrity (30 curated notes)', () => {
 
     expect(spaceTutorials).toHaveLength(7);
     expect(curriculumLessons).toHaveLength(4);
-    expect(scienceNotes).toHaveLength(10);
+    expect(scienceNotes).toHaveLength(11);
     expect(numericsNotes).toHaveLength(9);
   });
 
@@ -275,7 +276,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
     await store1.init();
 
     const initial = await store1.listNotes();
-    expect(initial).toHaveLength(30);
+    expect(initial).toHaveLength(31);
 
     // User creates a personal note linking to a seed note
     const custom = await store1.upsertNote({

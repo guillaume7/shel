@@ -4,6 +4,7 @@ import {
   Droplets,
   Eraser,
   Eye,
+  Grid as GridIcon,
   Layers,
   Mountain,
   RotateCcw,
@@ -16,11 +17,18 @@ import {
 } from 'lucide-react';
 import type { BoundaryKind, ScenarioConfig } from '../../contracts';
 import {
+  computeNiceScaleBar,
+  drawCanvasScaleBar,
+  drawCanvasWindCompass,
+  resolveActiveWindForcing,
+} from '../telemetry/mapScaleWindHelpers';
+import {
   applyBathymetryBrush,
   applyElevationBrush,
   type BathymetryBrushTool,
   type ElevationBrushTool,
 } from './fieldSynthesis';
+import { VerticalGridPreview } from './VerticalGridPreview';
 
 export type PreviewLayer = 'bathymetry' | 'elevation' | 'depth_total' | 'tracer' | 'wetdry';
 export type SculptTool = 'inspect' | BathymetryBrushTool | ElevationBrushTool;
@@ -131,6 +139,8 @@ export function InteractiveCanvasSculptor({
   onResetSculpt,
 }: InteractiveCanvasSculptorProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [showGrid, setShowGrid] = useState(true);
+  const [showVerticalGrid, setShowVerticalGrid] = useState(true);
   const [showContours, setShowContours] = useState(true);
   const [showVectors, setShowVectors] = useState(true);
   const [showObcOverlay, setShowObcOverlay] = useState(true);
@@ -388,8 +398,30 @@ export function InteractiveCanvasSculptor({
       ctx.drawImage(off, pad, pad, plotW, plotH);
     }
 
-    // 2. Subtle grid framing
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    // 2. Horizontal Arakawa C-Grid Mesh Overlay & Framing
+    if (showGrid) {
+      const strideX = Math.max(1, Math.ceil(nx / 48));
+      const strideY = Math.max(1, Math.ceil(ny / 40));
+      const cellW = plotW / nx;
+      const cellH = plotH / ny;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let i = strideX; i < nx; i += strideX) {
+        const gx = pad + i * cellW;
+        ctx.moveTo(gx, pad);
+        ctx.lineTo(gx, pad + plotH);
+      }
+      for (let j = strideY; j < ny; j += strideY) {
+        const gy = pad + j * cellH;
+        ctx.moveTo(pad, gy);
+        ctx.lineTo(pad + plotW, gy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
     ctx.lineWidth = 1;
     ctx.strokeRect(pad, pad, plotW, plotH);
 
@@ -568,6 +600,17 @@ export function InteractiveCanvasSculptor({
       ctx.restore();
     }
 
+    // 7. Spatial scale bar (bottom-right) & Active Wind Forcing compass (top-right)
+    const domainWidthM = Math.max(1e-3, nx * scenario.grid.dx);
+    const scaleBar = computeNiceScaleBar(domainWidthM, plotW, 110);
+    if (scaleBar) {
+      drawCanvasScaleBar(ctx, pad + plotW - 10, pad + plotH - 10, scaleBar);
+    }
+    const activeWind = resolveActiveWindForcing(scenario);
+    if (activeWind) {
+      drawCanvasWindCompass(ctx, pad + plotW - 10, pad + 10, activeWind);
+    }
+
     ctx.restore();
   }, [
     activeLayer,
@@ -580,6 +623,7 @@ export function InteractiveCanvasSculptor({
     probe,
     scenario,
     showContours,
+    showGrid,
     showObcOverlay,
     showVectors,
     tracerField,
@@ -643,7 +687,35 @@ export function InteractiveCanvasSculptor({
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button
+            type="button"
+            data-testid="builder-toggle-hgrid-btn"
+            onClick={() => setShowGrid((v) => !v)}
+            title="Toggle horizontal Arakawa C-grid mesh overlay (Δx × Δy)"
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 transition ${
+              showGrid
+                ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                : 'border-slate-700 bg-slate-800/60 text-slate-400'
+            }`}
+          >
+            <GridIcon className="h-3 w-3" />
+            H-Grid
+          </button>
+          <button
+            type="button"
+            data-testid="builder-toggle-vgrid-btn"
+            onClick={() => setShowVerticalGrid((v) => !v)}
+            title="Toggle vertical grid cross-section visualizer (Cartesian z-levels / Sigma / 2-Layer)"
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 transition ${
+              showVerticalGrid
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                : 'border-slate-700 bg-slate-800/60 text-slate-400'
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            V-Grid
+          </button>
           <button
             type="button"
             onClick={() => setShowContours((v) => !v)}
@@ -807,6 +879,15 @@ export function InteractiveCanvasSculptor({
           data-testid="builder-preview-canvas"
         />
       </div>
+
+      {/* Vertical Grid Cross-Section Visualizer */}
+      {showVerticalGrid && (
+        <VerticalGridPreview
+          scenario={scenario}
+          depthField={depthField}
+          etaField={etaField}
+        />
+      )}
 
       {/* Bottom Live Cursor Telemetry & Colorbar Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/70 px-3 py-2 font-mono text-[11px] text-slate-300">

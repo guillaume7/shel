@@ -1313,7 +1313,9 @@ export function TelemetryLabWorkspace({
                 onEditScenario={onEditScenario}
               />
             )}
-            {activeDrawer === 'gfd' && <GfdTheoryBadge scenario={scenario} />}
+            {activeDrawer === 'gfd' && (
+              <GfdTheoryBadge scenario={scenario} onOpenLexicon={onOpenLexicon} />
+            )}
           </div>
         </aside>
       )}
