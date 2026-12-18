@@ -1,0 +1,199 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-internal-tide-ridge",
+  "name": "3D Internal Tide Generation Over a Submarine Ridge",
+  "description": "An M₂ barotropic tide (0.75 m amplitude) oscillates across a continuously stratified 400 m deep ocean channel (14 sigma layers, ΔT = 8 °C) containing a 240 m tall Gaussian submarine ridge. Barotropic-to-baroclinic coupling pumps stratified water up and down the flanks, radiating propagating internal-tide beams and strong vertical velocities w.",
+  "teaches": "Barotropic-to-baroclinic tidal energy conversion over abyssal topography: how tidal flow over submarine ridges generates internal gravity waves (ω² = f² + N² k_h²/m²) that fuel deep-ocean diapycnal mixing.",
+  "grid": {
+    "nx": 56,
+    "ny": 8,
+    "dx": 2000,
+    "dy": 2000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 45,
+    "numSteps": 1600,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1026,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.00007,
+      "beta": 0,
+      "latitudeDeg": 28.7
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.001,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "bump",
+    "params": {
+      "depth0": 400,
+      "amp": 240,
+      "sigma": 8000
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "tidalForcing": {
+    "mode": "harmonics",
+    "refLevelM": 0,
+    "constituents": [
+      {
+        "name": "M2",
+        "amplitudeM": 0.75,
+        "phaseDeg": 0,
+        "omegaRadS": 0.0001405189
+      }
+    ],
+    "edges": [
+      "west"
+    ]
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": true,
+    "horizontalViscosityNu": 4,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 400,
+      "layers": [],
+      "nz": 14,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "pacanowski_philander",
+      "nuV0": 0.0001,
+      "nuVMax": 0.01,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "internal_tide_ridge",
+      "initialTempC": 16,
+      "initialSaltPsu": 35,
+      "tempStratDeltaC": 8,
+      "horizontalDiffusivityK": 2,
+      "advectionEnabled": true
+    }
+  }
+}

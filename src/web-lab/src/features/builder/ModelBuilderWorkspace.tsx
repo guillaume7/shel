@@ -16,6 +16,7 @@ import type { LexiconStencilLink, ScenarioConfig } from '../../contracts';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { TwoLayerBuilderKit } from '../baroclinic';
 import { SCENARIO_PRESETS } from './presets';
+import { isFlagshipPresetId } from '../presets-gfd/flagshipCatalog';
 import { BathymetryKit } from './BathymetryKit';
 import { CflGuardBanner } from './CflGuardBanner';
 import { CriticalParamsPanel } from './CriticalParamsPanel';
@@ -125,10 +126,13 @@ export function ModelBuilderWorkspace({
   };
 
   const totalPresetsCount =
-    SCENARIO_PRESETS.length +
+    SCENARIO_PRESETS.filter((p) => isFlagshipPresetId(p.id)).length +
     labExtensionRegistry
       .listPresetPacks()
-      .reduce((acc, pack) => acc + pack.presets.length, 0);
+      .reduce(
+        (acc, pack) => acc + pack.presets.filter((p) => isFlagshipPresetId(p.id)).length,
+        0,
+      );
 
   const tabs: Array<{ id: BuilderTab; label: string; icon: React.ReactNode; badge?: string }> = [
     {

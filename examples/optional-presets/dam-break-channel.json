@@ -1,0 +1,155 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "dam-break-channel",
+  "name": "Dam Break Channel (Closed Free-Slip)",
+  "description": "Classic nonlinear shallow-water dam break: a 1.5 m initial water-level jump splits into a forward-propagating bore and backward rarefaction wave reflecting off closed free-slip walls.",
+  "teaches": "Nonlinear hyperbolic wave steepening into a shock bore and backward rarefaction fan—and why centered Leapfrog produces dispersive Gibbs ringing at discontinuities compared to Godunov finite-volume solvers.",
+  "grid": {
+    "nx": 96,
+    "ny": 32,
+    "dx": 80,
+    "dy": 80,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 2,
+    "numSteps": 800,
+    "asselinNu": 0.12,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 4,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.0001,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 12
+    }
+  },
+  "initialElevation": {
+    "preset": "dam_break",
+    "params": {
+      "amp": 1.5,
+      "xFrac": 0.45,
+      "etaRight": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 2,
+    "initPreset": "stripe",
+    "params": {
+      "c0": 1,
+      "width": 600,
+      "x_offset": 500,
+      "y_offset": 0
+    }
+  }
+}

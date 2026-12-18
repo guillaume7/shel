@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "t-ft-tracer-plume",
+  "name": "T-FT: Advected & Diffused Tracer Plume",
+  "description": "Calibrated SHEL T-FT benchmark: cylindrical passive dye patch advected by wind-driven rotating flow with explicit K = 5000 m²/s diffusivity and Flather open boundaries.",
+  "teaches": "Conservative scalar transport (advection vs. explicit Fickian diffusion K∇²C) on a staggered C-grid, contrasting first-order upwind numerical diffusion (K_num = ½|u|Δx) against higher-order TVD/MP5 limiters.",
+  "grid": {
+    "nx": 37,
+    "ny": 37,
+    "dx": 20000,
+    "dy": 20000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 500,
+    "numSteps": 600,
+    "asselinNu": 0.1,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.8,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.000101,
+      "beta": 0,
+      "latitudeDeg": 43.83
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 100,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": true,
+      "scheme": "matlab_piecewise",
+      "uWind": 5,
+      "vWind": 5,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": true,
+    "sides": {
+      "north": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 10
+    }
+  },
+  "initialElevation": {
+    "preset": "gaussian",
+    "params": {
+      "amp": 0.01,
+      "sigma": 60000
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 5000,
+    "initPreset": "cylinder",
+    "params": {
+      "c0": 1,
+      "radius": 120000,
+      "x_offset": 40000,
+      "y_offset": -20000
+    }
+  }
+}

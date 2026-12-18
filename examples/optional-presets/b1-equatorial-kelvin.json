@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "b1-equatorial-kelvin",
+  "name": "B1-Equatorial-Kelvin: Equatorial β-Plane Eastward Waveguide",
+  "description": "Equatorial β-plane Kelvin wave (f0 = 0, β = 2.28×10⁻¹¹ m⁻¹s⁻¹, L_eq = √(c/β) ≈ 659 km) trapped symmetrically around the equator with Gaussian meridional decay exp(−β(y−y_c)²/(2c)), propagating strictly Eastward at c = √(gH).",
+  "teaches": "Equatorial waveguide trapping (exp(−βy²/2c) at scale L_eq = √(c/β)) where f = βy changes sign, driving strictly eastward ENSO-like barotropic Kelvin pulses along the equator.",
+  "grid": {
+    "nx": 160,
+    "ny": 64,
+    "dx": 80000,
+    "dy": 80000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 2000,
+    "numSteps": 700,
+    "asselinNu": 0.04,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": true,
+      "mode": "beta_plane",
+      "f0": 0,
+      "beta": 2.28e-11,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 10
+    }
+  },
+  "initialElevation": {
+    "preset": "equatorial_kelvin",
+    "params": {
+      "amp": 0.2,
+      "x0": 2400000,
+      "sigma_x": 720000
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {
+      "c0": 1,
+      "radius": 400000
+    }
+  }
+}

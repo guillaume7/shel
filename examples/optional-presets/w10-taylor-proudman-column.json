@@ -1,0 +1,194 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-taylor-proudman-column",
+  "name": "3D Taylor–Proudman Column Over a Seamount",
+  "description": "Rotating 3D stratified channel (64×40×10, 128 km × 80 km, H₀ = 1000 m, f₀ = 10⁻⁴ s⁻¹) with steady low-Rossby eastward inflow (U₀ = 0.08 m/s, Ro ≈ 0.08) impinging on a 450 m isolated Gaussian seamount. Potential vorticity conservation forces fluid to steer asymmetrically around the seamount, trapping a stationary anticyclonic Taylor cap over the summit while shedding a cyclonic wake eddy downstream.",
+  "teaches": "Taylor–Proudman theorem & topographic PV conservation (Taylor 1923; Hogg 1973; Chapman & Haidvogel 1992): in rapidly rotating flow (Ro ≪ 1), water columns resist vertical squashing over a seamount—generating a trapped anticyclonic Taylor cap (ζ < 0), doming isopycnals, and downstream cyclonic eddy shedding.",
+  "grid": {
+    "nx": 64,
+    "ny": 40,
+    "dx": 2000,
+    "dy": 2000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 60,
+    "numSteps": 1440,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 20,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.0001,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "inflow_geostrophic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": true,
+          "widthCells": 5,
+          "gamma": 0.12
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "inflow_geostrophic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": true,
+          "widthCells": 5,
+          "gamma": 0.12
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "seamount",
+    "params": {
+      "depth0": 1000,
+      "amp": 450,
+      "sigma": 10000,
+      "x0": 52000,
+      "y0": 40000
+    }
+  },
+  "initialElevation": {
+    "preset": "geostrophic_from_u",
+    "params": {}
+  },
+  "initialVelocity": {
+    "preset": "uniform_jet",
+    "params": {
+      "u0": 0.08,
+      "v0": 0
+    }
+  },
+  "backgroundInflow": {
+    "enabled": true,
+    "u0": 0.08,
+    "v0": 0,
+    "geostrophicEta": true
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": true,
+    "nonHydrostatic": false,
+    "horizontalViscosityNu": 15,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 1000,
+      "layers": [],
+      "nz": 10,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.001,
+      "nuVMax": 0.001,
+      "kvBg": 0.0001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "taylor_column",
+      "initialTempC": 10,
+      "tempStratDeltaC": 3,
+      "initialSaltPsu": 35,
+      "horizontalDiffusivityK": 2,
+      "advectionEnabled": true
+    }
+  }
+}

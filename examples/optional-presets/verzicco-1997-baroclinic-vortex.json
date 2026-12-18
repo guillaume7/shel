@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "verzicco-1997-baroclinic-vortex",
+  "name": "Verzicco et al. (1997): 3D Baroclinic Vortex Collapse (Griffiths–Linden)",
+  "description": "3D hydrostatic replication of Verzicco, Lalli & Campana (1997, Phys. Fluids 9:419–432) and Griffiths & Linden (1981): a buoyant cylindrical surface lens (R₀ = 4.5 km, h₀/H = 0.5, ΔT = +3.5 °C, mode-2 seed) released from rest collapses radially, spinning up an anticyclonic upper core (ζ_surf < 0), a cyclonic lower counter-vortex (ζ_bot > 0), and bottom-Ekman baroclinic-to-barotropic mode conversion.",
+  "teaches": "3D buoyant-lens radial collapse (Griffiths–Linden): upper anticyclone spin-up, lower cyclone generation, bottom-Ekman baroclinic-to-barotropic mode conversion, and Winters 3D RPE/APE energetics under rigid-lid projection.",
+  "grid": {
+    "nx": 36,
+    "ny": 36,
+    "dx": 1200,
+    "dy": 1200,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 45,
+    "numSteps": 1200,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1026,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.005,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 80
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "horizontalViscosityNu": 2,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 80,
+      "layers": [],
+      "nz": 12,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "pacanowski_philander",
+      "nuV0": 0.0002,
+      "nuVMax": 0.005,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "verzicco_cylinder",
+      "initialTempC": 12,
+      "initialSaltPsu": 35,
+      "vortexRadiusM": 4500,
+      "vortexThicknessM": 40,
+      "vortexDeltaTC": 3.5,
+      "perturbMode": 2,
+      "perturbAmp": 0.08,
+      "horizontalDiffusivityK": 1,
+      "advectionEnabled": true
+    }
+  }
+}

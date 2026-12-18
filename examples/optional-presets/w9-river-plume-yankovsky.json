@@ -1,0 +1,206 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-river-plume-yankovsky",
+  "name": "3D Coastal Buoyant River Plume (Yankovsky–Chapman)",
+  "description": "Continuous 1,800 m³/s freshwater discharge enters a rotating 25 m deep coastal shelf (10 sigma layers, S_amb = 34 psu, f₀ = 10⁻⁴ s⁻¹) from a western river mouth. Buoyant surface water spreads into an anticyclonic recirculating bulge before turning right (southward, coast on the right) into a sharp coast-trapped buoyant coastal current.",
+  "teaches": "Coastal river-plume dynamics (Yankovsky & Chapman 1997): surface-advected vs. bottom-advected plume regimes, anticyclonic bulge retention near the estuary mouth, and geostrophic right-turning coastal currents.",
+  "grid": {
+    "nx": 36,
+    "ny": 36,
+    "dx": 1200,
+    "dy": 1200,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 60,
+    "numSteps": 1440,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.002,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": true,
+    "sides": {
+      "north": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_noslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 25
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "riverDischarges": [
+    {
+      "id": "river-mouth-west",
+      "name": "Freshwater River Mouth",
+      "ix": 1,
+      "iy": 18,
+      "slowStartSec": 1800,
+      "isOutflow": false,
+      "timesSec": [
+        0,
+        200000
+      ],
+      "flowM3S": [
+        1800,
+        1800
+      ],
+      "tracerConc": [
+        0,
+        0
+      ]
+    }
+  ],
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "horizontalViscosityNu": 4,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 25,
+      "layers": [],
+      "nz": 10,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "pacanowski_philander",
+      "nuV0": 0.00015,
+      "nuVMax": 0.01,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "river_plume",
+      "initialTempC": 14,
+      "initialSaltPsu": 34,
+      "saltStratDeltaPsu": 10,
+      "vortexRadiusM": 3200,
+      "vortexThicknessM": 7.5,
+      "horizontalDiffusivityK": 1.5,
+      "advectionEnabled": true
+    }
+  }
+}

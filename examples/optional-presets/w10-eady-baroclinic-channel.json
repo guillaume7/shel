@@ -1,0 +1,187 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-eady-baroclinic-channel",
+  "name": "3D Eady Baroclinic Instability Channel (Frontal Eddies)",
+  "description": "Re-entrant periodic E–W 3D rotating channel (64×36×12, 320 km × 180 km, H = 500 m, f₀ = 10⁻⁴ s⁻¹) initialized with a meridional warm-south / cold-north density front in exact thermal-wind shear balance u(y, z) = Λ(y)(z + H/2) plus a mode-3 frontal meander. Available potential energy (APE) converts spontaneously into mesoscale cyclones, anticyclones, and sharp submesoscale frontal filaments.",
+  "teaches": "Eady (1949) & Boccaletti et al. (2007) 3D baroclinic instability: the primary engine of mid-latitude weather systems and ocean mesoscale eddies—showing thermal-wind balance, fastest growth near the deformation scale k L_d ≈ 1.6, APE → eddy KE release, and frontogenesis.",
+  "grid": {
+    "nx": 64,
+    "ny": 36,
+    "dx": 5000,
+    "dy": 5000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 600,
+    "numSteps": 1440,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.00001,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 500
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "nonHydrostatic": false,
+    "horizontalViscosityNu": 15,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 500,
+      "layers": [],
+      "nz": 12,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.0005,
+      "nuVMax": 0.0005,
+      "kvBg": 0.00005,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "eady_channel",
+      "initialTempC": 14,
+      "tempStratDeltaC": 4,
+      "vortexDeltaTC": 4.5,
+      "initialSaltPsu": 35,
+      "vortexRadiusM": 22000,
+      "perturbMode": 3,
+      "perturbAmp": 0.12,
+      "horizontalDiffusivityK": 5,
+      "advectionEnabled": true
+    }
+  }
+}

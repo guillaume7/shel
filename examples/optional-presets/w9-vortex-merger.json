@@ -1,0 +1,164 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-vortex-merger",
+  "name": "Co-Rotating Vortex Merger (Fujiwhara Effect)",
+  "description": "Two like-sign geostrophic anticyclones separated by d/σ = 2.36 (below the critical merger threshold d/R ≈ 3.3) mutually advect in a Fujiwhara orbit, exchange vorticity bridges, eject spiral arms into the forward enstrophy cascade, and coalesce into a single larger vortex (2D inverse energy cascade). One core is tagged with MP5 dye to reveal the yin-yang braiding.",
+  "teaches": "2D geostrophic turbulence and the inverse energy cascade: how co-rotating eddies below critical separation merge into larger scales while shedding thin vorticity filaments to dissipation scales (watch KE vs. Enstrophy).",
+  "grid": {
+    "nx": 80,
+    "ny": 80,
+    "dx": 2000,
+    "dy": 2000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 12,
+    "numSteps": 3600,
+    "asselinNu": 0.06,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 15,
+      "scheme": "biharmonic"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 100
+    }
+  },
+  "initialElevation": {
+    "preset": "vortex_merger",
+    "params": {
+      "amp": 0.55,
+      "sigma": 11000,
+      "sep": 26000
+    }
+  },
+  "initialVelocity": {
+    "preset": "geostrophic_gyre",
+    "params": {
+      "sigma": 11000
+    }
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 1,
+    "initPreset": "cylinder",
+    "advectionScheme": "mp5",
+    "params": {
+      "c0": 1,
+      "radius": 13000,
+      "x_offset": 13000,
+      "y_offset": 0
+    }
+  },
+  "drifters": {
+    "enabled": true,
+    "maxCount": 32,
+    "trailLength": 80,
+    "initPattern": "eddy_ring"
+  }
+}

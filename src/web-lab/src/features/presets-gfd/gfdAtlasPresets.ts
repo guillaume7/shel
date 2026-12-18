@@ -36,16 +36,16 @@ export function createPlanetaryRossbyPreset(): ScenarioConfig {
     id: 'w9-planetary-rossby',
     name: 'Planetary Rossby Waves & β-Drift',
     description:
-      'A geostrophically balanced anticyclonic eddy on a mid-latitude β-plane (H = 400 m, f₀ = 10⁻⁴ s⁻¹, β = 2×10⁻¹¹ m⁻¹s⁻¹) released east of center drifts steadily westward due to planetary potential-vorticity conservation (q = (ζ + f)/H), radiating a trailing planetary Rossby wave wake.',
+      'A geostrophically balanced anticyclonic eddy on a mid-latitude β-plane (H = 200 m, f₀ = 8×10⁻⁵ s⁻¹, β = 4×10⁻¹¹ m⁻¹s⁻¹, R_d ≈ 554 km) released east of center drifts steadily westward at c_R ≈ −β/(k² + R_d⁻²) due to planetary potential-vorticity conservation (q = (ζ + f)/H), radiating a trailing planetary Rossby wave wake.',
     teaches:
-      'Planetary β-effect and Rossby wave propagation: why mesoscale eddies migrate westward at c_R ≈ −β R_d² with dispersive Rossby tails behind them—toggle β = 0 to see the vortex stall on an f-plane.',
-    grid: { nx: 80, ny: 64, dx: 25000, dy: 25000, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 75, numSteps: 2400, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
+      'Planetary β-effect and Rossby wave propagation (Rossby 1939; Cushman-Roisin Ch. 9): why oceanic eddies migrate strictly westward with dispersive Rossby wave tails behind them—sweep β → 0 in Builder to watch the vortex stall on an f-plane.',
+    grid: { nx: 96, ny: 64, dx: 40000, dy: 40000, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 200, numSteps: 2400, asselinNu: 0.08, integrator: 'leapfrog_asselin' },
     physics: {
       gravity: 9.81,
       rho0: 1025.0,
-      coriolis: { enabled: true, mode: 'beta_plane', f0: 1.0e-4, beta: 2.0e-11, latitudeDeg: 43.3 },
-      viscosity: { enabled: true, nu: 400.0, scheme: 'biharmonic' },
+      coriolis: { enabled: true, mode: 'beta_plane', f0: 8.0e-5, beta: 4.0e-11, latitudeDeg: 33.4 },
+      viscosity: { enabled: true, nu: 600.0, scheme: 'biharmonic' },
       advection: { enabled: true, scheme: 'centered_flux_matlab' },
       bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
       wind: { enabled: false, scheme: 'constant_cd', uWind: 0, vWind: 0, rhoAir: 1.225 },
@@ -56,18 +56,18 @@ export function createPlanetaryRossbyPreset(): ScenarioConfig {
       sides: { north: openNS, south: openNS, east: openEastWest, west: openEastWest },
     },
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
-    bathymetry: { preset: 'flat', params: { depth0: 400.0 } },
+    bathymetry: { preset: 'flat', params: { depth0: 200.0 } },
     initialElevation: {
       preset: 'gaussian',
-      params: { amp: 0.65, sigma: 150000, x0: 1350000, y0: 800000 },
+      params: { amp: 0.65, sigma: 280000, x0: 2600000, y0: 1280000 },
     },
-    initialVelocity: { preset: 'geostrophic_gyre', params: { sigma: 150000 } },
+    initialVelocity: { preset: 'geostrophic_gyre', params: { sigma: 280000 } },
     tracer: {
       enabled: true,
-      diffusivityK: 10.0,
+      diffusivityK: 15.0,
       initPreset: 'cylinder',
       advectionScheme: 'mp5',
-      params: { c0: 1.0, radius: 160000, x_offset: -350000, y_offset: 0 },
+      params: { c0: 1.0, radius: 300000, x_offset: 680000, y_offset: 0 },
     },
     drifters: { enabled: true, maxCount: 36, trailLength: 80, initPattern: 'eddy_ring' },
   };
@@ -336,17 +336,16 @@ export function createBoussinesqSolitonPreset(): ScenarioConfig {
 export function createCoastalUpwellingPreset(): ScenarioConfig {
   const closed = createDefaultSide('closed_freeslip');
   const periodic = createDefaultSide('periodic');
-  const openSouth = createDefaultSide('flather');
   return {
     schemaVersion: 'shel-scenario/v1',
     id: 'w9-coastal-upwelling',
-    name: '3D Coastal Wind-Driven Upwelling & Filaments',
+    name: '3D Coastal Wind-Driven Upwelling & Downwelling (ROMS Channel)',
     description:
-      'A 60 × 54 km stratified continental shelf (14 sigma levels, shoaling from 120 m offshore to 20 m at the northern coast) forced by upwelling-favorable westward winds (−11 m/s). Offshore surface Ekman transport lifts the cold thermocline to the coast within one baroclinic Rossby radius while spinning up a geostrophic coastal jet with GOTM k–ε vertical mixing.',
+      'Canonical ROMS/Allen (1980) periodic-channel 3D coastal upwelling benchmark (32×32×16 Cartesian z-levels, Δx = Δy = 800 m, 25.6 × 25.6 km, H = 80 m shoaling to 32 m at the northern coast, thermocline at z = −15 m) forced by eastward along-shore winds (+11.5 m/s, NH f₀ = 10⁻⁴ s⁻¹). Southward Ekman transport (90° right of wind) outcrops cold deep water along the northern coast (upwelling) while piling warm 18 °C surface water along the southern wall (downwelling), driving opposing thermal-wind coastal jets under GOTM k–ε mixing.',
     teaches:
-      'Coastal Ekman upwelling and frontogenesis: how along-shore wind drives offshore surface Ekman transport, shoaling cold deep isopycnals onto the shelf and establishing a thermal-wind coastal upwelling jet.',
-    grid: { nx: 40, ny: 36, dx: 1500, dy: 1500, xOrigin: 0, yOrigin: 0 },
-    time: { dt: 60, numSteps: 1440, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
+      'Coastal Ekman upwelling vs. downwelling (Ekman 1905; Allen 1980; ROMS Upwelling benchmark): how along-shore wind drives southward offshore Ekman transport (90° right in NH), outcropping cold deep water at the northern coast and depressing the thermocline at the southern wall.',
+    grid: { nx: 32, ny: 32, dx: 800, dy: 800, xOrigin: 0, yOrigin: 0 },
+    time: { dt: 30, numSteps: 2880, asselinNu: 0.1, integrator: 'semi_implicit_adi' },
     physics: {
       gravity: 9.81,
       rho0: 1026.0,
@@ -354,17 +353,17 @@ export function createCoastalUpwellingPreset(): ScenarioConfig {
       viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab' },
       advection: { enabled: false, scheme: 'centered_flux_matlab' },
       bottomFriction: { scheme: 'linear', linearDragR: 0.002, roughnessLb: 0.01, karman: 0.4 },
-      wind: { enabled: true, scheme: 'matlab_piecewise', uWind: -11.0, vWind: 0.0, rhoAir: 1.225 },
+      wind: { enabled: true, scheme: 'matlab_piecewise', uWind: 11.5, vWind: 0.0, rhoAir: 1.225 },
     },
     boundaryConditions: {
       openBoundaryNumerics: 'matlab',
       noslipWalls: false,
-      sides: { north: closed, south: openSouth, east: periodic, west: periodic },
+      sides: { north: closed, south: closed, east: periodic, west: periodic },
     },
     wettingDrying: { enabled: false, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.25 },
     bathymetry: {
       preset: 'sloping_beach',
-      params: { depth0: 120.0, slope: 0.0018, along_y: 1, min_depth: 20.0 },
+      params: { depth0: 80.0, depth_shallow: 32.0, along_y: 1 },
     },
     initialElevation: { preset: 'flat', params: { eta0: 0 } },
     initialVelocity: { preset: 'zero', params: {} },
@@ -374,15 +373,15 @@ export function createCoastalUpwellingPreset(): ScenarioConfig {
       precisionMode: 'mixed_f64_f32',
       csrActiveWaterPacking: true,
       barotropicCoupling: false,
-      horizontalViscosityNu: 5.0,
+      horizontalViscosityNu: 12.0,
       momentumAdvection3d: true,
       advectionOrder3d: 5,
       coriolisOrder3d: 4,
       verticalGrid: {
-        kind: 'sigma',
-        domainDepthM: 120.0,
+        kind: 'cartesian',
+        domainDepthM: 80.0,
         layers: [],
-        nz: 14,
+        nz: 16,
         removeLandBottomLayers: true,
       },
       verticalMixing: {
@@ -399,8 +398,8 @@ export function createCoastalUpwellingPreset(): ScenarioConfig {
         initialTempC: 18.0,
         initialSaltPsu: 35.0,
         tempStratDeltaC: 8.0,
-        pycnoclineDepthM: 30.0,
-        pycnoclineWidthM: 12.0,
+        pycnoclineDepthM: 15.0,
+        pycnoclineWidthM: 6.0,
         horizontalDiffusivityK: 2.0,
         advectionEnabled: true,
       },

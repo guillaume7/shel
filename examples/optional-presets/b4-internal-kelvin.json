@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "b4-internal-kelvin",
+  "name": "B4-2: Coastal Internal Kelvin Wave",
+  "description": "Coastally trapped first-mode internal Kelvin pulse (η₂ = +14 m) hugging the southern wall with cross-shore e-folding scale R_{d,1} ≈ 9.4 km and creeping eastward at c₁ ≈ 0.94 m/s (45× slower than a surface wave) — Beckers 5th-order U5/MP5 + 4th-order Kronecker Coriolis with zero explicit Laplacian smearing.",
+  "teaches": "Coastally trapped baroclinic Kelvin waves propagating ~45× slower than surface waves along a sharp pycnocline, demonstrating zero-explicit-viscosity front preservation using Beckers 5th-order U5/MP5 + SSP-RK3.",
+  "grid": {
+    "nx": 128,
+    "ny": 48,
+    "dx": 1500,
+    "dy": 1500,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 15,
+    "numSteps": 3000,
+    "asselinNu": 0.1,
+    "integrator": "rk2_heun"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "beckers_u5"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 180
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "twoLayer": {
+    "enabled": true,
+    "rho1": 1025,
+    "rho2": 1028,
+    "upperLayerRestDepth": 40,
+    "interfacialDrag": 0,
+    "initialInterfacePreset": "internal_kelvin",
+    "interfaceAmp": 14,
+    "interfaceSigma": 14000
+  }
+}

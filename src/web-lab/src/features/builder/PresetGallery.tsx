@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
+import { isFlagshipPresetId } from '../presets-gfd/flagshipCatalog';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { MohidImporterPanel } from '../mohid-import';
 import {
@@ -163,7 +164,7 @@ export function PresetGallery({
           Presets
         </span>
         <div className="flex flex-wrap items-center gap-1">
-          {SCENARIO_PRESETS.map((p) => {
+          {SCENARIO_PRESETS.filter((p) => isFlagshipPresetId(p.id)).map((p) => {
             const active = scenario.id === p.id;
             return (
               <button
@@ -379,9 +380,14 @@ export function PresetGallery({
             Quick-Switch Presets Inside Builder
           </span>
           <span className="font-mono text-[10px] text-slate-400">
-            {SCENARIO_PRESETS.length +
-              labExtensionRegistry.listPresetPacks().reduce((s, p) => s + p.presets.length, 0)}{' '}
-            total
+            {SCENARIO_PRESETS.filter((p) => isFlagshipPresetId(p.id)).length +
+              labExtensionRegistry
+                .listPresetPacks()
+                .reduce(
+                  (s, p) => s + p.presets.filter((cfg) => isFlagshipPresetId(cfg.id)).length,
+                  0,
+                )}{' '}
+            curated
           </span>
         </button>
 
@@ -393,12 +399,12 @@ export function PresetGallery({
                 type="text"
                 value={quickFilter}
                 onChange={(e) => setQuickFilter(e.target.value)}
-                placeholder="Filter presets by name or physics..."
+                placeholder="Filter curated flagship presets..."
                 className="w-full rounded border border-slate-700 bg-slate-900 py-1 pl-8 pr-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
               />
             </div>
 
-            {/* Core Presets */}
+            {/* Core Flagship Presets */}
             <div className="space-y-1.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Core SHEL Benchmarks
@@ -406,8 +412,9 @@ export function PresetGallery({
               <div className="grid grid-cols-1 gap-1.5">
                 {SCENARIO_PRESETS.filter(
                   (p) =>
-                    !quickFilter.trim() ||
-                    `${p.code} ${p.title} ${p.teaches}`.toLowerCase().includes(quickFilter.toLowerCase()),
+                    isFlagshipPresetId(p.id) &&
+                    (!quickFilter.trim() ||
+                      `${p.code} ${p.title} ${p.teaches}`.toLowerCase().includes(quickFilter.toLowerCase())),
                 ).map((p) => {
                   const isSelected = scenario.id === p.id;
                   const cat = CATEGORY_META[p.category];
@@ -436,14 +443,15 @@ export function PresetGallery({
               </div>
             </div>
 
-            {/* Extension Packs */}
+            {/* Extension Packs (Flagship Curated Only) */}
             {labExtensionRegistry.listPresetPacks().map((pack) => {
               const matching = pack.presets.filter(
                 (p) =>
-                  !quickFilter.trim() ||
-                  `${p.name} ${p.teaches ?? ''} ${p.description}`
-                    .toLowerCase()
-                    .includes(quickFilter.toLowerCase()),
+                  isFlagshipPresetId(p.id) &&
+                  (!quickFilter.trim() ||
+                    `${p.name} ${p.teaches ?? ''} ${p.description}`
+                      .toLowerCase()
+                      .includes(quickFilter.toLowerCase())),
               );
               if (matching.length === 0) return null;
               return (

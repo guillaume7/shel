@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-bickley-kh-jet",
+  "name": "Barotropic Kelvin–Helmholtz Bickley Jet (MP5 Dye)",
+  "description": "Classic inflectional Bickley shear jet u(y) = U₀ sech²((y − y_c)/L) (U₀ = 1.2 m/s, L = 2.8 km) in a 64 × 32 km zonally periodic channel seeded with a mode-3 sinusoidal cross-jet perturbation and a sharp horizontal MP5 dye stripe. Satisfies Rayleigh’s inflection-point criterion, rolling up into crisp Kelvin–Helmholtz cat’s-eye vortices.",
+  "teaches": "Barotropic shear instability (Rayleigh inflection-point criterion) and enstrophy cascade: how a symmetric sech² jet destabilizes into alternating vorticity billows, rendered without smearing by 5th-order Beckers MP5 dye + biharmonic hyperviscosity.",
+  "grid": {
+    "nx": 128,
+    "ny": 64,
+    "dx": 500,
+    "dy": 500,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 5,
+    "numSteps": 4000,
+    "asselinNu": 0.06,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 2.5,
+      "scheme": "biharmonic"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 40
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "bickley_jet",
+    "params": {
+      "u0": 1.2,
+      "jet_width": 2800,
+      "pert_amp": 0.12,
+      "pert_mode": 3
+    }
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 0.2,
+    "initPreset": "stripe",
+    "advectionScheme": "mp5",
+    "params": {
+      "c0": 1,
+      "width": 3200,
+      "horizontal": 1
+    }
+  }
+}

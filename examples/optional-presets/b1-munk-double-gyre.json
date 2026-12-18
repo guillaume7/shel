@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "b1-munk-double-gyre",
+  "name": "B1-Munk-DoubleGyre: Viscous Double-Gyre & Separating Jet",
+  "description": "Munk (1950) subtropical + subpolar double-gyre ocean forced by τ_x(y) = −τ0 cos(2πy/Ly) with lateral viscosity ν = 5×10⁴ m²/s (δ_M = (ν/β)^(1/3) ≈ 136 km) and no-slip walls, driving colliding western boundary currents that separate eastward into a free mid-basin jet.",
+  "teaches": "Munk (1950) viscous western boundary currents (δ_M = (ν/β)^(1/3)), no-slip lateral vorticity production, and mid-basin jet separation where subtropical and subpolar gyres collide—traced via 5th-order MP5 dye.",
+  "grid": {
+    "nx": 64,
+    "ny": 64,
+    "dx": 50000,
+    "dy": 50000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 180,
+    "numSteps": 4000,
+    "asselinNu": 0.1,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": true,
+      "mode": "beta_plane",
+      "f0": 0.00007,
+      "beta": 2e-11,
+      "latitudeDeg": 28.7
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 50000,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.0003,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": true,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "windPattern": {
+    "kind": "double_gyre_sinusoidal",
+    "tau0": 0.16,
+    "gyreLobes": 2
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": true,
+    "sides": {
+      "north": {
+        "kind": "closed_noslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_noslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_noslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_noslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 500
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 1500,
+    "initPreset": "stripe",
+    "advectionScheme": "mp5",
+    "params": {
+      "c0": 1,
+      "width": 500000,
+      "x_offset": 0,
+      "y_offset": 0,
+      "horizontal": 1
+    }
+  }
+}

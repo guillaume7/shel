@@ -1,0 +1,185 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-dome-overflow",
+  "name": "DOME Dense-Water Cascading Overflow (Legg 2006)",
+  "description": "Idealized DOME (Dynamics of Overflow Mixing and Entrainment, Legg et al. 2006) benchmark: a dense cold/salty reservoir (+3.0 psu) perched on the shallow northern continental shelf (40 m) cascades down a 1:300 continental slope toward the 250 m southern abyss. Coriolis deflects the plume westward along isobaths at the Nof speed g′ s / f₀ while bottom drag and Pacanowski–Philander shear mixing drive downslope descent and ambient entrainment.",
+  "teaches": "Rotating bottom gravity currents and overflow entrainment (Denmark Strait / Mediterranean Outflow): how buoyancy, slope, Coriolis deflection (Nof balance), and bottom Ekman friction govern deep-water formation.",
+  "grid": {
+    "nx": 44,
+    "ny": 32,
+    "dx": 2000,
+    "dy": 2000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 60,
+    "numSteps": 1200,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1027,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.003,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "sloping_beach",
+    "params": {
+      "depth0": 250,
+      "slope": 0.0032,
+      "along_y": 1,
+      "min_depth": 40
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "horizontalViscosityNu": 5,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 250,
+      "layers": [],
+      "nz": 14,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "pacanowski_philander",
+      "nuV0": 0.0002,
+      "nuVMax": 0.015,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "dome_overflow",
+      "initialTempC": 10,
+      "initialSaltPsu": 34.5,
+      "saltStratDeltaPsu": 3,
+      "horizontalDiffusivityK": 2,
+      "advectionEnabled": true
+    }
+  }
+}

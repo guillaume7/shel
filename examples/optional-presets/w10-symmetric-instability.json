@@ -1,0 +1,184 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-symmetric-instability",
+  "name": "2DV Symmetric Instability & Slantwise Convection",
+  "description": "Rotating 2DV non-hydrostatic cross-front section (288×1×88, 2.88 km × 120 m, f₀ = 10⁻⁴ s⁻¹) with out-of-plane thermal-wind jet v(x, z), down-front wind forcing (10 m/s), and negative Ertel potential vorticity (f q = f² N² − M⁴ < 0, Ri < 1) across a periodic warm-core frontal filament. Unstable parcels erupt into parallel slantwise convective rolls aligned along tilted isopycnals.",
+  "teaches": "Submesoscale Symmetric Instability (Hoskins 1974; Taylor & Ferrari 2009; Thomas et al. 2013): when down-front winds or strong lateral buoyancy gradients drive Ertel PV opposite in sign to f (Ri < 1), energy extracts directly from the thermal-wind shear into slantwise overturning cells that restratify the surface mixed layer.",
+  "grid": {
+    "nx": 288,
+    "ny": 1,
+    "dx": 10,
+    "dy": 10,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 4,
+    "numSteps": 2400,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": true,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 10,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 120
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "nonHydrostatic": true,
+    "horizontalViscosityNu": 0.04,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 120,
+      "layers": [],
+      "nz": 88,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.002,
+      "nuVMax": 0.002,
+      "kvBg": 0.0002,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "symmetric_instability",
+      "initialTempC": 14,
+      "tempStratDeltaC": 0.12,
+      "vortexDeltaTC": 0.9,
+      "initialSaltPsu": 35,
+      "horizontalDiffusivityK": 0,
+      "advectionEnabled": true
+    }
+  }
+}

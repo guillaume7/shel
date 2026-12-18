@@ -1,0 +1,182 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-lock-exchange-ilicak",
+  "name": "3D Lock-Exchange Gravity Current (Ilıcak 2012 RPE)",
+  "description": "Canonical Ilıcak et al. (2012, Ocean Modelling 45–46) spurious-diapycnal-mixing benchmark: a 3.2 km × 20 m closed tank (16 sigma layers, zero explicit diffusivity) separates salty dense water (34 psu, west) from fresher buoyant water (30 psu, east). Two opposing gravity-current heads surge along the bed and surface at U_f ≈ ½√(g′H), converting APE → KE while Winters ΔRPE directly measures numerical mixing—switch Advection Order n=1 vs. n=5 in Builder to see ΔRPE drop dramatically.",
+  "teaches": "Baroclinic gravity-current propagation (U_f ≈ ½√(g′H)) and Winters (1995) / Ilıcak (2012) spurious numerical mixing: use the live 3D APE/RPE energy chart to compare irreversible ΔRPE across Beckers orders n = 1, 2, 3, and 5.",
+  "grid": {
+    "nx": 64,
+    "ny": 8,
+    "dx": 50,
+    "dy": 50,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 3,
+    "numSteps": 800,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 20
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "horizontalViscosityNu": 0,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 20,
+      "layers": [],
+      "nz": 16,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.0001,
+      "nuVMax": 0.0001,
+      "kvBg": 0,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "lock_exchange",
+      "initialTempC": 12,
+      "initialSaltPsu": 30,
+      "saltStratDeltaPsu": 4,
+      "horizontalDiffusivityK": 0,
+      "advectionEnabled": true
+    }
+  }
+}

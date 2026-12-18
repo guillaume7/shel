@@ -1,0 +1,190 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-internal-soliton-fission",
+  "name": "2DV Internal Solitary Wave Fission & Shoaling Bolus",
+  "description": "Non-hydrostatic 2DV stratified tank (288×1×88 Cartesian z-levels, 1.44 km × 80 m shoaling onto a 24 m eastern continental shelf) initialized with a 24 m western pycnocline depression. Nonlinear steepening balances non-hydrostatic dispersion to fission the depression into a rank-ordered train of Mode-1 internal solitary waves (solibores) that shoal and break into an upslope bolus on the shelf.",
+  "teaches": "Nonlinear internal solitary waves (Helfrich & Melville 2006; South China Sea / Strait of Gibraltar): how non-hydrostatic dispersion arrests internal shock steepening into rank-ordered Mode-1 depression solitons, and how shoaling across the turning point triggers polarity reversal and breaking boluses.",
+  "grid": {
+    "nx": 288,
+    "ny": 1,
+    "dx": 5,
+    "dy": 5,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 0.8,
+    "numSteps": 2600,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "shelf_slope",
+    "params": {
+      "depth_deep": 80,
+      "depth_shallow": 24,
+      "x_toe_frac": 0.62,
+      "x_shelf_frac": 0.92
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "nonHydrostatic": true,
+    "horizontalViscosityNu": 0.015,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "cartesian",
+      "domainDepthM": 80,
+      "layers": [],
+      "nz": 88,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.0015,
+      "nuVMax": 0.0015,
+      "kvBg": 0.0001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "internal_soliton",
+      "initialTempC": 20,
+      "tempStratDeltaC": 8,
+      "initialSaltPsu": 35,
+      "saltStratDeltaPsu": 1.5,
+      "pycnoclineDepthM": 18,
+      "pycnoclineWidthM": 4,
+      "vortexThicknessM": 24,
+      "horizontalDiffusivityK": 0,
+      "advectionEnabled": true
+    }
+  }
+}

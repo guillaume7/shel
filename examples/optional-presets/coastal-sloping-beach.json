@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "coastal-sloping-beach",
+  "name": "Coastal Sloping Beach Run-Up (Wet-Dry)",
+  "description": "Mass-conserving wetting and drying benchmark: an incoming wave packet shoals up a linear beach slope, inundating dry upland cells before receding cleanly through a Western Flather boundary.",
+  "teaches": "Nonlinear shallow-water shoaling, swash run-up, and drawdown over an exposed beach, demonstrating mass-conserving ROMS/Uchiyama wet-dry face gating (H ≥ H_min) and quadratic log-law bed drag.",
+  "grid": {
+    "nx": 64,
+    "ny": 40,
+    "dx": 200,
+    "dy": 200,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 5,
+    "numSteps": 800,
+    "asselinNu": 0.1,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 5,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "loglaw_matlab",
+      "linearDragR": 0,
+      "roughnessLb": 0.015,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": true,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.35
+  },
+  "bathymetry": {
+    "preset": "sloping_beach",
+    "params": {
+      "depth0": 10,
+      "depth_shallow": -2,
+      "landHeight": 2
+    }
+  },
+  "initialElevation": {
+    "preset": "plane_wave",
+    "params": {
+      "amp": 1.6,
+      "wavelength": 6000,
+      "angleDeg": 0,
+      "x0": 9600,
+      "sigma": 1200,
+      "localized": 1
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 3,
+    "initPreset": "stripe",
+    "params": {
+      "c0": 1,
+      "width": 1600,
+      "x_offset": 1800,
+      "y_offset": 0
+    }
+  }
+}

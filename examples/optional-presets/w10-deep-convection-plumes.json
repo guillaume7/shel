@@ -1,0 +1,184 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-deep-convection-plumes",
+  "name": "2DV Deep Ocean Convection Plumes (Marshall–Schott)",
+  "description": "High-resolution 2DV non-hydrostatic open-ocean convection tank (288×1×88, 1.44 km × 400 m, Δx = 5 m, Δz = 4.5 m) driven by localized polar/Mistral winter surface cooling (−1200 W/m² over the central chimney). Dense surface parcels become gravitationally unstable and plunge downward as non-hydrostatic convective plumes and mushroom heads, eroding the weakly stratified interior.",
+  "teaches": "Open-ocean deep convection (Marshall & Schott 1999): why hydrostatic models cannot resolve gravitational overturning plumes (requiring convective adjustment hacks), whereas Marshall et al.’s (1997) non-hydrostatic Line-PCG solver resolves sinking buoyant plumes, return upwelling, and mixed-layer deepening explicitly.",
+  "grid": {
+    "nx": 288,
+    "ny": 1,
+    "dx": 5,
+    "dy": 5,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 1.5,
+    "numSteps": 2400,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 400
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "nonHydrostatic": true,
+    "horizontalViscosityNu": 0.03,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 400,
+      "layers": [],
+      "nz": 88,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "constant",
+      "nuV0": 0.015,
+      "nuVMax": 0.015,
+      "kvBg": 0.003,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "deep_convection",
+      "initialTempC": 12,
+      "tempStratDeltaC": 1.2,
+      "initialSaltPsu": 35,
+      "surfaceHeatFluxWM2": -1200,
+      "horizontalDiffusivityK": 0,
+      "advectionEnabled": true
+    }
+  }
+}

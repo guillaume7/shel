@@ -1,6 +1,7 @@
 import type { ScenarioConfig } from '../../contracts';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { SCENARIO_PRESETS } from '../builder/presets';
+import { FLAGSHIP_ORDER_INDEX, isFlagshipPresetId } from '../presets-gfd/flagshipCatalog';
 import { listUserPresets, type UserSavedPreset } from './userPresetsStore';
 
 export type AtlasDimension = 'all' | '1D' | '2D' | '2.5D' | '3D';
@@ -245,14 +246,19 @@ function buildTags(cfg: ScenarioConfig, highlights?: string[]): string[] {
 }
 
 /**
- * Collect all curated presets from Core `SCENARIO_PRESETS` and every registered
- * extension pack on `labExtensionRegistry` into one unified, deduplicated Atlas catalog.
+ * Collect the 15 curated Flagship GFD presets (ordered pedagogically from 1D → 2D → 2.5D → 2DV → 3D)
+ * plus any user-saved custom presets from localStorage.
+ *
+ * Non-flagship optional scenarios remain available via `OPTIONAL_ARCHIVE_PRESETS` and
+ * `examples/optional-presets/*.json` (Import JSON in Model Builder).
  */
-export function listAtlasEntries(): AtlasEntry[] {
+export function listAtlasEntries(options?: { includeOptionalArchive?: boolean }): AtlasEntry[] {
+  const includeArchive = Boolean(options?.includeOptionalArchive);
   const entries: AtlasEntry[] = [];
   const seen = new Set<string>();
 
   for (const core of SCENARIO_PRESETS) {
+    if (!includeArchive && !isFlagshipPresetId(core.id)) continue;
     seen.add(core.id);
     const sample = core.create();
     const override = ENTRY_META[core.id];
@@ -277,6 +283,7 @@ export function listAtlasEntries(): AtlasEntry[] {
   for (const pack of labExtensionRegistry.listPresetPacks()) {
     for (const preset of pack.presets) {
       if (seen.has(preset.id)) continue;
+      if (!includeArchive && !isFlagshipPresetId(preset.id)) continue;
       seen.add(preset.id);
       const override = ENTRY_META[preset.id];
       entries.push({
@@ -297,6 +304,13 @@ export function listAtlasEntries(): AtlasEntry[] {
       });
     }
   }
+
+  // Sort curated flagship entries in canonical pedagogical order (1D → 2D → 2.5D → 2DV → 3D)
+  entries.sort((a, b) => {
+    const ia = FLAGSHIP_ORDER_INDEX.get(a.id) ?? 999;
+    const ib = FLAGSHIP_ORDER_INDEX.get(b.id) ?? 999;
+    return ia - ib;
+  });
 
   // Prepend user-saved custom presets from localStorage so they are immediately discoverable
   const userEntries: AtlasEntry[] = [];

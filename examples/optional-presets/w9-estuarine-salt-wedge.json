@@ -1,0 +1,219 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-estuarine-salt-wedge",
+  "name": "3D Estuarine Salt Wedge & Tidal Straining (SIPS)",
+  "description": "A 19.2 km × 15 m estuarine channel (12 sigma layers, GOTM k–ε vertical turbulence) driven simultaneously by freshwater river inflow at the western head (450 m³/s, 0 psu) and an M₂ ocean tide (0.7 m amplitude, 34 psu) at the eastern mouth. Displays two-layer estuarine gravitational circulation (fresh surface outflow over a dense saline bottom wedge) modulated by Strain-Induced Periodic Stratification (SIPS) across ebb and flood.",
+  "teaches": "Estuarine gravitational exchange flow (Hansen–Rattray) and tidal straining (Simpson SIPS): how baroclinic pressure gradients drive landward bottom salt intrusion while tidal shear stratifies on ebb and mixes on flood.",
+  "grid": {
+    "nx": 48,
+    "ny": 8,
+    "dx": 400,
+    "dy": 400,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 20,
+    "numSteps": 2400,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0,
+      "latitudeDeg": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.0025,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 15
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "tidalForcing": {
+    "mode": "harmonics",
+    "refLevelM": 0,
+    "constituents": [
+      {
+        "name": "M2",
+        "amplitudeM": 0.7,
+        "phaseDeg": 0,
+        "omegaRadS": 0.0001405189
+      }
+    ],
+    "edges": [
+      "east"
+    ]
+  },
+  "riverDischarges": [
+    {
+      "id": "estuary-head-river",
+      "name": "Estuary Head River",
+      "ix": 1,
+      "iy": 4,
+      "slowStartSec": 600,
+      "isOutflow": false,
+      "timesSec": [
+        0,
+        200000
+      ],
+      "flowM3S": [
+        450,
+        450
+      ],
+      "tracerConc": [
+        0,
+        0
+      ]
+    }
+  ],
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": true,
+    "horizontalViscosityNu": 2,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 2,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 15,
+      "layers": [],
+      "nz": 12,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "gotm_keps",
+      "nuV0": 0.0001,
+      "nuVMax": 0.02,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "salt_wedge",
+      "initialTempC": 15,
+      "initialSaltPsu": 34,
+      "saltStratDeltaPsu": 18,
+      "horizontalDiffusivityK": 1,
+      "advectionEnabled": true
+    }
+  }
+}

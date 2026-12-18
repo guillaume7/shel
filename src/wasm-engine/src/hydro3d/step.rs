@@ -281,7 +281,12 @@ impl<B: BulkFloat> Core3D<B> {
         let rigid_lid_zero_mean_pg = !s2.barotropic_coupling
             && matches!(
                 preset_name_lc.as_str(),
-                "verzicco_cylinder" | "tartinville_cylinder" | "lock_exchange" | "eady_channel"
+                "verzicco_cylinder"
+                    | "tartinville_cylinder"
+                    | "lock_exchange"
+                    | "eady_channel"
+                    | "coastal_upwelling"
+                    | "ekman_pumping"
             );
         let _ = sim_time;
 
@@ -847,6 +852,51 @@ impl<B: BulkFloat> Core3D<B> {
                 periodic_ns_2dv,
                 dt,
             );
+        }
+
+        // 2b-BC. Enforce strict impermeability (u_n = 0) on closed lateral walls in 3D rigid-lid runs
+        // (1D horizontally homogeneous Ekman/OWS Papa columns skip lateral wall blocking).
+        if !self.nh_enabled && rigid_lid_zero_mean_pg {
+            if !periodic_ew && !cfg.boundary_conditions.sides.west.is_open() {
+                for j in 0..ny {
+                    let iu = grid.idx_u(j, 0);
+                    let nzu = self.csr.u_col_nz[iu] as usize;
+                    let off = self.csr.u_col_offset[iu] as usize;
+                    for k in 0..nzu {
+                        self.u[off + k] = B::ZERO;
+                    }
+                }
+            }
+            if !periodic_ew && !cfg.boundary_conditions.sides.east.is_open() {
+                for j in 0..ny {
+                    let iu = grid.idx_u(j, nx);
+                    let nzu = self.csr.u_col_nz[iu] as usize;
+                    let off = self.csr.u_col_offset[iu] as usize;
+                    for k in 0..nzu {
+                        self.u[off + k] = B::ZERO;
+                    }
+                }
+            }
+            if !periodic_ns_2dv && !cfg.boundary_conditions.sides.south.is_open() {
+                for i in 0..nx {
+                    let iv = grid.idx_v(0, i);
+                    let nzv = self.csr.v_col_nz[iv] as usize;
+                    let off = self.csr.v_col_offset[iv] as usize;
+                    for k in 0..nzv {
+                        self.v[off + k] = B::ZERO;
+                    }
+                }
+            }
+            if !periodic_ns_2dv && !cfg.boundary_conditions.sides.north.is_open() {
+                for i in 0..nx {
+                    let iv = grid.idx_v(ny, i);
+                    let nzv = self.csr.v_col_nz[iv] as usize;
+                    let off = self.csr.v_col_offset[iv] as usize;
+                    for k in 0..nzv {
+                        self.v[off + k] = B::ZERO;
+                    }
+                }
+            }
         }
 
         if self.nh_enabled {

@@ -1,0 +1,170 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "fv-transcritical-bump",
+  "name": "FV-2: Transcritical Flow Over Submerged Bump",
+  "description": "Classical Goutal–Maurel transcritical channel benchmark: subcritical inflow accelerates to supercritical (Fr > 1) over a submerged Gaussian bump and transitions back through a crisp standing hydraulic jump.",
+  "teaches": "Subcritical-to-supercritical transition (Fr < 1 → Fr > 1) over bathymetry and standing hydraulic jump formation, illustrating hydrostatic well-balancing (Audusse reconstruction) against spurious topographic waves.",
+  "grid": {
+    "nx": 120,
+    "ny": 24,
+    "dx": 2,
+    "dy": 2,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 0.05,
+    "numSteps": 800,
+    "asselinNu": 0.1,
+    "integrator": "fv_hll"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": false,
+      "mode": "f_plane",
+      "f0": 0,
+      "beta": 0
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": true,
+    "hDry": 0.0001,
+    "hMin": 0,
+    "dragRampDepth": 0
+  },
+  "bathymetry": {
+    "preset": "bump",
+    "params": {
+      "depth0": 2,
+      "amp": 1.1,
+      "sigma": 18,
+      "x0": 120,
+      "y0": 24
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "uniform_jet",
+    "params": {
+      "u0": 2.2,
+      "v0": 0
+    }
+  },
+  "backgroundInflow": {
+    "enabled": true,
+    "u0": 2.2,
+    "v0": 0,
+    "geostrophicEta": false
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "stripe",
+    "params": {
+      "c0": 1,
+      "width": 16,
+      "x_offset": -60,
+      "y_offset": 0
+    }
+  },
+  "finiteVolume": {
+    "reconstruction": "muscl_minmod",
+    "wellBalanced": true,
+    "dryTolerance": 0.0001
+  }
+}

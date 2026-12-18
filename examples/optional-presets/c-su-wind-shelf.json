@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "c-su-wind-shelf",
+  "name": "C-SU: Wind-Driven Rotating Shelf",
+  "description": "Calibrated SHEL C-SU benchmark: northeastward wind stress (8, 8) m/s driving Ekman transport and inertial oscillations on a rotating 10 m shelf with Flather open boundaries.",
+  "teaches": "Depth-integrated Ekman transport (90° right of wind) superimposed with inertial oscillations (Tf = 2π/f), illustrating piecewise wind-drag Cd(|U10|) and horizontal Laplacian momentum diffusion.",
+  "grid": {
+    "nx": 37,
+    "ny": 37,
+    "dx": 20000,
+    "dy": 20000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 500,
+    "numSteps": 600,
+    "asselinNu": 0.1,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.8,
+    "rho0": 1033,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.000101,
+      "beta": 0,
+      "latitudeDeg": 43.83
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 100,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": true,
+      "scheme": "matlab_piecewise",
+      "uWind": 8,
+      "vWind": 8,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": true,
+    "sides": {
+      "north": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 10
+    }
+  },
+  "initialElevation": {
+    "preset": "gaussian",
+    "params": {
+      "amp": 0.01,
+      "sigma": 60000
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 1000,
+    "initPreset": "cylinder",
+    "params": {
+      "c0": 1,
+      "radius": 100000,
+      "x_offset": 0,
+      "y_offset": 0
+    }
+  }
+}

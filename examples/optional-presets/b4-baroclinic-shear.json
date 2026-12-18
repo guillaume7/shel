@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "b4-baroclinic-shear",
+  "name": "B4-3: Baroclinic Shear Jet (Mesoscale Eddies)",
+  "description": "Vertically sheared zonal jet (u₁ = +U, u₂ = −U) in thermal-wind balance with a tilted pycnocline and seeded wave perturbation, releasing internal available potential energy (APE) into crisp mesoscale baroclinic meanders and eddies via Beckers 5th-order U5/MP5 + 4th-order Kronecker Coriolis.",
+  "teaches": "Phillips-type baroclinic instability: how a vertically sheared jet in thermal-wind balance converts internal Available Potential Energy (APE) into mesoscale meanders and eddies when resolved with high-order U5/MP5 + Cor4 numerics.",
+  "grid": {
+    "nx": 96,
+    "ny": 48,
+    "dx": 2000,
+    "dy": 2000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 18,
+    "numSteps": 3200,
+    "asselinNu": 0.1,
+    "integrator": "rk2_heun"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 5,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "beckers_u5"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "matlab_piecewise",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "flather",
+        "tangentialRadiation": true,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 220
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "twoLayer": {
+    "enabled": true,
+    "rho1": 1025,
+    "rho2": 1028,
+    "upperLayerRestDepth": 60,
+    "interfacialDrag": 5e-7,
+    "initialInterfacePreset": "shear_jet",
+    "interfaceAmp": 1.5,
+    "interfaceSigma": 14000
+  }
+}

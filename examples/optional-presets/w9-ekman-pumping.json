@@ -1,0 +1,188 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-ekman-pumping",
+  "name": "3D Ekman Spiral, Pumping & Pycnocline Doming",
+  "description": "A 128 × 128 km stratified rotating basin (H = 160 m, 16 sigma layers, f₀ = 10⁻⁴ s⁻¹) forced by a spatially varying cyclonic wind-stress curl. Surface currents veer 45° to the right of the wind (3D Ekman spiral with GOTM k–ε), creating horizontal Ekman divergence that drives upward Ekman suction w_E = curl(τ)/(ρ₀ f₀) and domes the cold deep pycnocline toward the surface.",
+  "teaches": "3D Ekman boundary-layer spiral and interior Ekman pumping (w_E = (1/ρ₀) ∇ × (τ/f)): how wind-stress curl links the turbulent surface layer to deep pycnocline displacement and geostrophic gyre spin-up.",
+  "grid": {
+    "nx": 32,
+    "ny": 32,
+    "dx": 4000,
+    "dy": 4000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 90,
+    "numSteps": 1200,
+    "asselinNu": 0.1,
+    "integrator": "semi_implicit_adi"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1026,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": false,
+      "nu": 0,
+      "scheme": "laplacian_matlab"
+    },
+    "advection": {
+      "enabled": false,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "linear",
+      "linearDragR": 0.002,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": true,
+      "scheme": "constant_cd",
+      "uWind": 10,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "windPattern": {
+    "kind": "single_gyre_cosine",
+    "tau0": 0.14
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 160
+    }
+  },
+  "initialElevation": {
+    "preset": "flat",
+    "params": {
+      "eta0": 0
+    }
+  },
+  "initialVelocity": {
+    "preset": "zero",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": false,
+    "diffusivityK": 0,
+    "initPreset": "cylinder",
+    "params": {}
+  },
+  "stage2": {
+    "enabled": true,
+    "precisionMode": "mixed_f64_f32",
+    "csrActiveWaterPacking": true,
+    "barotropicCoupling": false,
+    "horizontalViscosityNu": 10,
+    "momentumAdvection3d": true,
+    "advectionOrder3d": 5,
+    "coriolisOrder3d": 4,
+    "verticalGrid": {
+      "kind": "sigma",
+      "domainDepthM": 160,
+      "layers": [],
+      "nz": 16,
+      "removeLandBottomLayers": true
+    },
+    "verticalMixing": {
+      "scheme": "gotm_keps",
+      "nuV0": 0.0001,
+      "nuVMax": 0.03,
+      "kvBg": 0.00001,
+      "implicitThomasVertical": true
+    },
+    "baroclinic3D": {
+      "enabled": true,
+      "eos": "unesco_1983",
+      "initial3dPreset": "ekman_pumping",
+      "initialTempC": 18,
+      "initialSaltPsu": 35,
+      "tempStratDeltaC": 8,
+      "pycnoclineDepthM": 45,
+      "pycnoclineWidthM": 15,
+      "horizontalDiffusivityK": 4,
+      "advectionEnabled": true
+    }
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w10-rhines-turbulence-jets",
+  "name": "2D Turbulence, Inverse Cascade & Rhines Zonal Jets",
+  "description": "Doubly periodic 2D β-plane turbulence box (128×128, 2560 km × 2560 km, H = 1000 m, β = 2×10⁻¹¹ m⁻¹s⁻¹) seeded with a random-phase mesoscale eddy sea (k ∈ [5, 10]) and biharmonic enstrophy dissipation. Small eddies merge upscale via the 2D inverse energy cascade until Rossby wave dispersion arrests growth at the Rhines scale L_β = √(U/β), self-organizing into alternating East–West zonal jets (Jupiter’s bands / Southern Ocean striations)—set β = 0 in Builder to compare with isotropic f-plane vortex condensation!",
+  "teaches": "2D geostrophic turbulence & β-zonostrophy (Kraichnan 1967; Rhines 1975; Vallis & Maltrud 1993): dual cascade (upscale kinetic energy, downscale enstrophy filaments) and anisotropic arrest into banded zonal jets at the Rhines scale L_β = √(U/β).",
+  "grid": {
+    "nx": 128,
+    "ny": 128,
+    "dx": 20000,
+    "dy": 20000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 45,
+    "numSteps": 6000,
+    "asselinNu": 0.08,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "beta_plane",
+      "f0": 0.0001,
+      "beta": 2e-11,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 200,
+      "scheme": "biharmonic"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "flat",
+    "params": {
+      "depth0": 1000
+    }
+  },
+  "initialElevation": {
+    "preset": "turbulent_eddies",
+    "params": {
+      "amp": 0.35,
+      "k_min": 5,
+      "k_max": 10,
+      "seed": 42
+    }
+  },
+  "initialVelocity": {
+    "preset": "geostrophic_gyre",
+    "params": {}
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 0,
+    "initPreset": "stripe",
+    "advectionScheme": "mp5",
+    "params": {
+      "c0": 1,
+      "width": 420000,
+      "horizontal": 1
+    }
+  }
+}

@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "shel-scenario/v1",
+  "id": "w9-topographic-rossby",
+  "name": "Topographic Rossby & Continental Shelf Waves",
+  "description": "Pure f-plane continental slope (β = 0, f₀ = 10⁻⁴ s⁻¹) shoaling linearly from 180 m offshore (south) to 26 m at the northern coast. Conservation of potential vorticity q = (ζ + f₀)/H produces an effective topographic β_T = (f₀/H) ∂H/∂y that propagates shelf waves strictly westward with shallow water to the right.",
+  "teaches": "Topographic potential vorticity gradients (β_T = f₀ s / H): how sloping bathymetry mimics Earth’s planetary β-effect on a flat f-plane, steering sub-inertial shelf waves along isobaths with shallow water on the right (NH).",
+  "grid": {
+    "nx": 96,
+    "ny": 48,
+    "dx": 4000,
+    "dy": 4000,
+    "xOrigin": 0,
+    "yOrigin": 0
+  },
+  "time": {
+    "dt": 20,
+    "numSteps": 3000,
+    "asselinNu": 0.08,
+    "integrator": "leapfrog_asselin"
+  },
+  "physics": {
+    "gravity": 9.81,
+    "rho0": 1025,
+    "coriolis": {
+      "enabled": true,
+      "mode": "f_plane",
+      "f0": 0.0001,
+      "beta": 0,
+      "latitudeDeg": 43.3
+    },
+    "viscosity": {
+      "enabled": true,
+      "nu": 15,
+      "scheme": "biharmonic"
+    },
+    "advection": {
+      "enabled": true,
+      "scheme": "centered_flux_matlab"
+    },
+    "bottomFriction": {
+      "scheme": "none",
+      "linearDragR": 0,
+      "roughnessLb": 0.01,
+      "karman": 0.4
+    },
+    "wind": {
+      "enabled": false,
+      "scheme": "constant_cd",
+      "uWind": 0,
+      "vWind": 0,
+      "rhoAir": 1.225
+    }
+  },
+  "boundaryConditions": {
+    "openBoundaryNumerics": "matlab",
+    "noslipWalls": false,
+    "sides": {
+      "north": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "south": {
+        "kind": "closed_freeslip",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "east": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      },
+      "west": {
+        "kind": "periodic",
+        "tangentialRadiation": false,
+        "sponge": {
+          "enabled": false,
+          "widthCells": 4,
+          "gamma": 0.05
+        },
+        "externalEta": {
+          "enabled": false,
+          "amplitude": 0.2,
+          "periodSec": 44714,
+          "phaseRad": 0
+        }
+      }
+    }
+  },
+  "wettingDrying": {
+    "enabled": false,
+    "hDry": 0.05,
+    "hMin": 0.0001,
+    "dragRampDepth": 0.25
+  },
+  "bathymetry": {
+    "preset": "sloping_beach",
+    "params": {
+      "depth0": 180,
+      "slope": 0.0008,
+      "along_y": 1,
+      "min_depth": 20
+    }
+  },
+  "initialElevation": {
+    "preset": "gaussian",
+    "params": {
+      "amp": 0.35,
+      "sigma": 24000,
+      "x0": 270000,
+      "y0": 120000
+    }
+  },
+  "initialVelocity": {
+    "preset": "geostrophic_gyre",
+    "params": {
+      "sigma": 24000
+    }
+  },
+  "tracer": {
+    "enabled": true,
+    "diffusivityK": 2,
+    "initPreset": "cylinder",
+    "advectionScheme": "mp5",
+    "params": {
+      "c0": 1,
+      "radius": 24000,
+      "x_offset": -78000,
+      "y_offset": -24000
+    }
+  }
+}

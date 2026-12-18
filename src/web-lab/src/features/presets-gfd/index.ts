@@ -44,3 +44,14 @@ export {
   registerGfdAtlasPresets,
   registerGfdPresets,
 } from './registerGfdPresets';
+export {
+  FLAGSHIP_ORDER_INDEX,
+  FLAGSHIP_PRESET_IDS,
+  FLAGSHIP_PRESET_ID_SET,
+  isFlagshipPresetId,
+  type FlagshipPresetId,
+} from './flagshipCatalog';
+export {
+  OPTIONAL_ARCHIVE_PRESETS,
+  getOptionalArchivePresetById,
+} from './optionalPresetArchive';
