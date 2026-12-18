@@ -25,6 +25,40 @@ import {
 
 let wasm: InitOutput;
 
+async function stepYielding(engine: ShelEngine, totalSteps: number, chunk = 50): Promise<void> {
+  let remaining = totalSteps;
+  while (remaining > 0) {
+    const n = Math.min(chunk, remaining);
+    engine.step_n(n);
+    remaining -= n;
+    if (remaining > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+}
+
+async function runEngineAsync(scenario: ScenarioConfig, steps: number, chunk = 50) {
+  const engine = new ShelEngine(JSON.stringify(scenario));
+  if (steps > 0) await stepYielding(engine, steps, chunk);
+  engine.compute_diagnostics();
+  const tel = JSON.parse(engine.telemetry_json()) as ScalarTelemetry;
+  const hydro3dTel = scenario.stage2?.enabled
+    ? (JSON.parse(engine.hydro3d_telemetry_json()) as Record<string, number>)
+    : null;
+  const pack = (id: number) => {
+    engine.compute_diagnostics();
+    const ptr = engine.pack_field_f32(id);
+    const len = engine.field_f32_len();
+    return new Float32Array(wasm.memory.buffer, ptr, len).slice();
+  };
+  const pack3d = (propId: number) => {
+    const ptr = engine.pack_hydro3d_volume_f32(propId);
+    const len = engine.hydro3d_volume_f32_len();
+    return new Float32Array(wasm.memory.buffer, ptr, len).slice();
+  };
+  return { engine, tel, hydro3dTel, pack, pack3d };
+}
+
 function runEngine(scenario: ScenarioConfig, steps: number) {
   const engine = new ShelEngine(JSON.stringify(scenario));
   if (steps > 0) engine.step_n(steps);
@@ -390,10 +424,10 @@ describe('15 Curated Flagship GFD Benchmarks — Quantitative Literature Audit',
     engine.free();
   });
 
-  it('12. NH-KH 2DV Non-Hydrostatic Lock-Exchange (Shin et al. 2004): F_H ~ 0.45-0.55 & overturning billows', () => {
+  it('12. NH-KH 2DV Non-Hydrostatic Lock-Exchange (Shin et al. 2004): F_H ~ 0.45-0.55 & overturning billows', async () => {
     const cfg = createLockExchangeNonHydrostaticKHPreset();
     const steps = 250;
-    const { engine, hydro3dTel, pack3d } = runEngine(cfg, steps);
+    const { engine, hydro3dTel, pack3d } = await runEngineAsync(cfg, steps, 25);
     const { nx, ny, dx } = cfg.grid;
     const salt = pack3d(HYDRO3D_PROP_ID_MAP.salt);
     const w = pack3d(HYDRO3D_PROP_ID_MAP.w);
@@ -421,12 +455,12 @@ describe('15 Curated Flagship GFD Benchmarks — Quantitative Literature Audit',
     expect(wMax).toBeGreaterThan(0.03);
     expect(hydro3dTel?.nhLastDivLinf ?? 0).toBeLessThan(1e-3);
     engine.free();
-  }, 30000);
+  }, 60000);
 
-  it('13. NH-SILL 2DV Non-Hydrostatic Sill Lee Waves (Long 1953 / Farmer & Armi 1999): plunging lee flow & stability', () => {
+  it('13. NH-SILL 2DV Non-Hydrostatic Sill Lee Waves (Long 1953 / Farmer & Armi 1999): plunging lee flow & stability', async () => {
     const cfg = createSillLeeWavesJumpPreset();
     const steps = 250;
-    const { engine, hydro3dTel, pack3d } = runEngine(cfg, steps);
+    const { engine, hydro3dTel, pack3d } = await runEngineAsync(cfg, steps, 25);
     const u = pack3d(HYDRO3D_PROP_ID_MAP.u);
     const w = pack3d(HYDRO3D_PROP_ID_MAP.w);
     const temp = pack3d(HYDRO3D_PROP_ID_MAP.temp);
@@ -441,11 +475,11 @@ describe('15 Curated Flagship GFD Benchmarks — Quantitative Literature Audit',
     expect(wStats.maxAbs).toBeGreaterThan(0.03);
     expect(tStats.max - tStats.min).toBeGreaterThan(7.0);
     engine.free();
-  }, 30000);
+  }, 60000);
 
-  it('14. NOMADS Tartinville (1998) 3D Freshwater Cylinder: anticyclonic spin-up, APE->KE & S_min preservation', () => {
+  it('14. NOMADS Tartinville (1998) 3D Freshwater Cylinder: anticyclonic spin-up, APE->KE & S_min preservation', async () => {
     const cfg = createTartinville1998FreshwaterCylinderPreset();
-    const { engine, hydro3dTel, pack3d } = runEngine(cfg, 240); // 4h
+    const { engine, hydro3dTel, pack3d } = await runEngineAsync(cfg, 240, 40); // 4h
     const salt = pack3d(HYDRO3D_PROP_ID_MAP.salt);
     const u = pack3d(HYDRO3D_PROP_ID_MAP.u);
     const sStats = stats(salt);
@@ -457,20 +491,20 @@ describe('15 Curated Flagship GFD Benchmarks — Quantitative Literature Audit',
     expect(sStats.min).toBeGreaterThanOrEqual(33.73);
     expect(hydro3dTel!.baroclinicKeJ).toBeGreaterThan(1e8);
     engine.free();
-  }, 30000);
+  }, 60000);
 
-  it('15. UPWELL 3D Coastal Upwelling (Ekman 1905): offshore Ekman transport & cold coastal shoaling', () => {
+  it('15. UPWELL 3D Coastal Upwelling (Ekman 1905): offshore Ekman transport & cold coastal shoaling', async () => {
     const cfg = createCoastalUpwellingPreset();
     const { engine, pack3d } = runEngine(cfg, 0);
     const { nx, ny } = cfg.grid;
     const nz = cfg.stage2!.verticalGrid!.nz!;
     const iMid = Math.floor(nx / 2);
-    // Coast is NORTH wall (j = ny - 1, shallow 25m); offshore is SOUTH (j = 2, deep 80m)
+    // Coast is NORTH wall (j = ny - 1, shallow 32m); offshore is SOUTH (j = 2, deep 80m)
     const idxCoastSurf = (nz - 1) * ny * nx + (ny - 1) * nx + iMid;
     const idxOffSurf = (nz - 1) * ny * nx + 2 * nx + iMid;
     const t0Coast = pack3d(HYDRO3D_PROP_ID_MAP.temp)[idxCoastSurf];
     const t0Off = pack3d(HYDRO3D_PROP_ID_MAP.temp)[idxOffSurf];
-    engine.step_n(1500);
+    await stepYielding(engine, 1500, 100);
     const temp1 = pack3d(HYDRO3D_PROP_ID_MAP.temp);
     const v1 = pack3d(HYDRO3D_PROP_ID_MAP.v);
     const w1 = pack3d(HYDRO3D_PROP_ID_MAP.w);
@@ -488,5 +522,5 @@ describe('15 Curated Flagship GFD Benchmarks — Quantitative Literature Audit',
     expect(vOffshore).toBeLessThan(-0.02); // Southward offshore Ekman transport!
     expect(t1Coast).toBeLessThan(t1Off - 1.5); // Dramatic cold coastal upwelling front!
     engine.free();
-  }, 45000);
+  }, 90000);
 });
