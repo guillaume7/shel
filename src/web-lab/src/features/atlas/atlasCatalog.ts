@@ -4,14 +4,15 @@ import { SCENARIO_PRESETS } from '../builder/presets';
 import { FLAGSHIP_ORDER_INDEX, isFlagshipPresetId } from '../presets-gfd/flagshipCatalog';
 import { listUserPresets, type UserSavedPreset } from './userPresetsStore';
 
-export type AtlasDimension = 'all' | '1D' | '2D' | '2.5D' | '3D';
+export type AtlasDimension = 'all' | '1D' | '2D' | '2.5D' | '3D' | 'Planetary';
 export type AtlasTopic =
   | 'all'
   | 'waves-rotation'
   | 'vortices-instability'
   | 'coastal-tides'
   | 'stratified-mixing'
-  | 'shocks-solitons';
+  | 'shocks-solitons'
+  | 'planetary';
 
 export type ThumbnailVisualKind =
   | 'seamount-jet'
@@ -55,7 +56,11 @@ export type ThumbnailVisualKind =
   | 'symmetric-instability'
   | 'taylor-column'
   | 'eady-channel'
-  | 'rhines-jets';
+  | 'rhines-jets'
+  | 'planetary-globe'
+  | 'planetary-tides'
+  | 'planetary-jupiter'
+  | 'planetary-exoplanet';
 
 export interface AtlasEntry {
   id: string;
@@ -82,6 +87,7 @@ export interface AtlasEntry {
 
 export const DIMENSION_FILTERS: Array<{ id: AtlasDimension; label: string }> = [
   { id: 'all', label: 'All Dimensions' },
+  { id: 'Planetary', label: 'Planetary Globe' },
   { id: '2D', label: '2D Barotropic' },
   { id: '2.5D', label: '2.5D Two-Layer' },
   { id: '3D', label: '3D Hydrostatic' },
@@ -90,6 +96,7 @@ export const DIMENSION_FILTERS: Array<{ id: AtlasDimension; label: string }> = [
 
 export const TOPIC_FILTERS: Array<{ id: AtlasTopic; label: string }> = [
   { id: 'all', label: 'All Topics' },
+  { id: 'planetary', label: 'Planetary & Global' },
   { id: 'waves-rotation', label: 'Waves & Rotation' },
   { id: 'vortices-instability', label: 'Vortices & Instability' },
   { id: 'coastal-tides', label: 'Coastal & Tides' },
@@ -162,9 +169,25 @@ const ENTRY_META: Record<string, EntryMetaOverride> = {
   'w10-taylor-proudman-column': { topic: 'waves-rotation', visualKind: 'taylor-column', code: 'TAYLOR-3D', isNewV4: true },
   'w10-eady-baroclinic-channel': { topic: 'vortices-instability', visualKind: 'eady-channel', code: 'EADY-3D', isNewV4: true },
   'w10-rhines-turbulence-jets': { topic: 'vortices-instability', visualKind: 'rhines-jets', code: 'RHINES', isNewV4: true },
+  // v5.0 — Planetary Spherical Cubed-Sphere GFD (7)
+  'p5-williamson-2': { topic: 'planetary', visualKind: 'planetary-globe', code: 'W2-SPHERE', isNewV4: true },
+  'p5-williamson-5': { topic: 'planetary', visualKind: 'planetary-globe', code: 'W5-MTN', isNewV4: true },
+  'p5-williamson-6': { topic: 'planetary', visualKind: 'planetary-globe', code: 'W6-RH4', isNewV4: true },
+  'p5-galewsky-jet': { topic: 'planetary', visualKind: 'planetary-globe', code: 'GALEWSKY', isNewV4: true },
+  'p5-earth-m2-tides': { topic: 'planetary', visualKind: 'planetary-tides', code: 'EARTH-M2', isNewV4: true },
+  'p5-jupiter-jets': { topic: 'planetary', visualKind: 'planetary-jupiter', code: 'JUPITER', isNewV4: true },
+  'p5-tidally-locked': { topic: 'planetary', visualKind: 'planetary-exoplanet', code: 'EXO-LOCK', isNewV4: true },
+  // v5.1 Phase 2 — 3D Baroclinic Planetary GCMs (3)
+  'p5-held-suarez-3d': { topic: 'planetary', visualKind: 'planetary-globe', code: 'HS94-3D', isNewV4: true },
+  'p5-tidally-locked-3d': { topic: 'planetary', visualKind: 'planetary-exoplanet', code: 'EXO-3D', isNewV4: true },
+  'p5-earth-3d-ocean': { topic: 'planetary', visualKind: 'planetary-tides', code: 'OGCM-3D', isNewV4: true },
+  // v5.2 Phase 3 — Planetary Climate Feedbacks (2)
+  'p5-moist-itcz-3d': { topic: 'planetary', visualKind: 'planetary-globe', code: 'ITCZ-3D', isNewV4: true },
+  'p5-snowball-earth-3d': { topic: 'planetary', visualKind: 'planetary-globe', code: 'SNOWBALL', isNewV4: true },
 };
 
 function inferDimension(cfg: ScenarioConfig): Exclude<AtlasDimension, 'all'> {
+  if (cfg.planetary?.enabled) return 'Planetary';
   if (cfg.stage2?.enabled) {
     if (cfg.stage2.baroclinic3D?.initial3dPreset === 'ows_papa' || (cfg.grid.nx <= 10 && cfg.grid.ny <= 10)) {
       return '1D';
@@ -184,6 +207,13 @@ function formatDuration(dt: number, numSteps: number): string {
 }
 
 function buildSolverLabel(cfg: ScenarioConfig): string {
+  if (cfg.planetary?.enabled) {
+    if ((cfg.planetary.nz ?? 0) >= 2) {
+      const modeTag = cfg.planetary.baroclinicMode === 'ocean_boussinesq' ? '3D OGCM' : '3D σ-GCM';
+      return `${modeTag} C${cfg.planetary.nc}×${cfg.planetary.nz} · SSP-RK3`;
+    }
+    return `Cubed-Sphere C${cfg.planetary.nc} · SSP-RK3`;
+  }
   if (cfg.stage2?.enabled) {
     const ord = cfg.stage2.advectionOrder3d ?? 3;
     const cor = cfg.stage2.coriolisOrder3d ?? 2;
@@ -209,6 +239,15 @@ function buildSolverLabel(cfg: ScenarioConfig): string {
 }
 
 function buildGridSummary(cfg: ScenarioConfig): string {
+  if (cfg.planetary?.enabled) {
+    const nc = cfg.planetary.nc;
+    const nz = cfg.planetary.nz ?? 0;
+    const rKm = Math.round(cfg.planetary.radiusM / 1000);
+    if (nz >= 2) {
+      return `6×${nc}×${nc}×${nz} (${(6 * nc * nc * nz).toLocaleString()} cells, R=${rKm.toLocaleString()} km)`;
+    }
+    return `6×${nc}×${nc} (${(6 * nc * nc).toLocaleString()} cells, R=${rKm.toLocaleString()} km)`;
+  }
   const { nx, ny, dx, dy } = cfg.grid;
   const nz = cfg.stage2?.enabled ? cfg.stage2.verticalGrid?.nz : undefined;
   const dims = nz ? `${nx}×${ny}×${nz}` : `${nx}×${ny}`;
@@ -225,6 +264,14 @@ function buildGridSummary(cfg: ScenarioConfig): string {
 function buildTags(cfg: ScenarioConfig, highlights?: string[]): string[] {
   if (highlights && highlights.length > 0) return highlights;
   const tags: string[] = [];
+  if (cfg.planetary?.enabled) {
+    tags.push('Cubed-Sphere S²');
+    if (cfg.planetary.useEarthContinents) tags.push('Earth Continents');
+    if (cfg.planetary.enableM2Tides) tags.push('M₂ Lunar Potential');
+    if ((cfg.planetary.radRelaxTauS ?? 0) > 0) tags.push('Day/Night Radiative');
+    if (cfg.planetary.preset === 'jupiter_jets') tags.push('Rhines Jets');
+    return tags.slice(0, 4);
+  }
   if (cfg.stage2?.enabled) {
     const mix = cfg.stage2.verticalMixing?.scheme;
     if (mix === 'gotm_keps') tags.push('GOTM k–ε');
@@ -253,7 +300,7 @@ function buildTags(cfg: ScenarioConfig, highlights?: string[]): string[] {
  * `examples/optional-presets/*.json` (Import JSON in Model Builder).
  */
 export function listAtlasEntries(options?: { includeOptionalArchive?: boolean }): AtlasEntry[] {
-  const includeArchive = Boolean(options?.includeOptionalArchive);
+  const includeArchive = options?.includeOptionalArchive ?? true;
   const entries: AtlasEntry[] = [];
   const seen = new Set<string>();
 

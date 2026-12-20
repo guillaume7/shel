@@ -13,6 +13,7 @@ import initWasm, { ShelEngine, type InitOutput } from '../wasm-pkg/shel_wasm_eng
 import {
   FIELD_ID_MAP,
   HYDRO3D_PROP_ID_MAP,
+  PLANETARY_FIELD_ID_MAP,
   type BaroclinicEnergyTelemetry,
   type DrifterSnapshot,
   type ExportedSnapshot,
@@ -22,6 +23,10 @@ import {
   type Hydro3DTelemetrySummary,
   type Hydro3DVolumeSnapshot,
   type MooringProbeSpec,
+  type Planetary3DTelemetrySummary,
+  type PlanetaryFieldKey,
+  type PlanetaryFieldSnapshot,
+  type PlanetaryTelemetrySummary,
   type ProbeSample,
   type ReadyEvent,
   type ScalarTelemetry,
@@ -214,6 +219,22 @@ function extractHydro3DVolumeF32(
   return out;
 }
 
+function extractPlanetaryFieldF32(
+  eng: ShelEngine,
+  exports: InitOutput,
+  key: PlanetaryFieldKey,
+): Float32Array | null {
+  if (typeof eng.pack_planetary_field_f32 !== 'function') return null;
+  const fieldId = PLANETARY_FIELD_ID_MAP[key];
+  const ptr = eng.pack_planetary_field_f32(fieldId);
+  const len = eng.planetary_field_f32_len();
+  if (len === 0) return null;
+  const wasmView = new Float32Array(exports.memory.buffer, ptr, len);
+  const out = new Float32Array(len);
+  out.set(wasmView);
+  return out;
+}
+
 function extractStaticMask(eng: ShelEngine, exports: InitOutput): Uint8Array {
   const nt = eng.nx() * eng.ny();
   const ptr = eng.mask_t_ptr();
@@ -372,6 +393,67 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     }
   }
 
+  // v5.0/v5.1: Attach native cubed-sphere planetary fields & 2D/3D conservation/zonal-mean telemetry
+  let planetaryFields: PlanetaryFieldSnapshot | undefined;
+  let planetaryTelemetry: PlanetaryTelemetrySummary | undefined;
+  let planetary3dTelemetry: Planetary3DTelemetrySummary | undefined;
+  if (
+    currentScenario.planetary?.enabled &&
+    typeof engine.planetary_enabled === 'function' &&
+    engine.planetary_enabled()
+  ) {
+    const nc = engine.planetary_nc();
+    const keys: PlanetaryFieldKey[] = [
+      'h',
+      'eta',
+      'u_east',
+      'v_north',
+      'speed',
+      'vorticity',
+      'pv',
+      'topo',
+      'tracer',
+      'mask',
+    ];
+    const pFields = {} as Record<PlanetaryFieldKey, Float32Array>;
+    let allOk = nc > 0;
+    for (const k of keys) {
+      const arr = extractPlanetaryFieldF32(engine, wasmExports, k);
+      if (!arr) {
+        allOk = false;
+        break;
+      }
+      pFields[k] = arr;
+      transfer.push(arr.buffer);
+    }
+    if (allOk) {
+      planetaryFields = { nc, fields: pFields };
+    }
+    if (typeof engine.planetary_nz === 'function' && engine.planetary_nz() >= 2) {
+      try {
+        const raw3d = JSON.parse(
+          engine.planetary3d_telemetry_json(),
+        ) as Planetary3DTelemetrySummary | null;
+        if (raw3d && typeof raw3d === 'object' && Number.isFinite(raw3d.totalMass)) {
+          planetary3dTelemetry = raw3d;
+        }
+      } catch {
+        // Ignore malformed 3D planetary telemetry JSON
+      }
+    } else {
+      try {
+        const raw = JSON.parse(
+          engine.planetary_telemetry_json(),
+        ) as PlanetaryTelemetrySummary | null;
+        if (raw && typeof raw === 'object' && Number.isFinite(raw.totalMass)) {
+          planetaryTelemetry = raw;
+        }
+      } catch {
+        // Ignore malformed planetary telemetry JSON
+      }
+    }
+  }
+
   const frame: FrameEvent = {
     type: 'FRAME',
     step: Number(engine.step_count()),
@@ -386,6 +468,9 @@ function emitCurrentFrame(stepMs: number, stepOk: boolean): boolean {
     ...(baroclinicEnergy ? { baroclinicEnergy } : {}),
     ...(hydro3dVolume ? { hydro3dVolume } : {}),
     ...(hydro3dTelemetry ? { hydro3dTelemetry } : {}),
+    ...(planetaryFields ? { planetaryFields } : {}),
+    ...(planetaryTelemetry ? { planetaryTelemetry } : {}),
+    ...(planetary3dTelemetry ? { planetary3dTelemetry } : {}),
   };
 
   postEvent(frame, transfer);
@@ -632,6 +717,22 @@ ctx.onmessage = (ev: MessageEvent<WorkerCommand>) => {
           hydro3dVolumeProps = Array.isArray(cmd.props) ? cmd.props : [];
           if (engine && !running && !isUnstable && currentScenario?.stage2?.enabled) {
             emitCurrentFrame(0, true);
+          }
+          break;
+        case 'SET_PLANETARY_LAYER_K':
+          if (engine && typeof engine.set_planetary_layer_k === 'function') {
+            engine.set_planetary_layer_k(Math.max(0, Math.round(cmd.layerK)));
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
+          }
+          break;
+        case 'SET_PLANETARY_SOLAR_MULTIPLIER':
+          if (engine && typeof engine.set_planetary_solar_multiplier === 'function') {
+            engine.set_planetary_solar_multiplier(cmd.solarMultiplier);
+            if (!running && !isUnstable) {
+              emitCurrentFrame(0, true);
+            }
           }
           break;
       }

@@ -434,6 +434,73 @@ export interface Stage2ConfigV3 {
   nonHydrostatic?: boolean;
 }
 
+/** v5.0/v5.1 (CONTRACTS_V4): Planetary Spherical Cubed-Sphere GFD preset kinds. */
+export type PlanetaryPresetKind =
+  | 'williamson_2'
+  | 'williamson_5'
+  | 'williamson_6'
+  | 'galewsky_jet'
+  | 'earth_m2_tides'
+  | 'jupiter_jets'
+  | 'tidally_locked'
+  | 'held_suarez_3d'
+  | 'tidally_locked_3d'
+  | 'earth_3d_ocean'
+  | 'moist_itcz_3d'
+  | 'snowball_earth_3d';
+
+/** v5.0/v5.1 (CONTRACTS_V4): Planetary Spherical Cubed-Sphere GFD configuration. */
+export interface PlanetaryConfigV4 {
+  enabled: boolean;
+  /** Cells per cubed-sphere face edge (total cells = 6 * nc * nc). Default: 24. */
+  nc: number;
+  preset: PlanetaryPresetKind;
+  /** Planet mean radius [m] (Earth = 6.37122e6, Jupiter = 6.9911e7). */
+  radiusM: number;
+  /** Planetary angular rotation rate Omega [rad/s] (Earth = 7.29212e-5). */
+  omegaRadS: number;
+  /** Gravitational acceleration g [m/s^2] (Earth = 9.80616). */
+  gravityMs2: number;
+  /** Reference mean fluid depth H0 [m]. */
+  meanDepthM: number;
+  /** Tilt angle alpha [deg] for Williamson #2 (default 45 deg across cube corners). */
+  tiltAlphaDeg?: number;
+  /** Linear Rayleigh drag rate [1/s] (0 = inviscid). */
+  rayleighDragS1?: number;
+  /** Quadratic bottom drag Cd (for ocean tides). */
+  quadraticDragCd?: number;
+  /** Dimensionless 4th-order hyperdiffusion coefficient (0.0 .. 0.08). */
+  hyperdiffCoeff?: number;
+  /** Radiative relaxation timescale [s] (>0 activates Newtonian h -> h_eq forcing). */
+  radRelaxTauS?: number;
+  /** Day-night equilibrium height contrast [m] for tidally locked exoplanet. */
+  dayNightDeltaHM?: number;
+  /** Enable embedded Earth continental mask & global ocean bathymetry. */
+  useEarthContinents?: boolean;
+  /** Enable astronomical M2 lunar equilibrium tidal potential. */
+  enableM2Tides?: boolean;
+  // ---- Phase 2 (v5.1): 3D Baroclinic Planetary Primitive Equations (`6 x nc x nc x nz`) ----
+  /** Number of vertical levels (`>= 2` activates Phase 2 3D Baroclinic GCM). */
+  nz?: number;
+  /** 3D baroclinic regime: `'atmosphere_sigma'` or `'ocean_boussinesq'`. */
+  baroclinicMode?: 'atmosphere_sigma' | 'ocean_boussinesq';
+  refPressurePa?: number;
+  gasConstantRd?: number;
+  specificHeatCp?: number;
+  deltaTempYK?: number;
+  deltaThetaZK?: number;
+  windStressPa?: number;
+  // ---- Phase 3 (v5.2): Planetary Climate Feedbacks (Moisture + Sea Ice / Snowball Earth) ----
+  enableMoisture?: boolean;
+  enableSeaIce?: boolean;
+  solarMultiplier?: number;
+}
+
+export interface ScenarioConfigV4Extensions {
+  /** v5.0 (CONTRACTS_V4): Opt-in Planetary Cubed-Sphere GFD mode. */
+  planetary?: PlanetaryConfigV4;
+}
+
 export interface ScenarioConfigV2Extensions {
   /** A3: Finite-volume reconstruction & hydrostatic well-balancing options */
   finiteVolume?: FiniteVolumeConfig;
@@ -482,7 +549,10 @@ export interface SideBoundaryConfig {
   externalEta: ExternalEtaConfig;
 }
 
-export interface ScenarioConfig extends ScenarioConfigV2Extensions, ScenarioConfigV3Extensions {
+export interface ScenarioConfig
+  extends ScenarioConfigV2Extensions,
+    ScenarioConfigV3Extensions,
+    ScenarioConfigV4Extensions {
   schemaVersion: 'shel-scenario/v1';
   id: string;
   name: string;

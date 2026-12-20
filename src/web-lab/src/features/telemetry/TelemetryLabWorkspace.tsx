@@ -34,6 +34,7 @@ import {
   type PerturbToolSettings,
 } from '../drifters-perturb';
 import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
+import { Globe3DViewport, MeridionalSlicePanel, ZonalMeanPanel } from '../planetary';
 import { GfdTheoryBadge } from '../presets-gfd';
 import { ForceBalanceDrawer } from '../rhs-inspector';
 import type {
@@ -106,6 +107,44 @@ export function TelemetryLabWorkspace({
 }: TelemetryLabWorkspaceProps) {
   const is2dvTank = Boolean(scenario.stage2?.enabled && scenario.grid.ny <= 8);
   const is3dCsr = Boolean(scenario.stage2?.enabled);
+  const isPlanetary = Boolean(scenario.planetary?.enabled);
+  const isPlanetary3D = Boolean(scenario.planetary?.enabled && (scenario.planetary.nz ?? 0) >= 2);
+  const [planetaryLayerK, setPlanetaryLayerK] = useState<number>(() =>
+    scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ? 0 : 1,
+  );
+  const [planetarySolarMult, setPlanetarySolarMult] = useState<number>(
+    () => scenario.planetary?.solarMultiplier ?? 1.0,
+  );
+
+  useEffect(() => {
+    setPlanetaryLayerK(scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ? 0 : 1);
+    setPlanetarySolarMult(scenario.planetary?.solarMultiplier ?? 1.0);
+  }, [scenario.id, scenario.planetary?.baroclinicMode, scenario.planetary?.solarMultiplier]);
+
+  const handleChangePlanetaryLayerK = useCallback(
+    (k: number) => {
+      setPlanetaryLayerK(k);
+      const clientWithCmd = workerClient as SimWorkerClient & {
+        postCommand?: (cmd: WorkerCommandV2) => void;
+      };
+      clientWithCmd.postCommand?.({ type: 'SET_PLANETARY_LAYER_K', layerK: k });
+    },
+    [workerClient],
+  );
+
+  const handleChangePlanetarySolar = useCallback(
+    (s: number) => {
+      setPlanetarySolarMult(s);
+      const clientWithCmd = workerClient as SimWorkerClient & {
+        postCommand?: (cmd: WorkerCommandV2) => void;
+      };
+      clientWithCmd.postCommand?.({
+        type: 'SET_PLANETARY_SOLAR_MULTIPLIER',
+        solarMultiplier: s,
+      });
+    },
+    [workerClient],
+  );
   const [layout, setLayout] = useState<WorkspaceLayout>(() => (is2dvTank ? '2d' : 'split'));
   const [activeDrawer, setActiveDrawer] = useState<ActiveSideDrawer>('none');
   const [analysisMenuOpen, setAnalysisMenuOpen] = useState<boolean>(false);
@@ -1123,40 +1162,62 @@ export function TelemetryLabWorkspace({
             </div>
 
             <div data-shel-handle="telemetry.surface3d" className="min-h-[380px] overflow-hidden xl:col-span-5 xl:row-span-7">
-              <Surface3DViewport
-                nx={gridState.nx}
-                ny={gridState.ny}
-                dx={gridState.dx}
-                dy={gridState.dy}
-                bathymetry={gridState.bathymetry}
-                staticMask={gridState.staticMask}
-                frame={displayedFrame}
-                activeField={active3DField}
-                onChangeField={setActive3DField}
-                onOpenLexicon={onOpenLexicon}
-                twoLayer={scenario.twoLayer ?? null}
-                onVectorOverlayChange={setVector3DActive}
-                stage2Enabled={Boolean(scenario.stage2?.enabled)}
-                hydro3dColorProp={hydro3d3DColorProp}
-                onChangeHydro3DColorProp={setHydro3d3DColorProp}
-                hydro3dIsoProp={hydro3d3DIsoProp}
-                onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
-                hydro3dLayerK={hydro3dLayerK}
-                sharedTransect={sharedTransect}
-                onChangeTransect={setSharedTransect}
-              />
+              {isPlanetary && scenario.planetary ? (
+                <Globe3DViewport
+                  planetary={scenario.planetary}
+                  frame={displayedFrame}
+                  layerK={planetaryLayerK}
+                  levelLabels={displayedFrame?.planetary3dTelemetry?.levelLabels}
+                  onChangeLayerK={isPlanetary3D ? handleChangePlanetaryLayerK : undefined}
+                />
+              ) : (
+                <Surface3DViewport
+                  nx={gridState.nx}
+                  ny={gridState.ny}
+                  dx={gridState.dx}
+                  dy={gridState.dy}
+                  bathymetry={gridState.bathymetry}
+                  staticMask={gridState.staticMask}
+                  frame={displayedFrame}
+                  activeField={active3DField}
+                  onChangeField={setActive3DField}
+                  onOpenLexicon={onOpenLexicon}
+                  twoLayer={scenario.twoLayer ?? null}
+                  onVectorOverlayChange={setVector3DActive}
+                  stage2Enabled={Boolean(scenario.stage2?.enabled)}
+                  hydro3dColorProp={hydro3d3DColorProp}
+                  onChangeHydro3DColorProp={setHydro3d3DColorProp}
+                  hydro3dIsoProp={hydro3d3DIsoProp}
+                  onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
+                  hydro3dLayerK={hydro3dLayerK}
+                  sharedTransect={sharedTransect}
+                  onChangeTransect={setSharedTransect}
+                />
+              )}
             </div>
 
             <div data-shel-handle="telemetry.charts" className="min-h-[280px] xl:col-span-12 xl:row-span-5">
-              <TimeSeriesDashboard
-                history={historyRef.current}
-                historyVersion={historyVersion}
-                latestFrame={displayedFrame}
-                probes={probes}
-                onAddDefaultProbe={handleAddDefaultProbe}
-                onRemoveProbe={handleRemoveProbe}
-                onOpenLexicon={onOpenLexicon}
-              />
+              {isPlanetary3D ? (
+                <MeridionalSlicePanel
+                  telemetry={displayedFrame?.planetary3dTelemetry ?? null}
+                  activeLayerK={planetaryLayerK}
+                  onSelectLayerK={handleChangePlanetaryLayerK}
+                  solarMultiplier={planetarySolarMult}
+                  onChangeSolarMultiplier={handleChangePlanetarySolar}
+                />
+              ) : isPlanetary ? (
+                <ZonalMeanPanel telemetry={displayedFrame?.planetaryTelemetry ?? null} />
+              ) : (
+                <TimeSeriesDashboard
+                  history={historyRef.current}
+                  historyVersion={historyVersion}
+                  latestFrame={displayedFrame}
+                  probes={probes}
+                  onAddDefaultProbe={handleAddDefaultProbe}
+                  onRemoveProbe={handleRemoveProbe}
+                  onOpenLexicon={onOpenLexicon}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1219,28 +1280,38 @@ export function TelemetryLabWorkspace({
         {layout === '3d' && (
           <div className="flex h-full min-h-[540px] flex-col gap-2.5">
             <div className="min-h-[420px] flex-1">
-              <Surface3DViewport
-                nx={gridState.nx}
-                ny={gridState.ny}
-                dx={gridState.dx}
-                dy={gridState.dy}
-                bathymetry={gridState.bathymetry}
-                staticMask={gridState.staticMask}
-                frame={displayedFrame}
-                activeField={active3DField}
-                onChangeField={setActive3DField}
-                onOpenLexicon={onOpenLexicon}
-                twoLayer={scenario.twoLayer ?? null}
-                onVectorOverlayChange={setVector3DActive}
-                stage2Enabled={Boolean(scenario.stage2?.enabled)}
-                hydro3dColorProp={hydro3d3DColorProp}
-                onChangeHydro3DColorProp={setHydro3d3DColorProp}
-                hydro3dIsoProp={hydro3d3DIsoProp}
-                onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
-                hydro3dLayerK={hydro3dLayerK}
-                sharedTransect={sharedTransect}
-                onChangeTransect={setSharedTransect}
-              />
+              {isPlanetary && scenario.planetary ? (
+                <Globe3DViewport
+                  planetary={scenario.planetary}
+                  frame={displayedFrame}
+                  layerK={planetaryLayerK}
+                  levelLabels={displayedFrame?.planetary3dTelemetry?.levelLabels}
+                  onChangeLayerK={isPlanetary3D ? handleChangePlanetaryLayerK : undefined}
+                />
+              ) : (
+                <Surface3DViewport
+                  nx={gridState.nx}
+                  ny={gridState.ny}
+                  dx={gridState.dx}
+                  dy={gridState.dy}
+                  bathymetry={gridState.bathymetry}
+                  staticMask={gridState.staticMask}
+                  frame={displayedFrame}
+                  activeField={active3DField}
+                  onChangeField={setActive3DField}
+                  onOpenLexicon={onOpenLexicon}
+                  twoLayer={scenario.twoLayer ?? null}
+                  onVectorOverlayChange={setVector3DActive}
+                  stage2Enabled={Boolean(scenario.stage2?.enabled)}
+                  hydro3dColorProp={hydro3d3DColorProp}
+                  onChangeHydro3DColorProp={setHydro3d3DColorProp}
+                  hydro3dIsoProp={hydro3d3DIsoProp}
+                  onChangeHydro3DIsoProp={setHydro3d3DIsoProp}
+                  hydro3dLayerK={hydro3dLayerK}
+                  sharedTransect={sharedTransect}
+                  onChangeTransect={setSharedTransect}
+                />
+              )}
             </div>
           </div>
         )}

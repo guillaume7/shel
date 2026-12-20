@@ -201,5 +201,6 @@ pub fn minimal_basin_config(
         sediments: None,
         lagrangian: None,
         stage2: None,
+        planetary: None,
     }
 }

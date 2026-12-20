@@ -146,6 +146,7 @@ fn make_base_config(
         sediments: None,
         lagrangian: None,
         stage2: None,
+        planetary: None,
     }
 }
 

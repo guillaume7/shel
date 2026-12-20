@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { SCENARIO_PRESETS, type PresetCategory, type ScenarioPresetMeta } from './presets';
-import { isFlagshipPresetId } from '../presets-gfd/flagshipCatalog';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { MohidImporterPanel } from '../mohid-import';
 import {
@@ -164,7 +163,7 @@ export function PresetGallery({
           Presets
         </span>
         <div className="flex flex-wrap items-center gap-1">
-          {SCENARIO_PRESETS.filter((p) => isFlagshipPresetId(p.id)).map((p) => {
+          {SCENARIO_PRESETS.map((p) => {
             const active = scenario.id === p.id;
             return (
               <button
@@ -380,14 +379,11 @@ export function PresetGallery({
             Quick-Switch Presets Inside Builder
           </span>
           <span className="font-mono text-[10px] text-slate-400">
-            {SCENARIO_PRESETS.filter((p) => isFlagshipPresetId(p.id)).length +
+            {SCENARIO_PRESETS.length +
               labExtensionRegistry
                 .listPresetPacks()
-                .reduce(
-                  (s, p) => s + p.presets.filter((cfg) => isFlagshipPresetId(cfg.id)).length,
-                  0,
-                )}{' '}
-            curated
+                .reduce((s, p) => s + p.presets.length, 0)}{' '}
+            presets
           </span>
         </button>
 
@@ -412,9 +408,8 @@ export function PresetGallery({
               <div className="grid grid-cols-1 gap-1.5">
                 {SCENARIO_PRESETS.filter(
                   (p) =>
-                    isFlagshipPresetId(p.id) &&
-                    (!quickFilter.trim() ||
-                      `${p.code} ${p.title} ${p.teaches}`.toLowerCase().includes(quickFilter.toLowerCase())),
+                    !quickFilter.trim() ||
+                    `${p.code} ${p.title} ${p.teaches}`.toLowerCase().includes(quickFilter.toLowerCase()),
                 ).map((p) => {
                   const isSelected = scenario.id === p.id;
                   const cat = CATEGORY_META[p.category];
@@ -443,15 +438,14 @@ export function PresetGallery({
               </div>
             </div>
 
-            {/* Extension Packs (Flagship Curated Only) */}
+            {/* Extension Packs (All Presets) */}
             {labExtensionRegistry.listPresetPacks().map((pack) => {
               const matching = pack.presets.filter(
                 (p) =>
-                  isFlagshipPresetId(p.id) &&
-                  (!quickFilter.trim() ||
-                    `${p.name} ${p.teaches ?? ''} ${p.description}`
-                      .toLowerCase()
-                      .includes(quickFilter.toLowerCase())),
+                  !quickFilter.trim() ||
+                  `${p.name} ${p.teaches ?? ''} ${p.description}`
+                    .toLowerCase()
+                    .includes(quickFilter.toLowerCase()),
               );
               if (matching.length === 0) return null;
               return (

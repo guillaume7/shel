@@ -9,18 +9,18 @@ describe('Experiment Atlas Discovery Workspace & Scientific Thumbnails', () => {
     registerWave3Extensions();
   });
 
-  it('indexes all 15 curated flagship GFD presets (and preserves all 44 in optional archive)', () => {
+  it('indexes all 56 GFD presets by default (27 flagship + 29 extended/optional)', () => {
     const entries = listAtlasEntries();
-    expect(entries).toHaveLength(15);
+    expect(entries).toHaveLength(56);
 
     const ids = new Set(entries.map((e) => e.id));
-    expect(ids.size).toBe(15);
+    expect(ids.size).toBe(56);
 
     const dims = new Set(entries.map((e) => e.dimension));
-    expect(dims).toEqual(new Set(['1D', '2D', '2.5D', '3D']));
+    expect(dims).toEqual(new Set(['1D', '2D', '2.5D', '3D', 'Planetary']));
 
-    const allWithArchive = listAtlasEntries({ includeOptionalArchive: true });
-    expect(allWithArchive).toHaveLength(44);
+    const flagshipOnly = listAtlasEntries({ includeOptionalArchive: false });
+    expect(flagshipOnly).toHaveLength(27);
 
     for (const entry of entries) {
       expect(entry.title.length).toBeGreaterThan(4);
@@ -50,7 +50,7 @@ describe('Experiment Atlas Discovery Workspace & Scientific Thumbnails', () => {
       }),
     );
     expect(html).toContain('GFD Experiment Atlas');
-    expect(html).toContain('15 / 15 presets');
+    expect(html).toContain('56 / 56 presets');
     expect(html).toContain('What This Experiment Teaches');
     expect(html).toContain('Run Live in Laboratory');
     expect(html).toContain('Customize in Model Builder');

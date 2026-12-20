@@ -32,6 +32,21 @@ export const FLAGSHIP_PRESET_IDS = [
   // 3D Hydrostatic Baroclinic (2)
   'tartinville-1998-freshwater-cylinder', // 14. Griffiths-Linden (1981) / Tartinville (1998) 3D Cylinder (Bu=0.69)
   'w9-coastal-upwelling', // 15. Ekman (1905) / Allen (1980) / ROMS 3D Coastal Upwelling & Downwelling
+  // Planetary Spherical Cubed-Sphere GFD — v5.0 (7)
+  'p5-williamson-2', // 16. Williamson #2 (1992) Tilted Solid-Body Geostrophic Flow (alpha=45°)
+  'p5-williamson-5', // 17. Williamson #5 (1992) Zonal Flow over Isolated Mountain
+  'p5-williamson-6', // 18. Williamson #6 (1992) Rossby-Haurwitz Planetary Wave (m=4)
+  'p5-galewsky-jet', // 19. Galewsky et al. (2004) Barotropically Unstable Mid-Latitude Jet
+  'p5-earth-m2-tides', // 20. Earth Global M2 Lunar Tides & Amphidromic Points
+  'p5-jupiter-jets', // 21. Jupiter Rhines-Scale Banded Zonal Jets & Great Red Spot
+  'p5-tidally-locked', // 22. Tidally Locked Exoplanet Matsuno-Gill Superrotation
+  // Planetary 3D Baroclinic Primitive Equations — v5.1 Phase 2 (3)
+  'p5-held-suarez-3d', // 23. Held-Suarez (1994) 3D Baroclinic Atmospheric GCM (Hadley/Ferrel & Jets)
+  'p5-tidally-locked-3d', // 24. Showman-Polvani (2011) 3D Tidally Locked Exoplanet GCM
+  'p5-earth-3d-ocean', // 25. Earth 3D Global Baroclinic Ocean OGCM (Gyres, ACC & MOC)
+  // Planetary Climate Feedbacks — v5.2 Phase 3 (2)
+  'p5-moist-itcz-3d', // 26. Moist 3D Atmospheric GCM: Tropical ITCZ & Atmospheric Rivers
+  'p5-snowball-earth-3d', // 27. Snowball Earth 3D GCM: Ice-Albedo Bifurcation & Hysteresis
 ] as const;
 
 export type FlagshipPresetId = (typeof FLAGSHIP_PRESET_IDS)[number];

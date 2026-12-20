@@ -242,14 +242,25 @@ export function LabProvider({ children }: { children: ReactNode }) {
     trackWorkspaceTabViewed(next, scenarioRef.current);
   }, []);
 
-  const workerClient = useMemo(() => createSimWorkerClient(engineBackend), [engineBackend]);
+  const [workerClient, setWorkerClient] = useState<SimWorkerClient>(() =>
+    createSimWorkerClient(engineBackend),
+  );
+  const initialWorkerRef = useRef<SimWorkerClient | null>(workerClient);
 
-  // Dispose worker cleanly on backend switch or unmount
+  // Manage worker lifecycle safely under React 19 StrictMode double-mount and backend switches
   useEffect(() => {
+    let client: SimWorkerClient;
+    if (initialWorkerRef.current && initialWorkerRef.current.backendName === engineBackend) {
+      client = initialWorkerRef.current;
+      initialWorkerRef.current = null;
+    } else {
+      client = createSimWorkerClient(engineBackend);
+      setWorkerClient(client);
+    }
     return () => {
-      workerClient.dispose();
+      client.dispose();
     };
-  }, [workerClient]);
+  }, [engineBackend]);
 
   // Monitor worker status globally for instability/error recovery banner
   useEffect(() => {

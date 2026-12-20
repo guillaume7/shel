@@ -95,6 +95,7 @@ function formatDurationSec(sec: number): string {
 }
 
 function inferDimensionFromScenario(sc: ScenarioConfig): Exclude<AtlasDimension, 'all'> {
+  if (sc.planetary?.enabled) return 'Planetary';
   if (sc.stage2?.enabled) {
     if (sc.stage2.baroclinic3D?.initial3dPreset === 'ows_papa' || (sc.grid.nx <= 10 && sc.grid.ny <= 10)) {
       return '1D';
@@ -106,6 +107,7 @@ function inferDimensionFromScenario(sc: ScenarioConfig): Exclude<AtlasDimension,
 }
 
 function inferTopicFromScenario(sc: ScenarioConfig): Exclude<AtlasTopic, 'all'> {
+  if (sc.planetary?.enabled) return 'planetary';
   if (
     sc.physics.boussinesqDispersion ||
     sc.time.integrator === 'fv_hll' ||

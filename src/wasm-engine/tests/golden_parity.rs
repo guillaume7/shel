@@ -305,6 +305,7 @@ fn build_scenario_from_fixture(fix: &GoldenFixture, rho0_override: Option<f64>) 
         sediments: None,
         lagrangian: None,
         stage2: None,
+        planetary: None,
     }
 }
 

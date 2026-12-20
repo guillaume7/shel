@@ -260,6 +260,110 @@ export interface Hydro3DTelemetrySummary {
   nhLastDivLinf?: number;
 }
 
+/** v5.0 (CONTRACTS_V4): Planetary cubed-sphere packed field keys (`pack_planetary_field_f32`). */
+export type PlanetaryFieldKey =
+  | 'h'
+  | 'eta'
+  | 'u_east'
+  | 'v_north'
+  | 'speed'
+  | 'vorticity'
+  | 'pv'
+  | 'topo'
+  | 'tracer'
+  | 'mask';
+
+export const PLANETARY_FIELD_ID_MAP: Record<PlanetaryFieldKey, number> = {
+  h: 0,
+  eta: 1,
+  u_east: 2,
+  v_north: 3,
+  speed: 4,
+  vorticity: 5,
+  pv: 6,
+  topo: 7,
+  tracer: 8,
+  mask: 9,
+};
+
+export interface PlanetaryFieldSnapshot {
+  nc: number;
+  fields: Record<PlanetaryFieldKey, Float32Array>;
+}
+
+export interface PlanetaryTelemetrySummary {
+  time: number;
+  step: number;
+  nc: number;
+  preset: string;
+  radiusM: number;
+  omegaRadS: number;
+  gravityMs2: number;
+  meanDepthM: number;
+  totalMass: number;
+  relMassDrift: number;
+  kineticEnergy: number;
+  potentialEnergy: number;
+  totalEnergy: number;
+  relEnergyDrift: number;
+  enstrophy: number;
+  axialAngularMomentum: number;
+  maxSpeed: number;
+  minH: number;
+  maxH: number;
+  minEta: number;
+  maxEta: number;
+  cfl: number;
+  oceanFraction: number;
+  w2L2Error?: number;
+  latDeg: number[];
+  zonalMeanU: number[];
+  zonalMeanH: number[];
+  zonalMeanVort: number[];
+  heapBytes: number;
+}
+
+/** v5.1 (Phase 2): 3D Baroclinic Planetary GCM telemetry & `[nz x 36]` meridional cross-sections. */
+export interface Planetary3DTelemetrySummary {
+  time: number;
+  step: number;
+  nc: number;
+  nz: number;
+  mode: 'atmosphere_sigma' | 'ocean_boussinesq';
+  preset: string;
+  radiusM: number;
+  omegaRadS: number;
+  gravityMs2: number;
+  totalMass: number;
+  relMassDrift: number;
+  kineticEnergy: number;
+  eddyKe: number;
+  maxSpeed: number;
+  minTemp: number;
+  maxTemp: number;
+  minSurface: number;
+  maxSurface: number;
+  cfl: number;
+  oceanFraction: number;
+  maxOverturningPsi: number;
+  enableMoisture?: boolean;
+  enableSeaIce?: boolean;
+  solarMultiplier?: number;
+  globalMeanTempK?: number;
+  meanPrecipMmDay?: number;
+  maxPrecipMmDay?: number;
+  globalIceFraction?: number;
+  levelLabels: string[];
+  levelCoords: number[];
+  latDeg: number[];
+  zonalMeanU2d: number[];
+  zonalMeanT2d: number[];
+  zonalMeanPsi2d: number[];
+  zonalMeanPrecip?: number[];
+  zonalMeanIce?: number[];
+  heapBytes: number;
+}
+
 export interface FrameEvent {
   type: 'FRAME';
   step: number;
@@ -276,6 +380,12 @@ export interface FrameEvent {
   hydro3dVolume?: Hydro3DVolumeSnapshot;
   /** Wave 8 v3.2: Live 3D hydrostatic energetics (APE, RPE, ΔRPE, M_num, KE_BC, KE_BT, analytical Bessel cylinder). */
   hydro3dTelemetry?: Hydro3DTelemetrySummary;
+  /** v5.0/v5.1: Native [6 * nc * nc] cubed-sphere planetary fields for 3D Globe rendering. */
+  planetaryFields?: PlanetaryFieldSnapshot;
+  /** v5.0: Live 2D planetary conservation & 36-bin zonal-mean meridional telemetry. */
+  planetaryTelemetry?: PlanetaryTelemetrySummary;
+  /** v5.1: Live 3D Baroclinic Planetary GCM telemetry & [nz x 36] meridional cross-sections. */
+  planetary3dTelemetry?: Planetary3DTelemetrySummary;
 }
 
 export interface StatusEvent {
@@ -331,7 +441,9 @@ export type WorkerCommandV2 =
   | { type: 'SPAWN_DRIFTERS'; positions: Array<{ x: number; y: number }> }
   | { type: 'CLEAR_DRIFTERS' }
   | { type: 'SET_RHS_ENABLED'; enabled: boolean }
-  | { type: 'SET_HYDRO3D_VOLUME_PROPS'; props: Hydro3DPropertyKey[] };
+  | { type: 'SET_HYDRO3D_VOLUME_PROPS'; props: Hydro3DPropertyKey[] }
+  | { type: 'SET_PLANETARY_LAYER_K'; layerK: number }
+  | { type: 'SET_PLANETARY_SOLAR_MULTIPLIER'; solarMultiplier: number };
 
 export type WorkerCommand =
   | { type: 'INIT'; scenario: ScenarioConfig }

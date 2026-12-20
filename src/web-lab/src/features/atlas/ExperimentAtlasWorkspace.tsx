@@ -44,6 +44,7 @@ const DIM_BADGE_CLASS: Record<AtlasEntry['dimension'], string> = {
   '2D': 'border-cyan-500/45 bg-cyan-950/85 text-cyan-300',
   '2.5D': 'border-violet-500/45 bg-violet-950/85 text-violet-300',
   '3D': 'border-emerald-500/45 bg-emerald-950/85 text-emerald-300',
+  Planetary: 'border-amber-500/50 bg-amber-950/85 text-amber-300',
 };
 
 const TOPIC_LABELS: Record<Exclude<AtlasTopic, 'all'>, string> = {
@@ -52,6 +53,7 @@ const TOPIC_LABELS: Record<Exclude<AtlasTopic, 'all'>, string> = {
   'coastal-tides': 'Coastal & Tides',
   'stratified-mixing': 'Stratified & Mixing',
   'shocks-solitons': 'Shocks & Solitons',
+  planetary: 'Planetary & Global',
 };
 
 export function ExperimentAtlasWorkspace({

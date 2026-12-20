@@ -25,6 +25,7 @@ pub mod live_perturb;
 pub mod momentum;
 pub mod multi_tracer;
 pub mod obc;
+pub mod planetary;
 pub mod rhs_diagnostics;
 pub mod rpe_ape;
 pub mod sediments;
@@ -76,6 +77,9 @@ pub struct ShelEngine {
     water_quality: Option<water_quality::WaterQualityState>,
     sediments: Option<sediments::SedimentState>,
     hydro3d: Option<hydro3d::Hydro3DState>,
+    planetary: Option<planetary::PlanetaryState>,
+    planetary3d: Option<planetary::baroclinic3d::Planetary3DState>,
+    planetary3d_layer_k: usize,
     f32_scratch: Vec<f32>,
     f32_volume_scratch: Vec<f32>,
 }
@@ -203,6 +207,24 @@ impl ShelEngine {
             .as_ref()
             .and_then(|sed| sediments::SedimentState::new(sed, &grid));
         let hydro3d = hydro3d::Hydro3DState::new(&cfg, &grid, &d, &eta, &u, &v);
+        let planetary = cfg
+            .planetary
+            .as_ref()
+            .and_then(|p| planetary::PlanetaryState::new(p, cfg.time.dt));
+        let planetary3d = cfg
+            .planetary
+            .as_ref()
+            .and_then(|p| planetary::baroclinic3d::Planetary3DState::new(p, cfg.time.dt));
+        let planetary3d_layer_k = planetary3d
+            .as_ref()
+            .map(|p3| {
+                if p3.mode == planetary::baroclinic3d::Baroclinic3DMode::OceanBoussinesq {
+                    0
+                } else {
+                    1.min(p3.nz.saturating_sub(1))
+                }
+            })
+            .unwrap_or(0);
         let nt = grid.nt();
         let mut engine = Self {
             cfg,
@@ -226,6 +248,9 @@ impl ShelEngine {
             water_quality,
             sediments,
             hydro3d,
+            planetary,
+            planetary3d,
+            planetary3d_layer_k,
             f32_scratch: vec![0.0; nt],
             f32_volume_scratch: Vec::new(),
         };
@@ -399,6 +424,22 @@ impl ShelEngine {
     }
 
     pub fn step_n(&mut self, n_steps: u32) -> bool {
+        if let Some(ref mut pl3) = self.planetary3d {
+            pl3.step_n(n_steps as usize, self.cfg.time.dt);
+            self.step_count = pl3.step_count;
+            self.sim_time = pl3.sim_time;
+            return pl3.telemetry.max_speed.is_finite()
+                && pl3.telemetry.max_temp.is_finite()
+                && pl3.telemetry.total_mass.is_finite();
+        }
+        if let Some(ref mut pl) = self.planetary {
+            pl.step_n(n_steps as usize, self.cfg.time.dt);
+            self.step_count = pl.step_count;
+            self.sim_time = pl.sim_time;
+            return pl.telemetry.max_speed.is_finite()
+                && pl.telemetry.max_h.is_finite()
+                && pl.telemetry.total_energy.is_finite();
+        }
         for _ in 0..n_steps {
             if let Some(ref mut tl) = self.two_layer {
                 tl.step_rk2(&self.cfg, &self.grid, &self.d, self.cfg.time.dt);
@@ -567,6 +608,14 @@ impl ShelEngine {
     }
 
     pub fn compute_diagnostics(&mut self) {
+        if let Some(ref pl3) = self.planetary3d {
+            self.diag.telemetry = pl3.to_scalar_telemetry();
+            return;
+        }
+        if let Some(ref pl) = self.planetary {
+            self.diag.telemetry = pl.to_scalar_telemetry();
+            return;
+        }
         compute_all_diagnostics(
             &mut self.diag,
             &self.eta,
@@ -840,6 +889,8 @@ impl ShelEngine {
             + self.water_quality.as_ref().map(|wq| wq.heap_bytes()).unwrap_or(0)
             + self.sediments.as_ref().map(|s| s.heap_bytes()).unwrap_or(0)
             + self.hydro3d.as_ref().map(|h3| h3.heap_bytes()).unwrap_or(0)
+            + self.planetary.as_ref().map(|p| p.heap_bytes()).unwrap_or(0)
+            + self.planetary3d.as_ref().map(|p3| p3.heap_bytes()).unwrap_or(0)
     }
 
     /// Pack visualization field into internal `f32` scratch buffer for zero-copy Worker view.
@@ -851,6 +902,25 @@ impl ShelEngine {
         let nt = self.grid.nt();
         if self.f32_scratch.len() != nt {
             self.f32_scratch.resize(nt, 0.0);
+        }
+        if let Some(ref pl3) = self.planetary3d {
+            pl3.project_equirectangular_f32(
+                field_id,
+                self.planetary3d_layer_k,
+                self.grid.nx,
+                self.grid.ny,
+                &mut self.f32_scratch,
+            );
+            return self.f32_scratch.as_ptr();
+        }
+        if let Some(ref pl) = self.planetary {
+            pl.project_equirectangular_f32(
+                field_id,
+                self.grid.nx,
+                self.grid.ny,
+                &mut self.f32_scratch,
+            );
+            return self.f32_scratch.as_ptr();
         }
         match field_id {
             0 => pack_f64_to_f32(&mut self.f32_scratch, &self.eta),
@@ -1093,6 +1163,76 @@ impl ShelEngine {
     /// Wave 8 (`v3.1.0`): Length of last packed 3D volume (`nz * ny * nx`, or `0` if disabled/oversized).
     pub fn hydro3d_volume_f32_len(&self) -> usize {
         self.f32_volume_scratch.len()
+    }
+
+    /// v5.0 (`CONTRACTS_V4`): Returns `true` when Planetary Cubed-Sphere mode (2D or 3D) is active.
+    pub fn planetary_enabled(&self) -> bool {
+        self.planetary.is_some() || self.planetary3d.is_some()
+    }
+
+    /// v5.0 (`CONTRACTS_V4`): Cubed-sphere cells per face edge `nc` (`0` when disabled).
+    pub fn planetary_nc(&self) -> usize {
+        if let Some(ref p3) = self.planetary3d {
+            p3.grid.nc
+        } else {
+            self.planetary.as_ref().map(|p| p.grid.nc).unwrap_or(0)
+        }
+    }
+
+    /// v5.1 (Phase 2): Number of vertical levels `nz` (`0` for 2D planetary or disabled).
+    pub fn planetary_nz(&self) -> usize {
+        self.planetary3d.as_ref().map(|p3| p3.nz).unwrap_or(0)
+    }
+
+    /// v5.1 (Phase 2): Select active vertical level `k in 0..nz` for 3D planetary Globe & 2D map packing.
+    pub fn set_planetary_layer_k(&mut self, k: usize) {
+        if let Some(ref p3) = self.planetary3d {
+            self.planetary3d_layer_k = k.min(p3.nz.saturating_sub(1));
+        }
+    }
+
+    /// v5.2 (Phase 3): Live solar constant multiplier `S / S_earth` for interactive Snowball Earth bifurcation.
+    pub fn set_planetary_solar_multiplier(&mut self, s: f64) {
+        if let Some(ref mut p3) = self.planetary3d {
+            p3.set_solar_multiplier(s);
+        }
+    }
+
+    /// v5.0 (`CONTRACTS_V4`): Pack `[6 * nc * nc]` cubed-sphere field (`field_id = 0..=9`) as `f32`.
+    pub fn pack_planetary_field_f32(&mut self, field_id: u32) -> *const f32 {
+        if let Some(ref pl3) = self.planetary3d {
+            pl3.pack_layer_field_f32(field_id, self.planetary3d_layer_k, &mut self.f32_volume_scratch);
+        } else if let Some(ref pl) = self.planetary {
+            pl.pack_cubed_field_f32(field_id, &mut self.f32_volume_scratch);
+        } else {
+            self.f32_volume_scratch.clear();
+        }
+        self.f32_volume_scratch.as_ptr()
+    }
+
+    /// v5.0 (`CONTRACTS_V4`): Length of last packed planetary cubed-sphere field (`6 * nc * nc`).
+    pub fn planetary_field_f32_len(&self) -> usize {
+        self.f32_volume_scratch.len()
+    }
+
+    /// v5.0 (`CONTRACTS_V4`): Aggregate planetary conservation & zonal-mean telemetry JSON (`"null"` when disabled).
+    pub fn planetary_telemetry_json(&self) -> String {
+        match self.planetary {
+            Some(ref pl) => {
+                serde_json::to_string(&pl.telemetry).unwrap_or_else(|_| "{}".to_string())
+            }
+            None => "null".to_string(),
+        }
+    }
+
+    /// v5.1 (Phase 2): 3D Baroclinic Planetary GCM telemetry & `[nz x 36]` meridional cross-sections JSON.
+    pub fn planetary3d_telemetry_json(&self) -> String {
+        match self.planetary3d {
+            Some(ref pl3) => {
+                serde_json::to_string(&pl3.telemetry).unwrap_or_else(|_| "{}".to_string())
+            }
+            None => "null".to_string(),
+        }
     }
 }
 

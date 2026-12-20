@@ -62,6 +62,9 @@ pub struct ScenarioConfig {
     // ---- Additive CONTRACTS_V3 optional section (Wave 8 — Stage 2 Full 3D Hydrostatic) ----
     #[serde(default)]
     pub stage2: Option<Stage2Config>,
+    // ---- Additive CONTRACTS_V4 optional section (v5.0 — Planetary Cubed-Sphere GFD) ----
+    #[serde(default)]
+    pub planetary: Option<PlanetaryConfig>,
 }
 
 /// Wave 5B: Individual tidal harmonic constituent (amplitude [m], phase lag [deg], omega [rad/s]).
@@ -1468,6 +1471,172 @@ fn default_advection_order_3d() -> u8 {
 
 fn default_coriolis_order_3d() -> u8 {
     2
+}
+
+/// v5.0 (CONTRACTS_V4): Planetary Spherical Cubed-Sphere GFD configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanetaryConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Cells per cubed-sphere face edge (`total_cells = 6 * nc * nc`). Default: 24.
+    #[serde(default = "default_planetary_nc")]
+    pub nc: usize,
+    /// Preset kind: `"williamson_2" | "williamson_5" | "williamson_6" | "galewsky_jet" | "earth_m2_tides" | "jupiter_jets" | "tidally_locked"`.
+    #[serde(default = "default_planetary_preset")]
+    pub preset: String,
+    /// Planetary radius `R` [m] (Earth = 6.37122e6).
+    #[serde(default = "default_planetary_radius")]
+    pub radius_m: f64,
+    /// Planetary angular rotation rate `Omega` [rad/s] (Earth = 7.29212e-5).
+    #[serde(default = "default_planetary_omega")]
+    pub omega_rad_s: f64,
+    /// Gravitational acceleration `g` [m/s^2] (Earth = 9.80616).
+    #[serde(default = "default_planetary_gravity")]
+    pub gravity_ms2: f64,
+    /// Mean reference fluid depth `H0` [m].
+    #[serde(default = "default_planetary_depth")]
+    pub mean_depth_m: f64,
+    /// Rotation-axis tilt angle `alpha` [deg] for Williamson #2 (default: 45 deg across cube corners).
+    #[serde(default = "default_planetary_tilt")]
+    pub tilt_alpha_deg: f64,
+    /// Linear Rayleigh drag rate [1/s] (0 = inviscid).
+    #[serde(default)]
+    pub rayleigh_drag_s1: f64,
+    /// Quadratic bottom drag coefficient `Cd` (used for global ocean tides).
+    #[serde(default)]
+    pub quadratic_drag_cd: f64,
+    /// Dimensionless 4th-order hyperdiffusion coefficient (typically 0.01..0.06).
+    #[serde(default = "default_planetary_hyperdiff")]
+    pub hyperdiff_coeff: f64,
+    /// Newtonian radiative relaxation timescale `tau_rad` [s] (`0` = disabled).
+    #[serde(default)]
+    pub rad_relax_tau_s: f64,
+    /// Day-night equilibrium height contrast [m] for tidally locked exoplanet.
+    #[serde(default)]
+    pub day_night_delta_h_m: f64,
+    /// Enable embedded Earth continental mask & global ocean bathymetry.
+    #[serde(default)]
+    pub use_earth_continents: bool,
+    /// Enable astronomical M2 lunar equilibrium tidal potential.
+    #[serde(default)]
+    pub enable_m2_tides: bool,
+    // ---- Phase 2 (v5.1): 3D Baroclinic Planetary Primitive Equations (`6 x nc x nc x nz`) ----
+    /// Number of vertical levels (`0` or `1` = Phase 1 2D spherical SWE; `>= 2` = Phase 2 3D Baroclinic GCM).
+    #[serde(default)]
+    pub nz: usize,
+    /// 3D baroclinic fluid regime: `"atmosphere_sigma"` (Held-Suarez / Exoplanet GCM) or `"ocean_boussinesq"` (Global OGCM).
+    #[serde(default)]
+    pub baroclinic_mode: String,
+    /// Surface reference pressure `p0` [Pa] for atmospheric sigma-coordinate GCM (default 1e5 Pa).
+    #[serde(default = "default_planetary_p0")]
+    pub ref_pressure_pa: f64,
+    /// Gas constant `R_d` [J/(kg·K)] (Earth dry air = 287.05).
+    #[serde(default = "default_planetary_rd")]
+    pub gas_constant_rd: f64,
+    /// Specific heat `c_p` [J/(kg·K)] (Earth dry air = 1004.5).
+    #[serde(default = "default_planetary_cp")]
+    pub specific_heat_cp: f64,
+    /// Equator-to-pole equilibrium temperature contrast `Delta T_y` [K] (Held-Suarez = 60 K, Ocean = 28 K).
+    #[serde(default = "default_planetary_dty")]
+    pub delta_temp_y_k: f64,
+    /// Vertical static stability `Delta theta_z` [K] (Held-Suarez = 10 K).
+    #[serde(default = "default_planetary_dtz")]
+    pub delta_theta_z_k: f64,
+    /// Peak zonal wind stress amplitude [Pa] for Global Ocean OGCM (default 0.12 Pa).
+    #[serde(default = "default_planetary_tau_wind")]
+    pub wind_stress_pa: f64,
+    // ---- Phase 3 (v5.2): Planetary Climate Feedbacks (Moisture + Sea Ice / Snowball Earth) ----
+    /// Enable prognostic 3D specific humidity `q`, Clausius-Clapeyron condensation & latent heating.
+    #[serde(default)]
+    pub enable_moisture: bool,
+    /// Enable dynamic-thermodynamic sea ice & Budyko-Sellers ice-albedo radiative feedback.
+    #[serde(default)]
+    pub enable_sea_ice: bool,
+    /// Relative solar constant multiplier `S / S_earth` (default `1.0`; `< 0.90` triggers Snowball Earth).
+    #[serde(default = "default_solar_multiplier")]
+    pub solar_multiplier: f64,
+}
+
+impl Default for PlanetaryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            nc: default_planetary_nc(),
+            preset: default_planetary_preset(),
+            radius_m: default_planetary_radius(),
+            omega_rad_s: default_planetary_omega(),
+            gravity_ms2: default_planetary_gravity(),
+            mean_depth_m: default_planetary_depth(),
+            tilt_alpha_deg: default_planetary_tilt(),
+            rayleigh_drag_s1: 0.0,
+            quadratic_drag_cd: 0.0,
+            hyperdiff_coeff: default_planetary_hyperdiff(),
+            rad_relax_tau_s: 0.0,
+            day_night_delta_h_m: 0.0,
+            use_earth_continents: false,
+            enable_m2_tides: false,
+            nz: 0,
+            baroclinic_mode: String::new(),
+            ref_pressure_pa: default_planetary_p0(),
+            gas_constant_rd: default_planetary_rd(),
+            specific_heat_cp: default_planetary_cp(),
+            delta_temp_y_k: default_planetary_dty(),
+            delta_theta_z_k: default_planetary_dtz(),
+            wind_stress_pa: default_planetary_tau_wind(),
+            enable_moisture: false,
+            enable_sea_ice: false,
+            solar_multiplier: default_solar_multiplier(),
+        }
+    }
+}
+
+fn default_solar_multiplier() -> f64 {
+    1.0
+}
+
+fn default_planetary_p0() -> f64 {
+    1.0e5
+}
+fn default_planetary_rd() -> f64 {
+    287.05
+}
+fn default_planetary_cp() -> f64 {
+    1004.5
+}
+fn default_planetary_dty() -> f64 {
+    60.0
+}
+fn default_planetary_dtz() -> f64 {
+    10.0
+}
+fn default_planetary_tau_wind() -> f64 {
+    0.12
+}
+
+fn default_planetary_nc() -> usize {
+    24
+}
+fn default_planetary_preset() -> String {
+    "williamson_2".to_string()
+}
+fn default_planetary_radius() -> f64 {
+    6.371_22e6
+}
+fn default_planetary_omega() -> f64 {
+    7.292_12e-5
+}
+fn default_planetary_gravity() -> f64 {
+    9.806_16
+}
+fn default_planetary_depth() -> f64 {
+    2998.1
+}
+fn default_planetary_tilt() -> f64 {
+    45.0
+}
+fn default_planetary_hyperdiff() -> f64 {
+    0.02
 }
 
 impl SideBoundaryConfig {

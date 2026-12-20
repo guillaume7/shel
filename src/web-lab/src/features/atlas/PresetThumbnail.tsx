@@ -2,15 +2,16 @@ import type { ThumbnailVisualKind } from './atlasCatalog';
 
 export interface PresetThumbnailProps {
   kind: ThumbnailVisualKind;
-  dimension: '1D' | '2D' | '2.5D' | '3D';
+  dimension: '1D' | '2D' | '2.5D' | '3D' | 'Planetary';
   className?: string;
 }
 
-const DIM_ACCENT: Record<'1D' | '2D' | '2.5D' | '3D', { bg1: string; bg2: string; stroke: string }> = {
+const DIM_ACCENT: Record<'1D' | '2D' | '2.5D' | '3D' | 'Planetary', { bg1: string; bg2: string; stroke: string }> = {
   '1D': { bg1: '#0c1c2e', bg2: '#07101c', stroke: '#38bdf8' },
   '2D': { bg1: '#0a1f2e', bg2: '#07111e', stroke: '#22d3ee' },
   '2.5D': { bg1: '#161430', bg2: '#0a0b1d', stroke: '#a78bfa' },
   '3D': { bg1: '#09222c', bg2: '#07121b', stroke: '#34d399' },
+  Planetary: { bg1: '#0d1530', bg2: '#040714', stroke: '#f59e0b' },
 };
 
 /**
@@ -638,6 +639,64 @@ function renderMotif(kind: ThumbnailVisualKind, accent: string) {
           <path d="M 270 54 Q 205 62 140 52 T 10 56" fill="none" stroke="#7dd3fc" strokeWidth="2.2" />
           <path d="M 10 82 Q 75 74 140 84 T 270 80" fill="none" stroke="#fdba74" strokeWidth="2.2" />
           <path d="M 270 110 Q 205 118 140 108 T 10 112" fill="none" stroke="#7dd3fc" strokeWidth="2.2" />
+        </g>
+      );
+
+    case 'planetary-globe':
+      return (
+        <g>
+          <circle cx="140" cy="70" r="52" fill="#0c2544" stroke="#38bdf8" strokeWidth="1.8" />
+          <ellipse cx="140" cy="70" rx="52" ry="18" fill="none" stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="1" />
+          <ellipse cx="140" cy="70" rx="22" ry="52" fill="none" stroke="#64748b" strokeOpacity="0.45" strokeWidth="1" />
+          <path d="M 94 56 Q 118 34 140 56 T 186 56" fill="none" stroke="#fbbf24" strokeWidth="2.4" />
+          <path d="M 92 84 Q 116 106 140 84 T 188 84" fill="none" stroke="#22d3ee" strokeWidth="2.2" />
+          <circle cx="118" cy="46" r="8" fill="#fb923c" fillOpacity="0.45" stroke="#fdba74" strokeWidth="1.2" />
+          <circle cx="164" cy="92" r="8" fill="#38bdf8" fillOpacity="0.45" stroke="#7dd3fc" strokeWidth="1.2" />
+        </g>
+      );
+
+    case 'planetary-tides':
+      return (
+        <g>
+          <circle cx="140" cy="70" r="52" fill="#08243b" stroke="#22d3ee" strokeWidth="1.8" />
+          {/* Stylized Earth continents */}
+          <path d="M 108 42 Q 118 36 125 50 Q 120 62 112 66 Q 104 56 108 42 Z" fill="#2d4a3a" stroke="#4ade80" strokeOpacity="0.4" strokeWidth="0.9" />
+          <path d="M 118 72 Q 128 74 130 92 Q 122 104 116 90 Z" fill="#2d4a3a" stroke="#4ade80" strokeOpacity="0.4" strokeWidth="0.9" />
+          <path d="M 150 40 Q 172 38 178 58 Q 168 68 152 60 Z" fill="#2d4a3a" stroke="#4ade80" strokeOpacity="0.4" strokeWidth="0.9" />
+          <path d="M 154 66 Q 168 68 166 94 Q 154 96 150 78 Z" fill="#2d4a3a" stroke="#4ade80" strokeOpacity="0.4" strokeWidth="0.9" />
+          {/* Amphidromic cotidal node in mid-Atlantic */}
+          <circle cx="139" cy="64" r="3" fill="#fbbf24" />
+          <circle cx="139" cy="64" r="11" fill="none" stroke="#38bdf8" strokeWidth="1.4" strokeDasharray="3 2" />
+          <circle cx="139" cy="64" r="19" fill="none" stroke="#fb923c" strokeWidth="1.4" strokeDasharray="4 3" />
+        </g>
+      );
+
+    case 'planetary-jupiter':
+      return (
+        <g>
+          <circle cx="140" cy="70" r="52" fill="#451a03" stroke="#f59e0b" strokeWidth="1.8" />
+          <rect x="92" y="36" width="96" height="10" rx="5" fill="#fb923c" fillOpacity="0.65" />
+          <rect x="89" y="52" width="102" height="11" rx="5" fill="#fef3c7" fillOpacity="0.55" />
+          <rect x="88" y="68" width="104" height="12" rx="5" fill="#ea580c" fillOpacity="0.72" />
+          <rect x="91" y="86" width="98" height="10" rx="5" fill="#fde68a" fillOpacity="0.52" />
+          <rect x="98" y="101" width="84" height="8" rx="4" fill="#c2410c" fillOpacity="0.65" />
+          {/* Great Red Spot */}
+          <ellipse cx="154" cy="84" rx="12" ry="7" fill="#dc2626" stroke="#fca5a5" strokeWidth="1.4" />
+        </g>
+      );
+
+    case 'planetary-exoplanet':
+      return (
+        <g>
+          <circle cx="140" cy="70" r="52" fill="#0f172a" stroke="#f97316" strokeWidth="1.8" />
+          {/* Permanent dayside glow shifted eastward */}
+          <circle cx="158" cy="70" r="32" fill={`url(#warm-${kind})`} />
+          <path d="M 140 18 A 52 52 0 0 1 140 122 Z" fill="#f97316" fillOpacity="0.18" />
+          {/* Equatorial superrotating jet chevron */}
+          <path d="M 94 70 L 186 70" stroke="#fde047" strokeWidth="2.4" />
+          <polygon points="188,70 179,65 179,75" fill="#fde047" />
+          <path d="M 118 46 Q 150 56 178 46" fill="none" stroke="#fb923c" strokeWidth="1.6" />
+          <path d="M 118 94 Q 150 84 178 94" fill="none" stroke="#fb923c" strokeWidth="1.6" />
         </g>
       );
 
