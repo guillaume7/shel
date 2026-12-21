@@ -35,7 +35,7 @@ import {
 import type { TransectEndpoints } from './telemetryStore';
 
 export type Layer3DDisplayMode = 'both' | 'l1' | 'l2';
-export type Hydro3DRenderMode = 'layers' | 'isosurface';
+export type Hydro3DRenderMode = 'layers' | 'isosurface' | 'surface2d';
 export type Hydro3DLayerStackMode = 'stack' | 'single';
 
 export interface Surface3DViewportProps {
@@ -117,6 +117,30 @@ const WATER_FRAGMENT_SHADER = `
 
     vec3 lit = baseColor * (0.48 + 0.58 * diff) + vec3(0.85, 0.95, 1.0) * (spec + fresnel);
     gl_FragColor = vec4(lit, uOpacity);
+  }
+`;
+
+const STREAMLINE_VERTEX_SHADER = `
+  attribute float aPhase;
+  varying float vPhase;
+  void main() {
+    vPhase = aPhase;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const STREAMLINE_FRAGMENT_SHADER = `
+  precision highp float;
+  uniform float uTime;
+  uniform vec3 uBaseColor;
+  uniform vec3 uHeadColor;
+  varying float vPhase;
+  void main() {
+    float wave = fract(vPhase * 1.4 - uTime * 0.72);
+    float comet = pow(wave, 3.2);
+    vec3 col = mix(uBaseColor, uHeadColor, comet);
+    float alpha = 0.22 + 0.76 * comet;
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -205,6 +229,7 @@ function updateLineSegmentsGeometry(
   lineObj: THREE.LineSegments | null,
   segments: Float32Array,
   visible: boolean,
+  withPhase = false,
 ): void {
   if (!lineObj) return;
   if (!visible || segments.length === 0) {
@@ -217,6 +242,40 @@ function updateLineSegmentsGeometry(
     prevAttr.needsUpdate = true;
   } else {
     lineObj.geometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
+  }
+  if (withPhase) {
+    const vertCount = segments.length / 3;
+    const phases = new Float32Array(vertCount);
+    let curveStep = 0;
+    let curveSeed = 0;
+    let prevEndX = NaN;
+    let prevEndY = NaN;
+    let prevEndZ = NaN;
+    for (let s = 0; s < vertCount; s += 2) {
+      const o = s * 3;
+      const x0 = segments[o];
+      const y0 = segments[o + 1];
+      const z0 = segments[o + 2];
+      const x1 = segments[o + 3];
+      const y1 = segments[o + 4];
+      const z1 = segments[o + 5];
+      const distSq =
+        (x0 - prevEndX) * (x0 - prevEndX) +
+        (y0 - prevEndY) * (y0 - prevEndY) +
+        (z0 - prevEndZ) * (z0 - prevEndZ);
+      if (!Number.isFinite(distSq) || distSq > 1e-6) {
+        curveStep = 0;
+        curveSeed = (Math.sin(s * 12.9898) * 43758.5453) % 1;
+        if (curveSeed < 0) curveSeed += 1;
+      }
+      phases[s] = curveSeed + curveStep * 0.08;
+      curveStep += 1;
+      phases[s + 1] = curveSeed + curveStep * 0.08;
+      prevEndX = x1;
+      prevEndY = y1;
+      prevEndZ = z1;
+    }
+    lineObj.geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
   }
   lineObj.geometry.computeBoundingSphere();
   lineObj.visible = true;
@@ -246,7 +305,8 @@ export function Surface3DViewport({
 }: Surface3DViewportProps) {
   const twoLayerEnabled = Boolean(twoLayer?.enabled);
   const hydro3dVol = frame?.hydro3dVolume ?? null;
-  const hydro3dActive = stage2Enabled && hydro3dVol !== null;
+  const [hydro3dRenderMode, setHydro3dRenderMode] = useState<Hydro3DRenderMode>('layers');
+  const hydro3dActive = stage2Enabled && hydro3dVol !== null && hydro3dRenderMode !== 'surface2d';
 
   const [internalColorProp, setInternalColorProp] = useState<Hydro3DPropertyKey>('temp');
   const [internalIsoProp, setInternalIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
@@ -267,7 +327,6 @@ export function Surface3DViewport({
     [onChangeHydro3DIsoProp],
   );
 
-  const [hydro3dRenderMode, setHydro3dRenderMode] = useState<Hydro3DRenderMode>('layers');
   const [hydro3dStackMode, setHydro3dStackMode] = useState<Hydro3DLayerStackMode>('stack');
   const [isoNormalizedLevel, setIsoNormalizedLevel] = useState<number>(0.45);
   const [isoMultiShell, setIsoMultiShell] = useState<boolean>(false);
@@ -276,9 +335,10 @@ export function Surface3DViewport({
 
   const colorPropMeta = HYDRO3D_PROPERTY_META[activeColorProp];
   const baseDescriptor = FIELD_DESCRIPTORS[activeField];
+  const useHydro3dDescriptor = stage2Enabled && hydro3dRenderMode !== 'surface2d';
   const descriptor = useMemo(
     () =>
-      stage2Enabled
+      useHydro3dDescriptor
         ? {
             ...baseDescriptor,
             label: colorPropMeta.label,
@@ -290,7 +350,7 @@ export function Surface3DViewport({
             lexiconId: colorPropMeta.lexiconId,
           }
         : baseDescriptor,
-    [baseDescriptor, colorPropMeta, stage2Enabled],
+    [baseDescriptor, colorPropMeta, useHydro3dDescriptor],
   );
 
   const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
@@ -299,8 +359,8 @@ export function Surface3DViewport({
   const [wireframe, setWireframe] = useState<boolean>(false);
   const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
   const [layer3DMode, setLayer3DMode] = useState<Layer3DDisplayMode>('both');
-  const [showQuivers3D, setShowQuivers3D] = useState<boolean>(true);
-  const [showStreamlines3D, setShowStreamlines3D] = useState<boolean>(false);
+  const [showQuivers3D, setShowQuivers3D] = useState<boolean>(false);
+  const [showStreamlines3D, setShowStreamlines3D] = useState<boolean>(true);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -439,10 +499,18 @@ export function Surface3DViewport({
     quiversL1.visible = false;
     scene.add(quiversL1);
 
-    const streamlinesL1 = new THREE.LineSegments(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }),
-    );
+    const streamlinesMatL1 = new THREE.ShaderMaterial({
+      vertexShader: STREAMLINE_VERTEX_SHADER,
+      fragmentShader: STREAMLINE_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uBaseColor: { value: new THREE.Color(0x0ea5e9) },
+        uHeadColor: { value: new THREE.Color(0xe0f2fe) },
+      },
+      transparent: true,
+      depthWrite: false,
+    });
+    const streamlinesL1 = new THREE.LineSegments(new THREE.BufferGeometry(), streamlinesMatL1);
     streamlinesL1.visible = false;
     scene.add(streamlinesL1);
 
@@ -453,10 +521,18 @@ export function Surface3DViewport({
     quiversL2.visible = false;
     scene.add(quiversL2);
 
-    const streamlinesL2 = new THREE.LineSegments(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.88 }),
-    );
+    const streamlinesMatL2 = new THREE.ShaderMaterial({
+      vertexShader: STREAMLINE_VERTEX_SHADER,
+      fragmentShader: STREAMLINE_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uBaseColor: { value: new THREE.Color(0xd97706) },
+        uHeadColor: { value: new THREE.Color(0xfef3c7) },
+      },
+      transparent: true,
+      depthWrite: false,
+    });
+    const streamlinesL2 = new THREE.LineSegments(new THREE.BufferGeometry(), streamlinesMatL2);
     streamlinesL2.visible = false;
     scene.add(streamlinesL2);
 
@@ -486,8 +562,12 @@ export function Surface3DViewport({
     };
     handlesRef.current = handles;
 
+    const startMs = performance.now();
     const animate = () => {
       handles.rafId = requestAnimationFrame(animate);
+      const tSec = (performance.now() - startMs) * 0.001;
+      streamlinesMatL1.uniforms.uTime.value = tSec;
+      streamlinesMatL2.uniforms.uTime.value = tSec;
       controls.update();
       renderer.render(scene, camera);
     };
@@ -1139,6 +1219,7 @@ export function Surface3DViewport({
           h.streamlinesL1,
           showStreamlines3D ? build3DVolumeStreamlineSegments({ ...baseVec, layerIndices: upperLayers }, 9, 16) : new Float32Array(0),
           showStreamlines3D,
+          true,
         );
         updateLineSegmentsGeometry(
           h.quiversL2,
@@ -1153,6 +1234,7 @@ export function Surface3DViewport({
             ? build3DVolumeStreamlineSegments({ ...baseVec, layerIndices: lowerLayers }, 8, 16)
             : new Float32Array(0),
           showStreamlines3D && lowerLayers.length > 0,
+          true,
         );
       } else {
         updateLineSegmentsGeometry(h.quiversL1, new Float32Array(0), false);
@@ -1298,6 +1380,7 @@ export function Surface3DViewport({
         h.streamlinesL1,
         showStreamlines3D ? build3DStreamlineSegments(vecInputL1, 10, 16) : new Float32Array(0),
         showStreamlines3D,
+        true,
       );
     } else {
       updateLineSegmentsGeometry(h.quiversL1, new Float32Array(0), false);
@@ -1328,6 +1411,7 @@ export function Surface3DViewport({
         h.streamlinesL2,
         showStreamlines3D ? build3DStreamlineSegments(vecInputL2, 10, 16) : new Float32Array(0),
         showStreamlines3D,
+        true,
       );
     } else {
       updateLineSegmentsGeometry(h.quiversL2, new Float32Array(0), false);
@@ -1379,7 +1463,7 @@ export function Surface3DViewport({
             <Box className="h-3.5 w-3.5" />
             {stage2Enabled ? '3D Volume' : '3D Surface'}
           </span>
-          {stage2Enabled ? (
+          {stage2Enabled && hydro3dRenderMode !== 'surface2d' ? (
             <select
               aria-label="3D Surface Heatmap Property"
               data-testid="surface3d-color-prop-select"
@@ -1408,7 +1492,7 @@ export function Surface3DViewport({
             </select>
           )}
 
-          {/* Stage 2 3D Render Mode: Layers Stack vs 3D Isosurfaces */}
+          {/* Stage 2 3D Render Mode: Layers Stack vs 3D Isosurfaces vs 2D Barotropic Surface */}
           {stage2Enabled && (
             <div
               className="inline-flex items-center overflow-hidden rounded border border-emerald-500/40 bg-slate-950 text-[10px]"
@@ -1439,6 +1523,19 @@ export function Surface3DViewport({
                 title="Render 3D Marching Tetrahedra isosurfaces of any property painted with any heatmap property"
               >
                 Isosurfaces
+              </button>
+              <button
+                type="button"
+                data-testid="hydro3d-mode-surface2d-btn"
+                onClick={() => setHydro3dRenderMode('surface2d')}
+                className={`px-1.5 py-0.5 font-semibold transition ${
+                  hydro3dRenderMode === 'surface2d'
+                    ? 'bg-cyan-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+                title="Inspect 2D barotropic free-surface fields (η, speed, vorticity, PV, OW) over exposed seabed"
+              >
+                2D Surface
               </button>
             </div>
           )}

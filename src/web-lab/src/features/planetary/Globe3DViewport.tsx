@@ -345,87 +345,132 @@ function buildGraticuleGroup(radius = 1.004): THREE.Group {
   return group;
 }
 
-/** Generate Fibonacci-lattice spherical flow streamlines hovering above the globe surface. */
-function buildSphericalStreamlines(
-  nc: number,
-  uEast: Float32Array,
-  vNorth: Float32Array,
-  mask: Float32Array,
-  maxSpeed: number,
-): Float32Array {
-  const nSeeds = 220;
-  const nSteps = 8;
-  const rHover = 1.016;
-  const out: number[] = [];
-  if (maxSpeed < 1e-6) return new Float32Array(0);
+interface SphericalFlowParticle {
+  px: number;
+  py: number;
+  pz: number;
+  age: number;
+  maxAge: number;
+  trail: Array<[number, number, number]>;
+}
 
+interface SphericalFlowField {
+  nc: number;
+  uEast: Float32Array;
+  vNorth: Float32Array;
+  mask: Float32Array;
+  maxSpeed: number;
+}
+
+const SPHERE_PARTICLE_COUNT = 340;
+const SPHERE_TRAIL_LEN = 12;
+
+function sampleSphericalFlow(
+  flow: SphericalFlowField,
+  px: number,
+  py: number,
+  pz: number,
+): [number, number, boolean] {
+  const { nc, uEast, vNorth, mask } = flow;
   const dxi = (Math.PI / 2) / nc;
-  const stepAngle = 0.032; // radians per full-speed step
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const [panel, xi, eta] = planetaryXYZToPanelXiEta(px, py, pz);
+  const fx = Math.max(0, Math.min(nc - 1, (xi + Math.PI / 4) / dxi - 0.5));
+  const fy = Math.max(0, Math.min(nc - 1, (eta + Math.PI / 4) / dxi - 0.5));
+  const i0 = Math.floor(fx);
+  const j0 = Math.floor(fy);
+  const i1 = Math.min(nc - 1, i0 + 1);
+  const j1 = Math.min(nc - 1, j0 + 1);
+  const tx = fx - i0;
+  const ty = fy - j0;
+  const base = panel * nc * nc;
+  const c00 = base + j0 * nc + i0;
+  const c10 = base + j0 * nc + i1;
+  const c01 = base + j1 * nc + i0;
+  const c11 = base + j1 * nc + i1;
+  const m =
+    (1 - tx) * (1 - ty) * (mask[c00] ?? 1) +
+    tx * (1 - ty) * (mask[c10] ?? 1) +
+    (1 - tx) * ty * (mask[c01] ?? 1) +
+    tx * ty * (mask[c11] ?? 1);
+  if (m < 0.5) return [0, 0, false];
+  const u =
+    (1 - tx) * (1 - ty) * (uEast[c00] ?? 0) +
+    tx * (1 - ty) * (uEast[c10] ?? 0) +
+    (1 - tx) * ty * (uEast[c01] ?? 0) +
+    tx * ty * (uEast[c11] ?? 0);
+  const v =
+    (1 - tx) * (1 - ty) * (vNorth[c00] ?? 0) +
+    tx * (1 - ty) * (vNorth[c10] ?? 0) +
+    (1 - tx) * ty * (vNorth[c01] ?? 0) +
+    tx * ty * (vNorth[c11] ?? 0);
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return [0, 0, false];
+  return [u, v, true];
+}
 
-  const sampleUV = (px: number, py: number, pz: number): [number, number, boolean] => {
-    const [panel, xi, eta] = planetaryXYZToPanelXiEta(px, py, pz);
-    const i = Math.max(0, Math.min(nc - 1, Math.floor((xi + Math.PI / 4) / dxi)));
-    const j = Math.max(0, Math.min(nc - 1, Math.floor((eta + Math.PI / 4) / dxi)));
-    const idx = panel * nc * nc + j * nc + i;
-    if ((mask[idx] ?? 1) < 0.5) return [0, 0, false];
-    const u = uEast[idx] ?? 0;
-    const v = vNorth[idx] ?? 0;
-    if (!Number.isFinite(u) || !Number.isFinite(v)) return [0, 0, false];
-    return [u, v, true];
-  };
-
-  for (let s = 0; s < nSeeds; s += 1) {
-    const pz0 = 1 - (2 * (s + 0.5)) / nSeeds;
-    const rCyl = Math.sqrt(Math.max(0, 1 - pz0 * pz0));
-    const theta = goldenAngle * s;
-    let px = rCyl * Math.cos(theta);
-    let py = rCyl * Math.sin(theta);
-    let pz = pz0;
-
-    for (let k = 0; k < nSteps; k += 1) {
-      const [u, v, wet] = sampleUV(px, py, pz);
-      if (!wet) break;
-      const spd = Math.hypot(u, v);
-      if (spd < 0.05 * maxSpeed) break;
-
-      const lon = Math.atan2(py, px);
-      const lat = Math.asin(Math.max(-1, Math.min(1, pz)));
-      const slon = Math.sin(lon);
-      const clon = Math.cos(lon);
-      const slat = Math.sin(lat);
-      const clat = Math.cos(lat);
-
-      // Geographic unit tangent vectors in planetary coords
-      const vx = -slon * u - slat * clon * v;
-      const vy = clon * u - slat * slon * v;
-      const vz = clat * v;
-
-      const ds = (stepAngle * Math.min(1, spd / maxSpeed)) / Math.max(spd, 1e-9);
-      let nx = px + vx * ds;
-      let ny = py + vy * ds;
-      let nz = pz + vz * ds;
-      const invN = 1 / Math.hypot(nx, ny, nz);
-      nx *= invN;
-      ny *= invN;
-      nz *= invN;
-
-      // Convert planetary (x, y, z) -> Three.js Y-up (x, z, -y)
-      out.push(
-        px * rHover,
-        pz * rHover,
-        -py * rHover,
-        nx * rHover,
-        nz * rHover,
-        -ny * rHover,
-      );
-      px = nx;
-      py = ny;
-      pz = nz;
+function spawnSphericalParticle(flow: SphericalFlowField | null): SphericalFlowParticle {
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const z = Math.random() * 2 - 1;
+    const r = Math.sqrt(Math.max(0, 1 - z * z));
+    const phi = Math.random() * Math.PI * 2;
+    const px = r * Math.cos(phi);
+    const py = r * Math.sin(phi);
+    const pz = z;
+    if (!flow) {
+      return { px, py, pz, age: 0, maxAge: 45 + Math.floor(Math.random() * 45), trail: [[px, py, pz]] };
+    }
+    const [u, v, wet] = sampleSphericalFlow(flow, px, py, pz);
+    if (wet && Math.hypot(u, v) > 0.015 * flow.maxSpeed) {
+      return { px, py, pz, age: 0, maxAge: 42 + Math.floor(Math.random() * 48), trail: [[px, py, pz]] };
     }
   }
+  const z = Math.random() * 2 - 1;
+  const r = Math.sqrt(Math.max(0, 1 - z * z));
+  const phi = Math.random() * Math.PI * 2;
+  const px = r * Math.cos(phi);
+  const py = r * Math.sin(phi);
+  return { px, py, pz: z, age: 0, maxAge: 45, trail: [[px, py, z]] };
+}
 
-  return new Float32Array(out);
+function stepSphericalParticles(
+  particles: SphericalFlowParticle[],
+  flow: SphericalFlowField,
+): void {
+  if (flow.maxSpeed < 1e-6) return;
+  const stepAngle = 0.0145; // smooth 60 FPS angular glide per animation frame
+  for (let i = 0; i < particles.length; i += 1) {
+    const p = particles[i];
+    const [u, v, wet] = sampleSphericalFlow(flow, p.px, p.py, p.pz);
+    const spd = Math.hypot(u, v);
+    p.age += 1;
+    if (!wet || spd < 0.012 * flow.maxSpeed || p.age > p.maxAge) {
+      particles[i] = spawnSphericalParticle(flow);
+      continue;
+    }
+    const lon = Math.atan2(p.py, p.px);
+    const lat = Math.asin(Math.max(-1, Math.min(1, p.pz)));
+    const slon = Math.sin(lon);
+    const clon = Math.cos(lon);
+    const slat = Math.sin(lat);
+    const clat = Math.cos(lat);
+    const vx = -slon * u - slat * clon * v;
+    const vy = clon * u - slat * slon * v;
+    const vz = clat * v;
+    const ds = (stepAngle * Math.min(1.15, spd / flow.maxSpeed)) / Math.max(spd, 1e-9);
+    let nx = p.px + vx * ds;
+    let ny = p.py + vy * ds;
+    let nz = p.pz + vz * ds;
+    const invN = 1 / Math.hypot(nx, ny, nz);
+    nx *= invN;
+    ny *= invN;
+    nz *= invN;
+    p.px = nx;
+    p.py = ny;
+    p.pz = nz;
+    p.trail.push([nx, ny, nz]);
+    if (p.trail.length > SPHERE_TRAIL_LEN) {
+      p.trail.shift();
+    }
+  }
 }
 
 export function Globe3DViewport({
@@ -461,7 +506,14 @@ export function Globe3DViewport({
     lat0: 0.32,
   });
   const fallbackCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fallbackBaseRef = useRef<HTMLCanvasElement | null>(null);
   const fallbackDragRef = useRef<{ x: number; y: number; lon0: number; lat0: number } | null>(null);
+  const flowFieldRef = useRef<SphericalFlowField | null>(null);
+  const particlesRef = useRef<SphericalFlowParticle[]>([]);
+  const showStreamlinesRef = useRef(showStreamlines);
+  showStreamlinesRef.current = showStreamlines;
+  const fallbackAnglesRef = useRef(fallbackAngles);
+  fallbackAnglesRef.current = fallbackAngles;
   const [rangeReadout, setRangeReadout] = useState<{ min: number; max: number }>({
     min: -1,
     max: 1,
@@ -601,14 +653,19 @@ export function Globe3DViewport({
     graticule.visible = showGraticule;
     globeGroup.add(graticule);
 
+    const maxSegs = SPHERE_PARTICLE_COUNT * (SPHERE_TRAIL_LEN - 1);
+    const streamPosBuf = new Float32Array(maxSegs * 2 * 3);
+    const streamColBuf = new Float32Array(maxSegs * 2 * 3);
     const streamGeom = new THREE.BufferGeometry();
-    streamGeom.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    streamGeom.setAttribute('position', new THREE.BufferAttribute(streamPosBuf, 3));
+    streamGeom.setAttribute('color', new THREE.BufferAttribute(streamColBuf, 3));
+    streamGeom.setDrawRange(0, 0);
     const streamlines = new THREE.LineSegments(
       streamGeom,
       new THREE.LineBasicMaterial({
-        color: 0xe0f2fe,
+        vertexColors: true,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.92,
       }),
     );
     streamlines.visible = showStreamlines;
@@ -641,10 +698,53 @@ export function Globe3DViewport({
     ro.observe(el);
 
     let raf = 0;
+    const rHover = 1.017;
     const animate = () => {
       raf = requestAnimationFrame(animate);
       if (autoSpinRef.current) {
         globeGroup.rotation.y += 0.004;
+      }
+      const flow = flowFieldRef.current;
+      if (showStreamlinesRef.current && flow && flow.maxSpeed > 1e-6) {
+        if (particlesRef.current.length !== SPHERE_PARTICLE_COUNT) {
+          particlesRef.current = Array.from({ length: SPHERE_PARTICLE_COUNT }, () =>
+            spawnSphericalParticle(flow),
+          );
+        }
+        stepSphericalParticles(particlesRef.current, flow);
+        let vertCount = 0;
+        const pts = particlesRef.current;
+        for (let i = 0; i < pts.length; i += 1) {
+          const p = pts[i];
+          const len = p.trail.length;
+          if (len < 2) continue;
+          const lifeFade = Math.max(0.25, Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI));
+          for (let t = 1; t < len; t += 1) {
+            const a = p.trail[t - 1];
+            const b = p.trail[t];
+            const frac0 = ((t - 1) / (len - 1)) * lifeFade;
+            const frac1 = (t / (len - 1)) * lifeFade;
+            const o = vertCount * 3;
+            // Planetary (px, py, pz) -> Three.js Y-up (px, pz, -py)
+            streamPosBuf[o] = a[0] * rHover;
+            streamPosBuf[o + 1] = a[2] * rHover;
+            streamPosBuf[o + 2] = -a[1] * rHover;
+            streamPosBuf[o + 3] = b[0] * rHover;
+            streamPosBuf[o + 4] = b[2] * rHover;
+            streamPosBuf[o + 5] = -b[1] * rHover;
+            // Comet-tail gradient: soft sky-blue tail -> luminous cyan-white head
+            streamColBuf[o] = 0.25 + 0.65 * frac0;
+            streamColBuf[o + 1] = 0.62 + 0.35 * frac0;
+            streamColBuf[o + 2] = 0.85 + 0.15 * frac0;
+            streamColBuf[o + 3] = 0.25 + 0.65 * frac1;
+            streamColBuf[o + 4] = 0.62 + 0.35 * frac1;
+            streamColBuf[o + 5] = 0.85 + 0.15 * frac1;
+            vertCount += 2;
+          }
+        }
+        streamGeom.setDrawRange(0, vertCount);
+        (streamGeom.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+        (streamGeom.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
       }
       controls.update();
       renderer.render(scene, camera);
@@ -869,68 +969,57 @@ export function Globe3DViewport({
         }
       }
     }
-    ctx2d.putImageData(img, 0, 0);
-
-    // Draw equator & prime meridian graticule on Canvas2D fallback
-    if (showGraticule) {
-      ctx2d.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-      ctx2d.lineWidth = 1.2;
-      ctx2d.beginPath();
-      let started = false;
-      for (let k = 0; k <= 120; k += 1) {
-        const lon = (k / 120) * Math.PI * 2;
-        const gx = Math.cos(lon);
-        const gy = Math.sin(lon);
-        const nz = gx * fx + gy * fy;
-        if (nz > 0) {
-          const sx = cx + (gx * rx + gy * ry) * rad;
-          const sy = cy - (gx * ux + gy * uy) * rad;
-          if (!started) {
-            ctx2d.moveTo(sx, sy);
-            started = true;
-          } else {
-            ctx2d.lineTo(sx, sy);
-          }
-        } else {
-          started = false;
-        }
-      }
-      ctx2d.stroke();
+    // Update shared flow field for 60 FPS animated spherical streamlines
+    if (pSnap.fields.u_east && pSnap.fields.v_north) {
+      flowFieldRef.current = {
+        nc: n,
+        uEast: pSnap.fields.u_east,
+        vNorth: pSnap.fields.v_north,
+        mask: maskCells,
+        maxSpeed: frame?.planetaryTelemetry?.maxSpeed ?? frame?.telemetry.maxSpeed ?? 1,
+      };
     }
 
-    // Draw spherical streamlines on visible hemisphere
-    if (showStreamlines && pSnap.fields.u_east && pSnap.fields.v_north) {
-      const maxSpd = frame?.planetaryTelemetry?.maxSpeed ?? frame?.telemetry.maxSpeed ?? 1;
-      const segs = buildSphericalStreamlines(
-        n,
-        pSnap.fields.u_east,
-        pSnap.fields.v_north,
-        maskCells,
-        maxSpd,
-      );
-      ctx2d.strokeStyle = 'rgba(224, 242, 254, 0.72)';
-      ctx2d.lineWidth = 1.1;
-      ctx2d.beginPath();
-      for (let k = 0; k < segs.length; k += 6) {
-        // Convert Three.js (x, y, z) back to planetary (gx = x, gy = -z, gz = y)
-        const gx0 = segs[k];
-        const gy0 = -segs[k + 2];
-        const gz0 = segs[k + 1];
-        const gx1 = segs[k + 3];
-        const gy1 = -segs[k + 5];
-        const gz1 = segs[k + 4];
-        const nz0 = gx0 * fx + gy0 * fy + gz0 * fz;
-        const nz1 = gx1 * fx + gy1 * fy + gz1 * fz;
-        if (nz0 > 0.05 && nz1 > 0.05) {
-          const sx0 = cx + (gx0 * rx + gy0 * ry + gz0 * rz) * rad;
-          const sy0 = cy - (gx0 * ux + gy0 * uy + gz0 * uz) * rad;
-          const sx1 = cx + (gx1 * rx + gy1 * ry + gz1 * rz) * rad;
-          const sy1 = cy - (gx1 * ux + gy1 * uy + gz1 * uz) * rad;
-          ctx2d.moveTo(sx0, sy0);
-          ctx2d.lineTo(sx1, sy1);
+    // Cache rendered globe + graticule into offscreen buffer so 60 FPS streamlines composite cleanly
+    if (!fallbackBaseRef.current) {
+      fallbackBaseRef.current = document.createElement('canvas');
+    }
+    const baseCanvas = fallbackBaseRef.current;
+    if (baseCanvas.width !== w || baseCanvas.height !== h) {
+      baseCanvas.width = w;
+      baseCanvas.height = h;
+    }
+    const baseCtx = baseCanvas.getContext('2d');
+    if (baseCtx) {
+      baseCtx.putImageData(img, 0, 0);
+      if (showGraticule) {
+        baseCtx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        baseCtx.lineWidth = 1.2;
+        baseCtx.beginPath();
+        let started = false;
+        for (let k = 0; k <= 120; k += 1) {
+          const lon = (k / 120) * Math.PI * 2;
+          const gx = Math.cos(lon);
+          const gy = Math.sin(lon);
+          const nz = gx * fx + gy * fy;
+          if (nz > 0) {
+            const sx = cx + (gx * rx + gy * ry) * rad;
+            const sy = cy - (gx * ux + gy * uy) * rad;
+            if (!started) {
+              baseCtx.moveTo(sx, sy);
+              started = true;
+            } else {
+              baseCtx.lineTo(sx, sy);
+            }
+          } else {
+            started = false;
+          }
         }
+        baseCtx.stroke();
       }
-      ctx2d.stroke();
+      ctx2d.drawImage(baseCanvas, 0, 0);
+    } else {
+      ctx2d.putImageData(img, 0, 0);
     }
   }, [
     webglUnavailable,
@@ -940,9 +1029,77 @@ export function Globe3DViewport({
     dayNight,
     showGridSeams,
     showGraticule,
-    showStreamlines,
     fallbackAngles,
   ]);
+
+  // 60 FPS animated spherical particle streamlines on Canvas2D orthographic fallback
+  useEffect(() => {
+    if (!webglUnavailable) return;
+    let raf = 0;
+    const renderStreamlines = () => {
+      raf = requestAnimationFrame(renderStreamlines);
+      const canvas = fallbackCanvasRef.current;
+      const baseCanvas = fallbackBaseRef.current;
+      if (!canvas || !baseCanvas) return;
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d) return;
+
+      ctx2d.drawImage(baseCanvas, 0, 0);
+      const flow = flowFieldRef.current;
+      if (!showStreamlinesRef.current || !flow || flow.maxSpeed < 1e-6) return;
+
+      if (particlesRef.current.length !== SPHERE_PARTICLE_COUNT) {
+        particlesRef.current = Array.from({ length: SPHERE_PARTICLE_COUNT }, () =>
+          spawnSphericalParticle(flow),
+        );
+      }
+      stepSphericalParticles(particlesRef.current, flow);
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const rad = Math.min(w, h) * 0.43;
+      const { lon0, lat0 } = fallbackAnglesRef.current;
+      const clon0 = Math.cos(lon0);
+      const slon0 = Math.sin(lon0);
+      const clat0 = Math.cos(lat0);
+      const slat0 = Math.sin(lat0);
+      const fx = clat0 * clon0;
+      const fy = clat0 * slon0;
+      const fz = slat0;
+      const rx = -slon0;
+      const ry = clon0;
+      const ux = -slat0 * clon0;
+      const uy = -slat0 * slon0;
+      const uz = clat0;
+
+      ctx2d.lineCap = 'round';
+      ctx2d.lineWidth = 1.3;
+      const pts = particlesRef.current;
+      for (let i = 0; i < pts.length; i += 1) {
+        const p = pts[i];
+        const len = p.trail.length;
+        if (len < 2) continue;
+        const lifeFade = Math.max(0.2, Math.sin((p.age / Math.max(1, p.maxAge)) * Math.PI));
+        for (let t = 1; t < len; t += 1) {
+          const a = p.trail[t - 1];
+          const b = p.trail[t];
+          const nz0 = a[0] * fx + a[1] * fy + a[2] * fz;
+          const nz1 = b[0] * fx + b[1] * fy + b[2] * fz;
+          if (nz0 <= 0.04 || nz1 <= 0.04) continue;
+          const alpha = (t / len) * 0.82 * lifeFade;
+          ctx2d.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
+          ctx2d.beginPath();
+          ctx2d.moveTo(cx + (a[0] * rx + a[1] * ry) * rad, cy - (a[0] * ux + a[1] * uy + a[2] * uz) * rad);
+          ctx2d.lineTo(cx + (b[0] * rx + b[1] * ry) * rad, cy - (b[0] * ux + b[1] * uy + b[2] * uz) * rad);
+          ctx2d.stroke();
+        }
+      }
+    };
+    raf = requestAnimationFrame(renderStreamlines);
+    return () => cancelAnimationFrame(raf);
+  }, [webglUnavailable]);
 
   // Sync shader uniforms & visibility toggles without rebuilding scene
   useEffect(() => {
@@ -1087,19 +1244,15 @@ export function Globe3DViewport({
     scalarAttr.needsUpdate = true;
     maskAttr.needsUpdate = true;
 
-    // Update spherical streamlines
-    if (showStreamlines && pSnap.fields.u_east && pSnap.fields.v_north) {
-      const maxSpd = frame?.planetaryTelemetry?.maxSpeed ?? frame?.telemetry.maxSpeed ?? 1;
-      const linePts = buildSphericalStreamlines(
-        n,
-        pSnap.fields.u_east,
-        pSnap.fields.v_north,
-        maskCells,
-        maxSpd,
-      );
-      const sg = ctx.streamlines.geometry;
-      sg.setAttribute('position', new THREE.BufferAttribute(linePts, 3));
-      sg.computeBoundingSphere();
+    // Feed latest velocity fields into 60 FPS animated spherical particle engine
+    if (pSnap.fields.u_east && pSnap.fields.v_north) {
+      flowFieldRef.current = {
+        nc: n,
+        uEast: pSnap.fields.u_east,
+        vNorth: pSnap.fields.v_north,
+        mask: maskCells,
+        maxSpeed: frame?.planetaryTelemetry?.maxSpeed ?? frame?.telemetry.maxSpeed ?? 1,
+      };
     }
   }, [frame, activeField, exag, showStreamlines, planetary.preset]);
 
@@ -1169,29 +1322,52 @@ export function Globe3DViewport({
             }}
             className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-200"
           >
-            {SELECTABLE_FIELDS.map((k) => {
-              const lbl =
-                is3dBaroclinic && k === 'tracer'
-                  ? planetary.baroclinicMode === 'ocean_boussinesq'
-                    ? 'Temperature T (°C)'
-                    : 'Temperature T (K)'
-                  : is3dBaroclinic && k === 'pv'
-                    ? 'Potential Temp θ'
-                    : is3dBaroclinic && k === 'topo' && planetary.enableSeaIce
-                      ? 'Sea Ice Fraction (0–1)'
-                      : is3dBaroclinic && k === 'topo' && planetary.enableMoisture
-                        ? 'Precipitation (mm/day)'
-                        : is3dBaroclinic && k === 'eta'
-                          ? planetary.baroclinicMode === 'ocean_boussinesq'
-                            ? 'Sea Surface Height η'
-                            : 'Surface Pressure Δp_s'
+            {is3dBaroclinic ? (
+              <>
+                <optgroup label="3D Baroclinic Level Fields">
+                  {(['tracer', 'pv', 'vorticity', 'speed', 'u_east', 'v_north'] as PlanetaryFieldKey[]).map((k) => {
+                    const lbl =
+                      k === 'tracer'
+                        ? planetary.baroclinicMode === 'ocean_boussinesq'
+                          ? 'Temperature T (°C)'
+                          : 'Temperature T (K)'
+                        : k === 'pv'
+                          ? 'Potential Temp θ'
                           : PLANETARY_FIELD_META[k].label;
-              return (
+                    return (
+                      <option key={k} value={k}>
+                        {lbl}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+                <optgroup label="2D Barotropic / Surface Fields">
+                  {(['eta', 'h', 'topo'] as PlanetaryFieldKey[]).map((k) => {
+                    const lbl =
+                      k === 'eta'
+                        ? planetary.baroclinicMode === 'ocean_boussinesq'
+                          ? 'Sea Surface Height η (Barotropic)'
+                          : 'Surface Pressure Δp_s (Barotropic)'
+                        : k === 'topo' && planetary.enableSeaIce
+                          ? 'Sea Ice Fraction (0–1)'
+                          : k === 'topo' && planetary.enableMoisture
+                            ? 'Precipitation (mm/day)'
+                            : PLANETARY_FIELD_META[k].label;
+                    return (
+                      <option key={k} value={k}>
+                        {lbl}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              </>
+            ) : (
+              SELECTABLE_FIELDS.map((k) => (
                 <option key={k} value={k}>
-                  {lbl}
+                  {PLANETARY_FIELD_META[k].label}
                 </option>
-              );
-            })}
+              ))
+            )}
           </select>
           {is3dBaroclinic && levelLabels && levelLabels.length > 0 && onChangeLayerK && (
             <select

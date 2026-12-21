@@ -213,10 +213,15 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       [hydro3dNz, onChangeHydro3DLayerK],
     );
 
-    // Reset default layer to top surface when scenario / nz changes
+    // Allow switching between 3D baroclinic layer slices and 2D barotropic surface fields inside 3D models
+    const [map2dSource, setMap2dSource] = useState<'3d' | '2d'>('3d');
+    const useHydro3dSlice = hydro3dEnabled && map2dSource === '3d';
+
+    // Reset default layer to top surface & 3D slice source when scenario / nz changes
     useEffect(() => {
       if (hydro3dEnabled && hydro3dNz > 0) {
         setInternalHydro3dLayerK(hydro3dNz - 1);
+        setMap2dSource('3d');
       }
     }, [hydro3dEnabled, hydro3dNz, scenario.id]);
 
@@ -224,7 +229,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const baseDescriptor = FIELD_DESCRIPTORS[activeField];
     const descriptor = useMemo(
       () =>
-        hydro3dEnabled
+        useHydro3dSlice
           ? {
               ...baseDescriptor,
               label: activeHydro3dMeta.label,
@@ -236,7 +241,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               lexiconId: activeHydro3dMeta.lexiconId,
             }
           : baseDescriptor,
-      [activeHydro3dMeta, baseDescriptor, hydro3dEnabled],
+      [activeHydro3dMeta, baseDescriptor, useHydro3dSlice],
     );
 
     const [colormap, setColormap] = useState<ColormapName>(descriptor.defaultColormap);
@@ -363,9 +368,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     }, [scenario.id, nx, ny, bathymetry]);
 
     // Sync default colormap & range mode when user switches active field, 3D property, or PV anomaly mode
-    const prevFieldRef = useRef<string>(hydro3dEnabled ? `3d:${activeHydro3dProp}` : activeField);
+    const prevFieldRef = useRef<string>(useHydro3dSlice ? `3d:${activeHydro3dProp}` : activeField);
     useEffect(() => {
-      const token = hydro3dEnabled ? `3d:${activeHydro3dProp}` : activeField;
+      const token = useHydro3dSlice ? `3d:${activeHydro3dProp}` : activeField;
       if (prevFieldRef.current !== token) {
         prevFieldRef.current = token;
         if (hydro3dEnabled) {
@@ -466,9 +471,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return () => ro.disconnect();
     }, [nx, ny, dx, dy]);
 
-    // Resolve active scalar data buffer (3D layer slice when Stage 2 active; PV anomaly mode when pv_t)
+    // Resolve active scalar data buffer (3D layer slice when Stage 2 active & 3D source selected; 2D barotropic surface otherwise)
     const activeData = useMemo<Float32Array | null>(() => {
-      if (hydro3dEnabled && hydro3dVol) {
+      if (useHydro3dSlice && hydro3dVol) {
         const volArr = getHydro3DVolumeArray(hydro3dVol, activeHydro3dProp);
         if (volArr && volArr.length >= hydro3dVol.nz * nx * ny) {
           return extractHydro3DLayerSlice(volArr, nx, ny, hydro3dVol.nz, activeHydro3dLayerK);
@@ -522,7 +527,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       bathymetry,
       dy,
       frame,
-      hydro3dEnabled,
+      useHydro3dSlice,
       hydro3dVol,
       nx,
       ny,
@@ -679,13 +684,13 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         const currentVol = currentFrame?.hydro3dVolume ?? null;
         const isLayer2 = twoLayerEnabled && activeLayer2D === 2;
         const is3DLowerLayer =
-          hydro3dEnabled && currentVol !== null && activeHydro3dLayerK < Math.floor(currentVol.nz / 2);
+          useHydro3dSlice && currentVol !== null && activeHydro3dLayerK < Math.floor(currentVol.nz / 2);
         const uField =
-          hydro3dEnabled && currentVol
+          useHydro3dSlice && currentVol
             ? extractHydro3DLayerSlice(currentVol.u, nx, ny, currentVol.nz, activeHydro3dLayerK)
             : (isLayer2 ? currentFrame?.fields.u2_t : currentFrame?.fields.u_t) ?? null;
         const vField =
-          hydro3dEnabled && currentVol
+          useHydro3dSlice && currentVol
             ? extractHydro3DLayerSlice(currentVol.v, nx, ny, currentVol.nz, activeHydro3dLayerK)
             : (isLayer2 ? currentFrame?.fields.v2_t : currentFrame?.fields.v_t) ?? null;
         const wet = currentFrame?.fields.wet_mask ?? null;
@@ -766,7 +771,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         if (layers.streamlines && uField && vField && uField.length >= nx * ny) {
           let maxSpd = 0;
           const speedField =
-            !hydro3dEnabled && !isLayer2 ? currentFrame?.fields.speed : undefined;
+            !useHydro3dSlice && !isLayer2 ? currentFrame?.fields.speed : undefined;
           if (speedField) {
             for (let k = 0; k < speedField.length; k++) {
               if (speedField[k] > maxSpd) maxSpd = speedField[k];
@@ -1222,17 +1227,35 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             <span className="font-semibold text-cyan-300">2D Map</span>
             {hydro3dEnabled ? (
               <select
-                aria-label="2D 3D-Layer Property"
+                aria-label="2D 3D-Layer or Barotropic Surface Property"
                 data-testid="map2d-hydro3d-prop-select"
-                value={activeHydro3dProp}
-                onChange={(e) => setActiveHydro3dProp(e.target.value as Hydro3DPropertyKey)}
+                value={map2dSource === '3d' ? `3d:${activeHydro3dProp}` : `2d:${activeField}`}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.startsWith('2d:')) {
+                    setMap2dSource('2d');
+                    onChangeField(val.slice(3) as FieldKey);
+                  } else {
+                    setMap2dSource('3d');
+                    setActiveHydro3dProp(val.slice(3) as Hydro3DPropertyKey);
+                  }
+                }}
                 className="rounded border border-cyan-600/60 bg-slate-950 px-2 py-0.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
               >
-                {HYDRO3D_PROPERTY_KEYS.map((pk) => (
-                  <option key={pk} value={pk}>
-                    {HYDRO3D_PROPERTY_META[pk].label} ({HYDRO3D_PROPERTY_META[pk].units})
-                  </option>
-                ))}
+                <optgroup label="3D Baroclinic Layers (L1..Lz)">
+                  {HYDRO3D_PROPERTY_KEYS.map((pk) => (
+                    <option key={`3d:${pk}`} value={`3d:${pk}`}>
+                      {HYDRO3D_PROPERTY_META[pk].label} ({HYDRO3D_PROPERTY_META[pk].units})
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="2D Barotropic Surface Fields">
+                  {ALL_FIELD_KEYS.map((fk) => (
+                    <option key={`2d:${fk}`} value={`2d:${fk}`}>
+                      {FIELD_DESCRIPTORS[fk].label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             ) : (
               <select
@@ -1260,7 +1283,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               </select>
             )}
 
-            {hydro3dEnabled && hydro3dNz > 1 && (
+            {useHydro3dSlice && hydro3dNz > 1 && (
               <div
                 data-testid="layer-3d-stepper"
                 className="inline-flex items-center gap-1 rounded border border-cyan-500/50 bg-slate-950 px-1.5 py-0.5 text-[10px]"
