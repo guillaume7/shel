@@ -14,6 +14,7 @@ import { registerMohidImport } from '../features/mohid-import';
 import { registerDriftersPerturb } from '../features/drifters-perturb';
 import { registerBaroclinic } from '../features/baroclinic';
 import { registerPlanetaryPresets } from '../features/planetary';
+import { registerAssimilation } from '../features/assimilation';
 
 let registered = false;
 
@@ -34,6 +35,8 @@ export function registerWave3Extensions(): void {
   registerMohidImport(labExtensionRegistry);
   // Wave 9 (GFD Atlas — 14 Tier 1 & Tier 2 experiments)
   registerGfdAtlasPresets(labExtensionRegistry);
-  // v5.0 (Planetary Spherical Cubed-Sphere GFD — 7 flagship planetary benchmarks)
+  // v5.0 (Planetary Spherical Cubed-Sphere GFD — 12 planetary benchmarks)
   registerPlanetaryPresets(labExtensionRegistry);
+  // v5.1 (Inverse GFD — EnKF Data Assimilation & Exact Discrete Adjoint Studio)
+  registerAssimilation(labExtensionRegistry);
 }

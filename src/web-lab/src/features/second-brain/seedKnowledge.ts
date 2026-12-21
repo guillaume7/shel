@@ -1202,6 +1202,157 @@ Two flows at different physical scales (e.g., a rotating tank model and a real o
 - **Model Builder → Critical GFD Controls:** Every preset (and any custom model) dynamically exposes 2–4 critical sliders—such as direct **Reynolds Number ($\\mathrm{Re}$)** on Von Kármán Street, **Planetary $\\beta$ & Drag $r$** on Stommel Gyre, **Coriolis $f_0$ & $\\Delta S$/$\\Delta T$** (controlling $\\mathrm{Bu}$ and $R_{d1}$) on 3D vortices, and **Inflow $U_0$** (controlling $\\mathrm{Fr}_t$) on 2DV Sill Lee Waves.
 - **Live Lab → Analysis → GFD Scales:** Inspect the full Vaschy–Buckingham $\\Pi$-group matrix and click any badge to open its KaTeX definition in the Lexicon. See [[science/geostrophic-adjustment-rossby-radius]] and [[numerics/numerical-vs-physical-viscosity-peclet]].`,
   },
+  {
+    id: 'tutorial/enkf-for-beginners',
+    title: 'EnKF Data Assimilation for Beginners (DA / Adjoint Studio)',
+    category: 'tutorial',
+    tags: [
+      'enkf',
+      'data-assimilation',
+      'osse',
+      'kalman-filter',
+      'gaspari-cohn',
+      'localization',
+      'inflation',
+      'tutorial',
+      'inverse-gfd',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# EnKF Data Assimilation for Beginners
+
+Welcome to **Data Assimilation (DA)**! If you have ever wondered how weather and ocean centers turn a handful of noisy buoys and satellite passes into a complete 3D map of currents and waves, the **Ensemble Kalman Filter (EnKF)** is the workhorse behind modern operational forecasting.
+
+Open **Tools → DA / Adjoint** in SHEL to run a live **Observing System Simulation Experiment (OSSE)** directly in your browser.
+
+## 1. The Core Intuition (No PhD Required)
+
+Imagine you want to track a storm-surge eddy, but:
+1. Your **model forecast** starts from the wrong initial position (a "Free Run" drifts away from reality).
+2. Your **observations** (sparse mooring buoys or a narrow satellite altimetry swath) only measure sea-surface height $\\eta$ at a few pixels, with measurement noise $\\sigma_{\\text{obs}}$.
+
+How do you blend a *complete-but-imperfect model* with *sparse-but-real observations*?
+- Run **$N$ parallel copies** of the shallow-water model (an **ensemble** of $N = 10\\text{–}40$ members), each perturbed slightly.
+- Where the ensemble members **agree**, the model is confident. Where they **spread apart**, the model is uncertain — so it should trust the observation more!
+
+## 2. The 5-Step EnKF Cycle
+
+1. **Forecast:** Advance all $N$ ensemble members $\\mathbf{x}_k^f$ forward with the C-grid SWE solver ([[science/shallow-water-equations]]).
+2. **Sample Covariance:** Compute the ensemble mean $\\bar{\\mathbf{x}}^f$ and flow-dependent error covariance:
+   $$\\mathbf{P}^f = \\frac{1}{N-1}\\sum_{k=1}^N (\\mathbf{x}_k^f - \\bar{\\mathbf{x}}^f)(\\mathbf{x}_k^f - \\bar{\\mathbf{x}}^f)^T$$
+3. **Innovation (Surprise):** Compare observation $y$ against what each member predicted at the buoy/satellite location:
+   $$d_k = (y + \\epsilon_k) - H\\mathbf{x}_k^f, \\qquad \\epsilon_k \\sim \\mathcal{N}(0, R)$$
+4. **Kalman Gain (Optimal Blending Weight):**
+   $$\\mathbf{K} = (\\boldsymbol{\\rho}_{\\mathrm{GC}} \\circ \\mathbf{P}^f) H^T \\left(H (\\boldsymbol{\\rho}_{\\mathrm{GC}} \\circ \\mathbf{P}^f) H^T + R\\right)^{-1}$$
+   - If model spread $P^f \\gg R$ (noisy model, accurate buoy) $\\Rightarrow K \\to 1$ (trust the buoy).
+   - If $P^f \\ll R$ (confident model, noisy buoy) $\\Rightarrow K \\to 0$ (trust the model).
+5. **Cross-Variate Analysis Update:**
+   $$\\mathbf{x}_k^a = \\mathbf{x}_k^f + \\mathbf{K}\\,d_k$$
+   Because $\\mathbf{P}^f$ contains cross-correlations between $\\eta$ and $(u, v)$, assimilating **only sea-surface height $\\eta$** automatically corrects the **unobserved velocity field $(u, v)$** via geostrophic and wave-phase physics!
+
+## 3. Two Crucial Safety Knobs: Localization & Inflation
+
+- **Gaspari–Cohn Localization ($L_{\\mathrm{loc}}$):** With a small ensemble ($N \\approx 20$), distant grid cells can accidentally correlate by pure random chance. Multiplying $\\mathbf{P}^f$ by the smooth compact-support bell $\\rho_{\\mathrm{GC}}(r/L_{\\mathrm{loc}})$ zeroes correlations beyond $r = 2 L_{\\mathrm{loc}}$.
+- **Multiplicative Inflation ($\\alpha_{\\mathrm{infl}}$):** Finite ensembles lose spread too quickly and become overconfident ("filter divergence"). Stretching anomalies by $\\sqrt{1 + \\alpha_{\\mathrm{infl}}}$ keeps the filter receptive to new data.
+
+## 4. Hands-On Experiments in SHEL's \`DA / Adjoint\` Studio
+
+1. **Baseline OSSE:** Click **Play** in \`EnKF OSSE\` mode and watch **EnKF RMSE** drop 60–85% below **Free Run RMSE**, while **Unobs u RMSE** falls even though no current meters exist!
+2. **Switch to Satellite Swath:** Toggle \`Observation Network → Satellite Swath\` to watch a sweeping SWOT/Jason altimeter track repair the whole basin.
+3. **Break Localization:** Drag $L_{\\mathrm{loc}}$ very large or set $N = 6$ to see spurious remote noise corrupt the analysis.
+4. **Compare with Adjoints:** Next, read [[numerics/exact-discrete-adjoint-inverse-gfd]] to learn how reverse-mode adjoints trace coastal surges and pollutant leaks backward in time.`,
+  },
+  {
+    id: 'numerics/exact-discrete-adjoint-inverse-gfd',
+    title: 'Exact Discrete Adjoints (Mᵀ) & Backward Source Inversion',
+    category: 'numerics',
+    tags: [
+      'adjoint',
+      'inverse-gfd',
+      'source-inversion',
+      'sensitivity',
+      'dot-product-test',
+      '4dvar',
+      'c-grid',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Exact Discrete Adjoints ($\\mathcal{M}^T$) & Backward Source Inversion
+
+While the Ensemble Kalman Filter ([[tutorial/enkf-for-beginners]]) propagates uncertainty **forward** in time, the **Discrete Adjoint** propagates sensitivity **backward** in time — answering: *"Which initial sea-level perturbation or upstream chemical release caused the signal at my coastal sensor at time $T$?"*
+
+## 1. Why Adjoints Are a Superpower
+
+Suppose your grid has $1{,}000$ ocean cells and you want to know how sensitive harbor surge $\\eta(x^*, y^*, T)$ is to the initial height $\\eta_0(i,j)$ at every single cell:
+- **Brute-force finite differences:** Run the forward model $1{,}000$ times (one perturbation per cell).
+- **Exact discrete adjoint:** Run the **transpose** of the discrete stencil **ONCE** backward from $t = T$ to $t = 0$!
+
+$$\\delta\\mathbf{x}_T = \\mathcal{M}\\,\\delta\\mathbf{x}_0 \\quad\\Longrightarrow\\quad \\nabla_{\\mathbf{x}_0} J = \\mathcal{M}^T \\nabla_{\\mathbf{x}_T} J$$
+
+## 2. The Machine-Precision Dot-Product Identity
+
+A discrete adjoint is mathematically exact if and only if, for arbitrary random vectors $\\delta\\mathbf{x}_0$ and $\\boldsymbol{\\lambda}_T$:
+
+$$\\left\\langle \\mathcal{M}\\,\\delta\\mathbf{x}_0,\\; \\boldsymbol{\\lambda}_T \\right\\rangle = \\left\\langle \\delta\\mathbf{x}_0,\\; \\mathcal{M}^T\\boldsymbol{\\lambda}_T \\right\\rangle$$
+
+In SHEL's Rust engine (\`src/wasm-engine/src/assimilation/adjoint.rs\`), every C-grid divergence, pressure-gradient, Coriolis, and upwind advection line is transposed in reverse order — achieving relative dot-product error $\\epsilon_{\\mathrm{adj}} \\sim 10^{-14}\\text{–}10^{-15}$ (verified live in the UI banner!).
+
+## 3. Two Live Modes in SHEL's \`DA / Adjoint\` Studio
+
+1. **Coastal Surge Sensitivity (SWE Adjoint):** Click any coastal target cell $(x^*, y^*)$ and run the backward SWE adjoint. The resulting map $\\partial\\eta(x^*,y^*,T)/\\partial\\eta_0$ reveals the exact wave-propagation corridors and Coriolis-curved pathways that focus surge energy into that harbor.
+2. **Pollutant Source Inversion (Tracer Adjoint):** Given a downstream sensor alert at $(x^*, y^*, T)$, SHEL integrates the exact transpose of the 2D upwind advection–diffusion operator backward in time. The peak of $\\lambda_{C;0}(i,j) = \\partial C(x^*,y^*,T)/\\partial C_0(i,j)$ pinpoints the hidden upstream leak origin!
+
+See also [[numerics/arakawa-c-grid-staggering]] and [[tutorial/enkf-for-beginners]].`,
+  },
+  {
+    id: 'science/planetary-cubed-sphere-gcm-climate',
+    title: 'Planetary Cubed-Sphere GFD, 3D GCM & Snowball Earth Hysteresis',
+    category: 'science',
+    tags: [
+      'planetary',
+      'cubed-sphere',
+      'gcm',
+      'held-suarez',
+      'rhines',
+      'rossby-haurwitz',
+      'snowball-earth',
+      'itcz',
+      'ogcm',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# Planetary Cubed-Sphere GFD, 3D GCM & Snowball Earth Hysteresis
+
+SHEL v5.0 extends regional Cartesian modeling onto the **full rotating sphere** using an **Equiangular Gnomonic Cubed-Sphere ($C_N \\times 6$)** — the same spherical geometry used by NASA GMAO/FV3, GFDL, and MITgcm.
+
+## 1. Why a Cubed-Sphere Instead of Lat–Lon?
+
+On a standard longitude–latitude grid, meridians converge to zero spacing at the poles ($\\Delta x = R\\cos\\phi\\,\\Delta\\lambda \\to 0$), forcing tiny explicit CFL time steps ([[numerics/cfl-stability-criterion]]). Projecting a cube's 6 faces onto the sphere with equiangular coordinates $(\\alpha, \\beta) \\in [-\\pi/4, \\pi/4]$ gives:
+- **Zero polar singularity** and quasi-uniform cell areas (max/min ratio $\\approx \\sqrt{2} \\approx 1.414$).
+- **Exact finite-volume conservation** across all 12 cube panel seams via exact rotated ghost halos.
+
+## 2. Three Progressive Planetary Regimes in SHEL
+
+1. **2D Spherical Shallow-Water Benchmarks (Phase 1):**
+   - **Williamson Test 2 & 6:** Steady geostrophic zonal flow and wavenumber $m=4$ **Rossby–Haurwitz** planetary waves.
+   - **Galewsky (2004) Jet:** Mid-latitude barotropic jet rolling up into synoptic Rossby vortices.
+   - **Jupiter Banded Jets & Earth Global Tsunami:** Fast-rotation Rhines scale $L_\\beta = \\sqrt{U/\\beta}$ carving multiple alternating zonal jets, and real-continent global tsunami propagation.
+2. **3D Baroclinic $\\sigma$-Coordinate GCM & Earth Global Ocean (Phase 2):**
+   - **Held & Suarez (1994) Atmosphere:** 6-level hydrostatic primitive equations with Newtonian thermal relaxation and Rayleigh surface drag, spontaneously generating baroclinic eddies, mid-latitude jets, and **Hadley/Ferrel overturning cells** $\\Psi(\\phi, \\sigma)$.
+   - **Tidally Locked Exoplanet:** Permanent dayside–nightside heating driving a super-rotating equatorial jet.
+   - **Earth Global Ocean (OGCM):** 6-level Boussinesq ocean with continental mask, wind-driven subtropical gyres, and meridional overturning circulation (MOC).
+3. **Moist Thermodynamics & Snowball Earth Bifurcation (Phase 3):**
+   - **Moist ITCZ:** Clausius–Clapeyron saturation $q_s(T,p)$ and latent heat release concentrating tropical rainfall along the Intertropical Convergence Zone.
+   - **Snowball Earth Hysteresis:** Budyko–Sellers sea-ice albedo feedback $\\alpha(T)$ creates two stable climates at $S/S_0 = 1.0$. Drag the live **Solar Constant $S/S_0$** slider below $\\sim 0.92$ to freeze the globe white, then drag it back to $1.00$ — the planet stays frozen until $S/S_0 \\gtrsim 1.20$!
+
+See also [[science/geostrophic-adjustment-rossby-radius]], [[science/potential-vorticity-conservation]], and [[science/dimensional-analysis-similitude-and-gfd-numbers]].`,
+  },
 ];
 
 /**

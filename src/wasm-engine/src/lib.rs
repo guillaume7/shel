@@ -8,6 +8,7 @@
 //! - Frozen `#[wasm_bindgen]` ABI (`docs/wasm-lab/CONTRACTS.md`)
 
 pub mod adi;
+pub mod assimilation;
 pub mod atmosphere;
 pub mod config;
 pub mod continuity;
@@ -285,6 +286,33 @@ impl ShelEngine {
         self.ws
             .sync_from_state(&self.eta, &self.h, &self.u, &self.v, self.cfg.time.dt);
         self.compute_diagnostics();
+    }
+
+    /// Native helper for Data Assimilation (EnKF) posterior updates without resetting `step_count`/`sim_time`.
+    pub fn apply_assimilation_state(
+        &mut self,
+        eta: &[f64],
+        u: &[f64],
+        v: &[f64],
+        tracer: &[f64],
+    ) {
+        self.eta.copy_from_slice(eta);
+        self.u.copy_from_slice(u);
+        self.v.copy_from_slice(v);
+        self.tracer.copy_from_slice(tracer);
+        for k in 0..self.grid.nt() {
+            self.h[k] = (self.eta[k] + self.d[k]).max(0.05);
+        }
+        self.ws
+            .sync_from_state(&self.eta, &self.h, &self.u, &self.v, self.cfg.time.dt);
+    }
+
+    pub fn grid_ref(&self) -> &Grid {
+        &self.grid
+    }
+
+    pub fn cfg_ref(&self) -> &ScenarioConfig {
+        &self.cfg
     }
 
     /// Native read-only accessors for Rust tests & verification.

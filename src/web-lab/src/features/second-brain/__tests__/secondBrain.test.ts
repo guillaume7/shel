@@ -16,7 +16,7 @@ import {
 } from '../index';
 
 const EXPECTED_SEED_IDS = [
-  // 7 Space Tutorials
+  // 8 Space & Feature Tutorials
   'tutorial/welcome-and-navigation',
   'tutorial/model-builder-space',
   'tutorial/live-lab-space',
@@ -24,7 +24,8 @@ const EXPECTED_SEED_IDS = [
   'tutorial/lexicon-and-sharing',
   'tutorial/use-case-modeling-workflow',
   'tutorial/data-extraction-guide',
-  // 9 GFD Science Notes
+  'tutorial/enkf-for-beginners',
+  // 12 GFD Science Notes
   'science/shallow-water-equations',
   'science/geostrophic-adjustment-rossby-radius',
   'science/potential-vorticity-conservation',
@@ -36,7 +37,8 @@ const EXPECTED_SEED_IDS = [
   'science/rpe-ape-baroclinic-energetics',
   'science/gfd-atlas-waves-vortices-and-stratified-regimes',
   'science/dimensional-analysis-similitude-and-gfd-numbers',
-  // 9 Numerical Methods & SHEL Secret Recipes
+  'science/planetary-cubed-sphere-gcm-climate',
+  // 10 Numerical Methods & SHEL Secret Recipes
   'numerics/beckers-vandermonde-3d-cgrid-synthesis',
   'numerics/peregrine-boussinesq-kdv-dispersion',
   'numerics/nonhydrostatic-3d-poisson-line-pcg',
@@ -46,6 +48,7 @@ const EXPECTED_SEED_IDS = [
   'numerics/numerical-vs-physical-viscosity-peclet',
   'numerics/open-boundary-conditions-flather-gwe',
   'numerics/troubleshooting-blowups',
+  'numerics/exact-discrete-adjoint-inverse-gfd',
   // 4 Interactive Curriculum Lessons
   'tutorial/lesson-1-site-tour',
   'tutorial/lesson-2-geostrophic-adjustment',
@@ -130,11 +133,11 @@ describe('wikilinks & slug normalization', () => {
   });
 });
 
-describe('seedKnowledge integrity (31 curated notes)', () => {
-  it('contains all 31 expected seed notes across the 4 learning tracks', () => {
-    expect(SEED_NOTES).toHaveLength(31);
+describe('seedKnowledge integrity (34 curated notes)', () => {
+  it('contains all 34 expected seed notes across the 4 learning tracks', () => {
+    expect(SEED_NOTES).toHaveLength(34);
     const ids = new Set(SEED_NOTES.map((n) => n.id));
-    expect(ids.size).toBe(31);
+    expect(ids.size).toBe(34);
     for (const expectedId of EXPECTED_SEED_IDS) {
       expect(ids.has(expectedId)).toBe(true);
     }
@@ -148,10 +151,10 @@ describe('seedKnowledge integrity (31 curated notes)', () => {
     const scienceNotes = SEED_NOTES.filter((n) => n.category === 'science');
     const numericsNotes = SEED_NOTES.filter((n) => n.category === 'numerics');
 
-    expect(spaceTutorials).toHaveLength(7);
+    expect(spaceTutorials).toHaveLength(8);
     expect(curriculumLessons).toHaveLength(4);
-    expect(scienceNotes).toHaveLength(11);
-    expect(numericsNotes).toHaveLength(9);
+    expect(scienceNotes).toHaveLength(12);
+    expect(numericsNotes).toHaveLength(10);
   });
 
   it('has ZERO broken internal [[wikilinks]] across all 27 seed notes', () => {
@@ -276,7 +279,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
     await store1.init();
 
     const initial = await store1.listNotes();
-    expect(initial).toHaveLength(31);
+    expect(initial).toHaveLength(34);
 
     // User creates a personal note linking to a seed note
     const custom = await store1.upsertNote({

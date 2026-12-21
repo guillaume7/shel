@@ -2087,6 +2087,158 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['theory-vaschy-buckingham', 'var-k-diff', 'algo-beckers-vandermonde', 'algo-nonhydrostatic-line-pcg', 'dim-reynolds'],
   },
+
+  // =========================================================================
+  // 7. PLANETARY CUBED-SPHERE GFD & INVERSE DATA ASSIMILATION (v5.0 & v5.1)
+  // =========================================================================
+  {
+    id: 'geom-cubed-sphere',
+    title: 'Equiangular Gnomonic Cubed-Sphere Mesh (C_N × 6)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\sqrt{g}(\alpha,\beta) = \frac{R^2 \sec^2\!\alpha\,\sec^2\!\beta}{\left(1 + \tan^2\!\alpha + \tan^2\!\beta\right)^{3/2}}`,
+    units: 'm^2/rad^2',
+    staggerLocation: 'T',
+    summary:
+      'Quasi-uniform 6-panel spherical tiling formed by projecting the 6 faces of a cube onto the sphere using equiangular central angles (α, β ∈ [-π/4, π/4]). Eliminates the lat-lon polar CFL singularity while preserving exact finite-volume mass conservation across all 12 cube edges.',
+    equationsLatex: [
+      String.raw`X = \tan\alpha, \quad Y = \tan\beta, \quad \delta = \sqrt{1 + X^2 + Y^2}, \qquad \alpha,\beta \in \left[-\frac{\pi}{4}, \frac{\pi}{4}\right]`,
+      String.raw`g_{ij} = \frac{R^2}{\delta^4 \cos^2\!\alpha \cos^2\!\beta}\begin{pmatrix} 1+X^2 & -XY \\ -XY & 1+Y^2 \end{pmatrix}, \qquad \sqrt{g} = \frac{R^2\left(1+X^2\right)\left(1+Y^2\right)}{\delta^3}`,
+      String.raw`\Delta V_{f,i,j} = \sqrt{g}_{f,i,j}\,\Delta\alpha\,\Delta\beta, \qquad \sum_{f=0}^{5}\sum_{i,j} \Delta V_{f,i,j} = 4\pi R^2`,
+    ],
+    numericalNotes: [
+      'Maximum-to-minimum cell area ratio across the entire globe is only ~√2 ≈ 1.414 (compared to ∞ at the poles of a lat-lon grid), allowing ~10× larger explicit time steps.',
+      'SHEL stores 3D Cartesian unit-vector velocity components or contravariant fluxes with exact 12-edge ghost-halo rotation (90°/180°/270° panel orientation maps) so cross-panel flux exchange is strictly conservative.',
+      'Supports C24 (3,456 cells) and C36 (7,776 cells) in real-time browser WASM with 3D Three.js + orthographic Canvas2D globe rendering.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/planetary/grid.rs',
+      'src/wasm-engine/src/planetary/solver.rs',
+      'docs/wasm-lab/PLANETARY_V5_SPEC.md',
+    ],
+    relatedIds: ['algo-cgrid', 'eq-continuity', 'theory-rhines-rossby-haurwitz', 'model-held-suarez-gcm'],
+  },
+  {
+    id: 'theory-rhines-rossby-haurwitz',
+    title: 'Rossby–Haurwitz Planetary Waves & Rhines Scale (L_β)',
+    category: 'equation',
+    symbolLatex: String.raw`\omega = \Omega_0 m - \frac{2(\Omega + \Omega_0)m}{n(n+1)}, \qquad L_\beta = \sqrt{\frac{U}{\beta}}`,
+    units: 'rad/s, m',
+    staggerLocation: 'scalar',
+    summary:
+      'Exact spherical harmonic planetary wave modes (Williamson Test 6, wavenumber m=4) and the Rhines arrest scale L_β = √(U/β) where inverse 2D turbulent energy cascade transitions into alternating zonal jets (Jupiter/Saturn banded dynamics).',
+    equationsLatex: [
+      String.raw`\psi(\lambda,\phi) = -R^2\omega\sin\phi + R^2 K \cos^m\!\phi\sin\phi\cos(m\lambda), \qquad \beta(\phi) = \frac{2\Omega\cos\phi}{R}`,
+      String.raw`c_p = \frac{\omega}{k} = \bar{u} - \frac{\beta}{k^2 + l^2 + R_d^{-2}}, \qquad N_{\text{jets}} \approx \frac{\pi R}{2\pi L_\beta} = \frac{R}{2}\sqrt{\frac{\beta}{U}}`,
+    ],
+    numericalNotes: [
+      'In SHEL’s Planetary Observatory, Williamson Test 6 (m=4 Rossby–Haurwitz wave) tests long-time phase-speed fidelity across all 12 cube panel seams.',
+      'Fast-rotating gas-giant presets (Jupiter Banded Jets) have large Ω → large β → small L_β, spontaneously carving multiple alternating eastward/westward zonal jets.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/planetary/presets.rs',
+      'src/web-lab/src/features/planetary/planetaryPresets.ts',
+    ],
+    relatedIds: ['eq-rossby-waves', 'var-f-beta', 'diag-pv', 'geom-cubed-sphere'],
+  },
+  {
+    id: 'model-held-suarez-gcm',
+    title: '3D σ-Coordinate Primitive Equations, Held–Suarez GCM & Global MOC',
+    category: 'equation',
+    symbolLatex: String.raw`\sigma = \frac{p}{p_s} \in (0, 1], \qquad \frac{DT}{Dt} = \frac{\kappa T \omega}{p} - k_T(\phi,\sigma)\left(T - T_{\mathrm{eq}}(\phi,\sigma)\right)`,
+    units: 'K/s, Sv',
+    staggerLocation: 'T',
+    summary:
+      'Hydrostatic 3D spherical General Circulation Model (GCM) in terrain-following pressure σ-coordinates with Held & Suarez (1994) Newtonian thermal relaxation and Rayleigh boundary-layer friction, producing spontaneous baroclinic eddies, mid-latitude jet streams, and Hadley/Ferrel overturning cells.',
+    equationsLatex: [
+      String.raw`\frac{\partial \mathbf{v}_h}{\partial t} + (\mathbf{v}_h\cdot\nabla)\mathbf{v}_h + \dot{\sigma}\frac{\partial \mathbf{v}_h}{\partial \sigma} + f\hat{\mathbf{k}}\times\mathbf{v}_h = -\nabla\Phi - R_d T\,\nabla\ln p_s - k_v(\sigma)\mathbf{v}_h`,
+      String.raw`\frac{\partial \Phi}{\partial \ln\sigma} = -R_d T, \qquad \Psi(\phi,\sigma) = \frac{2\pi R\cos\phi}{g}\int_0^{\sigma} [\bar{v}](\phi,\sigma')\,\bar{p}_s\,d\sigma'`,
+      String.raw`T_{\mathrm{eq}}(\phi,\sigma) = \max\!\left\{200\,\mathrm{K},\;\left[315 - 60\sin^2\!\phi - 10\ln\sigma\cos^2\!\phi\right]\sigma^{\kappa}\right\}`,
+    ],
+    numericalNotes: [
+      'SHEL runs a 6-level σ-coordinate global atmosphere (Held–Suarez, Tidally Locked Exoplanet, Moist ITCZ, Snowball Earth) and a 6-level Boussinesq Earth Global Ocean (OGCM) with continental mask, wind stress, and Atlantic/Pacific meridional overturning.',
+      'The Meridional Slice Panel plots zonal-mean [u], [T], [q] and overturning streamfunction Ψ(φ, σ) interactively with clickable altitude/depth level selection.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/planetary/baroclinic3d.rs',
+      'src/web-lab/src/features/planetary/MeridionalSlicePanel.tsx',
+    ],
+    relatedIds: ['geom-cubed-sphere', 'algo-hydro3d-csr', 'climate-snowball-earth', 'dim-rossby'],
+  },
+  {
+    id: 'climate-snowball-earth',
+    title: 'Budyko–Sellers Ice–Albedo Bifurcation & Clausius–Clapeyron Moisture',
+    category: 'equation',
+    symbolLatex: String.raw`\frac{S}{4}\bigl(1 - \alpha(T)\bigr) = A + B\,T, \qquad q_s(T,p) = \frac{\varepsilon\,e_s(T)}{p}`,
+    units: 'W/m^2, kg/kg',
+    staggerLocation: 'T',
+    summary:
+      'Nonlinear planetary climate feedbacks: positive ice–albedo feedback creates bistable Warm-Earth and Snowball-Earth equilibria separated by a saddle-node tipping point (hysteresis loop in S/S₀), while Clausius–Clapeyron latent heat release drives tropical ITCZ convection.',
+    equationsLatex: [
+      String.raw`\alpha(T) = \alpha_{\mathrm{ocean}} + \left(\alpha_{\mathrm{ice}} - \alpha_{\mathrm{ocean}}\right)\,\frac{1}{2}\left[1 - \tanh\!\left(\frac{T - T_{\mathrm{freeze}}}{\Delta T_{\mathrm{ice}}}\right)\right]`,
+      String.raw`e_s(T) = e_{s0}\exp\!\left[\frac{L_v}{R_v}\left(\frac{1}{T_0} - \frac{1}{T}\right)\right], \qquad \Delta T_{\mathrm{latent}} = \frac{L_v}{c_p}\max(0,\, q - q_s)`,
+    ],
+    numericalNotes: [
+      'Lowering the live Solar Constant slider S/S₀ below ~0.92 triggers runaway sea-ice advance to the equator (Snowball Earth, white ice cap on the 3D globe).',
+      'Because ice reflects ~62% of sunlight (vs. ~25% for open ocean), raising S/S₀ back to 1.00 does NOT melt the planet — demonstrating true climate hysteresis until S/S₀ exceeds ~1.18–1.25.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/planetary/baroclinic3d.rs',
+      'src/web-lab/src/features/planetary/Globe3DViewport.tsx',
+      'src/web-lab/src/features/planetary/MeridionalSlicePanel.tsx',
+    ],
+    relatedIds: ['model-held-suarez-gcm', 'geom-cubed-sphere'],
+  },
+  {
+    id: 'algo-enkf-assimilation',
+    title: 'Ensemble Kalman Filter (EnKF) & Gaspari–Cohn Localization',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathbf{K} = \bigl(\boldsymbol{\rho}_{\mathrm{GC}} \circ \mathbf{P}^f\bigr)\mathbf{H}^T \left(\mathbf{H}\bigl(\boldsymbol{\rho}_{\mathrm{GC}} \circ \mathbf{P}^f\bigr)\mathbf{H}^T + \mathbf{R}\right)^{-1}`,
+    units: 'state / obs',
+    staggerLocation: 'T',
+    summary:
+      'Monte Carlo sequential data assimilation (Evensen 1994; Burgers et al. 1998) that evolves N parallel model forecasts, estimates flow-dependent error covariance P^f directly from ensemble spread, and blends sparse noisy observations into both observed (η) and unobserved (u, v, C) state variables.',
+    equationsLatex: [
+      String.raw`\mathbf{P}^f = \frac{1}{N-1}\sum_{k=1}^{N}\left(\mathbf{x}_k^f - \bar{\mathbf{x}}^f\right)\left(\mathbf{x}_k^f - \bar{\mathbf{x}}^f\right)^T, \qquad \mathbf{x}_k^f \leftarrow \bar{\mathbf{x}}^f + \sqrt{1+\alpha_{\mathrm{infl}}}\left(\mathbf{x}_k^f - \bar{\mathbf{x}}^f\right)`,
+      String.raw`\mathbf{x}_k^a = \mathbf{x}_k^f + \mathbf{K}\left(\mathbf{y} + \boldsymbol{\epsilon}_k - \mathbf{H}\mathbf{x}_k^f\right), \qquad \boldsymbol{\epsilon}_k \sim \mathcal{N}(\mathbf{0}, \mathbf{R})`,
+      String.raw`\rho_{\mathrm{GC}}(z) = \begin{cases} 1 - \frac{5}{3}z^2 + \frac{5}{8}z^3 + \frac{1}{2}z^4 - \frac{1}{4}z^5 & 0 \le z \le 1 \\ -\frac{2}{3}z^{-1} + 4 - 5z + \frac{5}{3}z^2 + \frac{5}{8}z^3 - \frac{1}{2}z^4 + \frac{1}{12}z^5 & 1 < z \le 2 \\ 0 & z > 2 \end{cases}, \quad z = \frac{r}{L_{\mathrm{loc}}}`,
+    ],
+    numericalNotes: [
+      'Cross-variate covariance P^f_{u\eta} couples sea-surface height observations η directly to unobserved velocity components (u, v) via geostrophic and wave-phase correlations.',
+      'Gaspari–Cohn (1999) compact-support localization zeroes spurious long-range sampling correlations beyond r = 2 L_loc, preventing filter divergence when N ≪ state dimension.',
+      'Multiplicative covariance inflation (α_infl > 0) counteracts finite-ensemble under-dispersion so the filter never stops trusting new observations.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/assimilation/enkf.rs',
+      'src/web-lab/src/features/assimilation/AssimilationWorkspace.tsx',
+      'docs/ENKF_ADJOINT_GUIDE.md',
+    ],
+    relatedIds: ['algo-discrete-adjoint', 'eq-continuity', 'eq-momentum-u', 'var-eta'],
+  },
+  {
+    id: 'algo-discrete-adjoint',
+    title: 'Exact Discrete Adjoint (Mᵀ) & Backward Source Inversion',
+    category: 'algorithm',
+    symbolLatex: String.raw`\left\langle \mathcal{M}\,\delta\mathbf{x},\, \mathbf{y}\right\rangle = \left\langle \delta\mathbf{x},\, \mathcal{M}^T \mathbf{y}\right\rangle, \qquad \nabla_{\mathbf{x}_0} J = \mathcal{M}^T \nabla_{\mathbf{x}_T} J`,
+    units: 'dJ / dx_0',
+    staggerLocation: 'T',
+    summary:
+      'Reverse-mode exact transpose of the discrete forward PDE operator M. Computes the sensitivity of a target forecast metric J(x_T) with respect to EVERY initial grid point (η_0, u_0, v_0, C_0) in a single backward integration — enabling coastal surge attribution and backward pollutant source inversion.',
+    equationsLatex: [
+      String.raw`\delta\mathbf{x}_T = \mathcal{M}_{T-1}\cdots\mathcal{M}_1\mathcal{M}_0\,\delta\mathbf{x}_0 \;\Longrightarrow\; \boldsymbol{\lambda}_0 = \mathcal{M}_0^T\mathcal{M}_1^T\cdots\mathcal{M}_{T-1}^T\,\boldsymbol{\lambda}_T`,
+      String.raw`\text{Dot-Product Identity:}\quad \epsilon_{\mathrm{adj}} = \frac{\left|\langle \mathcal{M}\delta\mathbf{x}_0,\, \boldsymbol{\lambda}_T\rangle - \langle \delta\mathbf{x}_0,\, \mathcal{M}^T\boldsymbol{\lambda}_T\rangle\right|}{\left|\langle \mathcal{M}\delta\mathbf{x}_0,\, \boldsymbol{\lambda}_T\rangle\right|} \sim 10^{-14}`,
+      String.raw`\text{Source Inversion:}\quad \hat{\mathbf{s}}_0 = \arg\max_{i,j}\, \lambda_{C;0}(i,j) \quad \text{given sensor alert at } (x^*, y^*, T)`,
+    ],
+    numericalNotes: [
+      'Whereas finite-difference sensitivity requires N_grid ≈ 1,000+ forward runs (one per initial grid cell), the discrete adjoint computes the exact gradient across the entire map in ONE backward sweep.',
+      'SHEL verifies its hand-coded Rust C-grid SWE and upwind advection–diffusion adjoints live via the inner-product identity to machine precision (~10⁻¹⁴ – 10⁻¹⁵).',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/assimilation/adjoint.rs',
+      'src/wasm-engine/src/assimilation/tests.rs',
+      'docs/ENKF_ADJOINT_GUIDE.md',
+    ],
+    relatedIds: ['algo-enkf-assimilation', 'eq-continuity', 'eq-momentum-u', 'algo-flux-advection'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -2214,6 +2366,22 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'peclet': 'dim-peclet-aspect',
   'aspect-ratio': 'dim-peclet-aspect',
   'eq-wind-stress': 'var-wind-stress',
+  'cubed-sphere': 'geom-cubed-sphere',
+  'gnomonic': 'geom-cubed-sphere',
+  'rhines': 'theory-rhines-rossby-haurwitz',
+  'rossby-haurwitz': 'theory-rhines-rossby-haurwitz',
+  'held-suarez': 'model-held-suarez-gcm',
+  'gcm': 'model-held-suarez-gcm',
+  'snowball-earth': 'climate-snowball-earth',
+  'ice-albedo': 'climate-snowball-earth',
+  'clausius-clapeyron': 'climate-snowball-earth',
+  'enkf': 'algo-enkf-assimilation',
+  'data-assimilation': 'algo-enkf-assimilation',
+  'gaspari-cohn': 'algo-enkf-assimilation',
+  'kalman': 'algo-enkf-assimilation',
+  'adjoint': 'algo-discrete-adjoint',
+  'source-inversion': 'algo-discrete-adjoint',
+  'dot-product-test': 'algo-discrete-adjoint',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */
