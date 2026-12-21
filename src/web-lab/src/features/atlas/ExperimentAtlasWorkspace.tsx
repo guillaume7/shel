@@ -26,6 +26,7 @@ import {
   type AtlasTopic,
 } from './atlasCatalog';
 import { PresetThumbnail } from './PresetThumbnail';
+import { LiveOceanBanner } from '../bathy-import/LiveOceanBanner';
 import { SavePresetModal } from './SavePresetModal';
 import {
   deleteUserPreset,
@@ -245,6 +246,9 @@ export function ExperimentAtlasWorkspace({
           </div>
         </div>
       </div>
+
+      {/* Live Real-Ocean Coupled Scenarios (Open-Meteo + Real Bathymetry) */}
+      <LiveOceanBanner onLaunchScenario={onLaunchLive} />
 
       {/* Main Two-Column Discovery Studio: Cards Grid + Sticky Spotlight */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">

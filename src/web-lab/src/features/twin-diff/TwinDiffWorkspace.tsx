@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   StepForward,
   Unlock,
+  Zap,
 } from 'lucide-react';
 import {
   createDefaultSide,
@@ -51,6 +52,7 @@ import {
 } from './duelPresets';
 import { TwinDiffCanvasGrid } from './TwinDiffCanvasGrid';
 import { TwinTelemetryChart } from './TwinTelemetryChart';
+import { CpuVsWebGpuDuelPanel } from './CpuVsWebGpuDuelPanel';
 
 const TWIN_FIELD_OPTIONS: FieldKey[] = [
   'eta',
@@ -365,8 +367,8 @@ export function TwinDiffWorkspace() {
           </div>
         </div>
 
-        {/* 6 Curated Pedagogical Duel Pills */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+        {/* 6 Curated Pedagogical Duel Pills + Embedded CPU vs. WebGPU Duel */}
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2">
           {BUILT_IN_DUEL_PRESETS.map((preset) => {
             const active = selectedPresetId === preset.id;
             return (
@@ -387,6 +389,27 @@ export function TwinDiffWorkspace() {
               </button>
             );
           })}
+          <button
+            type="button"
+            data-testid="twin-cpu-vs-webgpu-btn"
+            onClick={() => {
+              controllerRef.current?.pause();
+              setSelectedPresetId('cpu-vs-webgpu');
+            }}
+            className={`text-left px-3 py-2 rounded-lg border transition-all ${
+              selectedPresetId === 'cpu-vs-webgpu'
+                ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 shadow-sm shadow-emerald-500/10'
+                : 'bg-slate-950/60 border-emerald-500/30 text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-950/30'
+            }`}
+          >
+            <div className="flex items-center gap-1 text-[11px] font-semibold truncate">
+              <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+              CPU vs. WebGPU
+            </div>
+            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+              WASM f64 vs GPU f32
+            </div>
+          </button>
         </div>
 
         {/* Active Parameter Diff Chips + Watch-For Callout */}
@@ -419,7 +442,11 @@ export function TwinDiffWorkspace() {
       </div>
 
       {/* Collapsible Custom Model B Parameter Override Drawer */}
-      {showCustomBEditor && (
+      {selectedPresetId === 'cpu-vs-webgpu' ? (
+        <CpuVsWebGpuDuelPanel />
+      ) : (
+        <>
+          {showCustomBEditor && (
         <div className="rounded-xl border border-amber-500/30 bg-slate-900/85 p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -692,14 +719,16 @@ export function TwinDiffWorkspace() {
         onToggleScaleLock={() => setScaleLock((v) => !v)}
       />
 
-      {/* Overlaid Energy & Error Growth Telemetry Charts */}
-      <TwinTelemetryChart
-        history={dualState.history}
-        labelA={activeDuel.labelA}
-        labelB={activeDuel.labelB}
-        fieldShortLabel={descriptor.shortLabel}
-        fieldUnits={descriptor.units}
-      />
+          {/* Overlaid Energy & Error Growth Telemetry Charts */}
+          <TwinTelemetryChart
+            history={dualState.history}
+            labelA={activeDuel.labelA}
+            labelB={activeDuel.labelB}
+            fieldShortLabel={descriptor.shortLabel}
+            fieldUnits={descriptor.units}
+          />
+        </>
+      )}
     </div>
   );
 }

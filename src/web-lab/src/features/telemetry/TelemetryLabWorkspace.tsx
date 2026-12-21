@@ -20,12 +20,20 @@ import {
   RotateCcw,
   Sliders,
   Sparkles,
+  Square,
   StepForward,
+  Video,
   X,
 } from 'lucide-react';
 import { downscalePngDataUrl, SavePresetModal } from '../atlas';
 import { BaroclinicControlDrawer } from '../baroclinic';
 import { reportMissionAchievement } from '../missions';
+import {
+  exportPublicationFigurePng,
+  startCanvasWebmRecorder,
+  type ActiveVideoRecorder,
+} from './mediaExporter';
+import { FIELD_DESCRIPTORS } from './fieldMetadata';
 import {
   createDefaultPerturbToolSettings,
   DrifterCanvasOverlay,
@@ -698,6 +706,78 @@ export function TelemetryLabWorkspace({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [capturedThumbUrl, setCapturedThumbUrl] = useState<string | undefined>(undefined);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [isRecordingWebm, setIsRecordingWebm] = useState(false);
+  const videoRecorderRef = useRef<ActiveVideoRecorder | null>(null);
+
+  const findPrimaryViewportCanvas = useCallback((): HTMLCanvasElement | null => {
+    const canvases = Array.from(document.querySelectorAll('canvas'));
+    return canvases.find((c) => c.width >= 160 && c.height >= 160) ?? canvases[0] ?? null;
+  }, []);
+
+  const handleToggleWebmRecord = () => {
+    if (isRecordingWebm && videoRecorderRef.current) {
+      videoRecorderRef.current.stop();
+      videoRecorderRef.current = null;
+      return;
+    }
+    const canvas = findPrimaryViewportCanvas();
+    if (!canvas) return;
+    try {
+      videoRecorderRef.current = startCanvasWebmRecorder(
+        canvas,
+        `shel-${scenario.id}-step${displayedFrame?.step ?? 0}`,
+        () => {
+          setIsRecordingWebm(false);
+          setSavedToast('Saved WebM video animation');
+          setTimeout(() => setSavedToast(null), 3200);
+        },
+      );
+      setIsRecordingWebm(true);
+    } catch (err) {
+      setSavedToast(err instanceof Error ? err.message : 'WebM recording unavailable');
+      setTimeout(() => setSavedToast(null), 3500);
+    }
+  };
+
+  const handleExportPublicationFigure = () => {
+    const canvas = findPrimaryViewportCanvas();
+    if (!canvas) return;
+    const desc = FIELD_DESCRIPTORS[active2DField];
+    const data = displayedFrame?.fields[active2DField];
+    let minV = -1;
+    let maxV = 1;
+    if (data && data.length > 0) {
+      minV = Infinity;
+      maxV = -Infinity;
+      for (let k = 0; k < data.length; k += 1) {
+        const v = data[k];
+        if (Number.isFinite(v)) {
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+      }
+      if (!Number.isFinite(minV) || !Number.isFinite(maxV) || minV === maxV) {
+        minV = -1;
+        maxV = 1;
+      }
+    }
+    exportPublicationFigurePng({
+      sourceCanvas: canvas,
+      title: scenario.name,
+      subtitle: `${scenario.planetary?.enabled ? 'Planetary Cubed-Sphere' : 'Arakawa C-Grid'} · ${desc.label}`,
+      fieldLabel: desc.shortLabel,
+      units: desc.units,
+      colormap: desc.defaultColormap,
+      minVal: minV,
+      maxVal: maxV,
+      simTimeSec: displayedFrame?.time ?? 0,
+      step: displayedFrame?.step ?? 0,
+      gridLabel: `${scenario.grid.nx}×${scenario.grid.ny}`,
+      filenameBase: `shel-pub-${scenario.id}-step${displayedFrame?.step ?? 0}`,
+    });
+    setSavedToast('Exported publication figure (.png)');
+    setTimeout(() => setSavedToast(null), 3200);
+  };
 
   const captureLiveThumb = useCallback(async (): Promise<string | undefined> => {
     const raw = map2DRef.current?.capturePngDataUrl();
@@ -984,6 +1064,19 @@ export function TelemetryLabWorkspace({
             )}
           </div>
 
+          {/* Live WebM Recording Active Pill */}
+          {isRecordingWebm && (
+            <button
+              type="button"
+              onClick={handleToggleWebmRecord}
+              className="flex animate-pulse items-center gap-1 rounded-md border border-rose-500/70 bg-rose-500/20 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+              title="Click to stop recording and download .webm video"
+            >
+              <Square className="h-3 w-3 fill-rose-400 text-rose-400" />
+              <span>REC · Stop</span>
+            </button>
+          )}
+
           {/* Consolidated Export & Share Menu */}
           <div className="relative" ref={exportMenuRef}>
             <button
@@ -1015,6 +1108,30 @@ export function TelemetryLabWorkspace({
                 >
                   <Camera className="h-3.5 w-3.5 text-cyan-400" />
                   Save 2D Map (.png)
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-export-pub-fig-btn"
+                  onClick={() => {
+                    handleExportPublicationFigure();
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-amber-200 transition hover:bg-slate-800"
+                >
+                  <Camera className="h-3.5 w-3.5 text-amber-400" />
+                  Publication Figure (.png)
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-record-webm-btn"
+                  onClick={() => {
+                    handleToggleWebmRecord();
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-rose-200 transition hover:bg-slate-800"
+                >
+                  <Video className="h-3.5 w-3.5 text-rose-400" />
+                  {isRecordingWebm ? 'Stop & Save Video (.webm)' : 'Record Video (.webm)'}
                 </button>
                 <button
                   type="button"
