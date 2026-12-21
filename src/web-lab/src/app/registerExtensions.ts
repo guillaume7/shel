@@ -16,6 +16,7 @@ import { registerBaroclinic } from '../features/baroclinic';
 import { registerPlanetaryPresets } from '../features/planetary';
 import { registerAssimilation } from '../features/assimilation';
 import { registerMissions } from '../features/missions';
+import { registerWebGpu } from '../features/webgpu';
 
 let registered = false;
 
@@ -42,4 +43,6 @@ export function registerWave3Extensions(): void {
   registerAssimilation(labExtensionRegistry);
   // v5.2 (Interactive Guided GFD Lab Missions)
   registerMissions(labExtensionRegistry);
+  // v5.3 (Opt-in WebGPU Compute Accelerator with strict CPU fallback)
+  registerWebGpu(labExtensionRegistry);
 }

@@ -54,7 +54,8 @@ export type LabTab =
   | 'twin-diff'
   | 'dispersion-lab'
   | 'assimilation'
-  | 'missions';
+  | 'missions'
+  | 'webgpu';
 
 export interface ShareResult {
   url: string;

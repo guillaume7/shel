@@ -73,6 +73,7 @@ const DEFAULT_LEXICON_BY_TAB: Record<LabTab, string> = {
   'dispersion-lab': 'var-cfl',
   assimilation: 'algo-enkf-assimilation',
   missions: 'algo-enkf-assimilation',
+  webgpu: 'algo-cgrid',
 };
 
 function LabShell() {
