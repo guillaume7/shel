@@ -1356,7 +1356,26 @@ $$g_{ij} = \\frac{R^2}{\\delta^4\\cos^2\\!\\xi\\cos^2\\!\\eta}\\begin{pmatrix} 1
   $$\\frac{\\partial u_1}{\\partial t} = -\\frac{\\partial E}{\\partial\\xi} + \\sqrt{g}\\,u^2(f+\\zeta) - r\\,u_1 - \\nu_4\\nabla^4 u_1, \\qquad \\frac{\\partial u_2}{\\partial t} = -\\frac{\\partial E}{\\partial\\eta} - \\sqrt{g}\\,u^1(f+\\zeta) - r\\,u_2 - \\nu_4\\nabla^4 u_2$$
 - **Exact 12-Edge Conservation & Halo Coupling:** Shared cube-edge fluxes are telescopically averaged (\`EdgeFluxPair\`) for machine-precision mass conservation, while 2-cell ghost halos (\`NG = 2\`) interpolate 3D Cartesian velocity $\\mathbf{v} = u^1\\mathbf{a}_1 + u^2\\mathbf{a}_2$ via cubic Lagrange stencils and re-project onto the receiving panel's covariant basis.
 
-## 3. Three Progressive Planetary Regimes in SHEL
+## 3. Full 3D Spherical Primitive Equations: Boussinesq OGCM & $\\sigma$-Coordinate GCM
+
+Beyond 2D SWE, SHEL's 3D planetary engine (\`baroclinic3d.rs\`, \`6 × nc × nc × nz\`) solves the full hydrostatic primitive equations on the rotating sphere for both oceans and atmospheres:
+
+### A. 3D Spherical Boussinesq Global Ocean (OGCM) in $(\\lambda, \\phi, z)$
+- **Horizontal Momentum** (with spherical curvature $\\frac{u\\tan\\phi}{R}$, hydrostatic pressure $p$, wind stress $\\boldsymbol{\\tau}_w$, vertical mixing $K_v$, and biharmonic viscosity $\\nu_4$):
+  $$\\frac{Du}{Dt} - \\left(f + \\frac{u\\tan\\phi}{R}\\right)v = -\\frac{1}{\\rho_0 R\\cos\\phi}\\frac{\\partial p}{\\partial\\lambda} + \\frac{\\partial}{\\partial z}\\!\\left(K_v\\frac{\\partial u}{\\partial z}\\right) - \\nu_4\\nabla_h^4 u$$
+  $$\\frac{Dv}{Dt} + \\left(f + \\frac{u\\tan\\phi}{R}\\right)u = -\\frac{1}{\\rho_0 R}\\frac{\\partial p}{\\partial\\phi} + \\frac{\\partial}{\\partial z}\\!\\left(K_v\\frac{\\partial v}{\\partial z}\\right) - \\nu_4\\nabla_h^4 v$$
+  with $\\frac{D}{Dt} = \\frac{\\partial}{\\partial t} + \\frac{u}{R\\cos\\phi}\\frac{\\partial}{\\partial\\lambda} + \\frac{v}{R}\\frac{\\partial}{\\partial\\phi} + w\\frac{\\partial}{\\partial z}$.
+- **3D Incompressible Continuity, Free Surface & Hydrostatic Baroclinic EOS:**
+  $$\\frac{1}{R\\cos\\phi}\\left[\\frac{\\partial u}{\\partial\\lambda} + \\frac{\\partial(v\\cos\\phi)}{\\partial\\phi}\\right] + \\frac{\\partial w}{\\partial z} = 0, \\qquad \\frac{\\partial\\eta}{\\partial t} = -\\nabla_S\\cdot\\!\\int_{-H}^0 \\mathbf{u}_h\\,dz$$
+  $$\\frac{p(z)}{\\rho_0} = g\\eta + g\\int_z^0 \\frac{\\rho - \\rho_0}{\\rho_0}\\,dz', \\qquad \\frac{\\rho - \\rho_0}{\\rho_0} = -\\alpha_T(T - T_{\\mathrm{ref}})$$
+- **Heat Budget & Global Meridional Overturning Circulation (MOC in Sv):**
+  $$\\frac{DT}{Dt} = \\frac{\\partial}{\\partial z}\\!\\left(\\kappa_v\\frac{\\partial T}{\\partial z}\\right) + \\frac{T^*(\\phi) - T}{\\tau_T}\\Big|_{k=0} + \\mathcal{C}_{\\mathrm{conv}}, \\qquad \\Psi_{\\mathrm{MOC}}(\\phi, z) = \\iint v\\,R\\cos\\phi\\,dz'\\,d\\lambda$$
+
+### B. 3D Spherical $\\sigma$-Coordinate Atmospheric GCM in $(\\lambda, \\phi, \\sigma)$
+- Uses terrain-following pressure coordinate $\\sigma = p/p_s \\in (0, 1]$, Exner function $\\Pi = (p/p_0)^\\kappa$, hydrostatic geopotential $\\frac{\\partial\\Phi}{\\partial\\ln\\sigma} = -R_d T$, surface pressure tendency $\\frac{\\partial p_s}{\\partial t} = -\\int_0^1 \\nabla_S\\cdot(p_s\\mathbf{v}_h)\\,d\\sigma$, and vertical velocity $\\dot{\\sigma}$ ($\\dot{\\sigma} = 0$ at $\\sigma = 0, 1$).
+- Both OGCM and Atmospheric GCM share SHEL's **Christoffel-free covariant cubed-sphere discretization** ($\\partial_t u_{1,k} = -\\partial_\\xi E_k + \\sqrt{g}\\,u_k^2(f+\\zeta_k) - w\\partial_z u_1 + \\mathcal{F}_1$ plus $-R_d T_k\\partial_\\xi\\ln p_s$ in $\\sigma$-mode).
+
+## 4. Three Progressive Planetary Regimes in SHEL
 
 1. **2D Spherical Shallow-Water Benchmarks (Phase 1):**
    - **Williamson Test 2 & 6:** Steady geostrophic zonal flow and wavenumber $m=4$ **Rossby–Haurwitz** planetary waves.
