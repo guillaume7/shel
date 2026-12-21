@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Code2, Cpu, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import initWasm, { ShelEngine } from '../../wasm-pkg/shel_wasm_engine.js';
+import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT } from '../telemetry/colormaps';
 import { detectWebGpuCapabilities, type WebGpuCapabilities } from './webgpuDetect';
 import {
@@ -8,6 +10,18 @@ import {
   type SweComputeConfig,
 } from './webgpuSweEngine';
 import { SWE_CONTINUITY_WGSL, SWE_MOMENTUM_WGSL } from './sweComputeWgsl';
+
+interface HeadToHeadRow {
+  gridLabel: string;
+  steps: number;
+  wasmF64StepsPerSec: number;
+  wasmF64Mcells: number;
+  cpuF32StepsPerSec: number;
+  cpuF32Mcells: number;
+  webgpuStepsPerSec: number | null;
+  webgpuMcells: number | null;
+  speedupVsWasm: number | null;
+}
 
 const GRID_SIZES = [128, 256, 512] as const;
 
@@ -37,10 +51,85 @@ export function WebGpuComputeWorkspace() {
   const [showWgsl, setShowWgsl] = useState<boolean>(false);
   const [stats, setStats] = useState<ComputeStepStats | null>(null);
   const [stepCount, setStepCount] = useState<number>(0);
+  const [benchRunning, setBenchRunning] = useState<boolean>(false);
+  const [benchRows, setBenchRows] = useState<HeadToHeadRow[]>([]);
 
   const engineRef = useRef<HybridSweComputeEngine | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const busyRef = useRef<boolean>(false);
+  const wasmInitRef = useRef<boolean>(false);
+
+  const runHeadToHeadBenchmark = useCallback(async () => {
+    if (benchRunning) return;
+    setRunning(false);
+    setBenchRunning(true);
+    try {
+      if (!wasmInitRef.current) {
+        const wasmUrl = new URL('../../wasm-pkg/shel_wasm_engine_bg.wasm', import.meta.url);
+        await initWasm({ module_or_path: wasmUrl });
+        wasmInitRef.current = true;
+      }
+      const rows: HeadToHeadRow[] = [];
+      for (const n of GRID_SIZES) {
+        const steps = n === 512 ? 10 : n === 256 ? 25 : 60;
+        const cfg = makeComputeConfig(n);
+
+        // 1. Rust/WASM (f64) ShelEngine
+        const base = createDefaultScenario();
+        const sc = {
+          ...base,
+          id: `bench-${n}`,
+          grid: { nx: n, ny: n, dx: cfg.dx, dy: cfg.dy, xOrigin: 0, yOrigin: 0 },
+          time: { dt: cfg.dt, numSteps: steps + 10, asselinNu: 0, integrator: 'forward_backward' as const },
+          bathymetry: { preset: 'flat' as const, params: { depth0: 100 } },
+          initialElevation: { preset: 'gaussian' as const, params: { amp: 0.5, sigma: 12000 } },
+        };
+        const wasmEng = new ShelEngine(JSON.stringify(sc));
+        wasmEng.step_n(2); // warmup
+        const tw0 = performance.now();
+        wasmEng.step_n(steps);
+        const twMs = Math.max(0.05, performance.now() - tw0);
+        wasmEng.free();
+        const wasmF64StepsPerSec = (steps / twMs) * 1000;
+        const wasmF64Mcells = (wasmF64StepsPerSec * n * n) / 1e6;
+
+        // 2. JS Typed-Array CPU (f32)
+        const cpuEng = await HybridSweComputeEngine.create(cfg, false);
+        await cpuEng.stepN(2); // warmup
+        const cpuStats = await cpuEng.stepN(steps);
+        cpuEng.dispose();
+
+        // 3. WebGPU Compute (f32) — only when hardware WebGPU is actually available
+        let webgpuStepsPerSec: number | null = null;
+        let webgpuMcells: number | null = null;
+        let speedupVsWasm: number | null = null;
+        const gpuEng = await HybridSweComputeEngine.create(cfg, true);
+        if (gpuEng.backend === 'webgpu') {
+          await gpuEng.stepN(2); // warmup
+          const gpuStats = await gpuEng.stepN(steps);
+          webgpuStepsPerSec = gpuStats.stepsPerSec;
+          webgpuMcells = gpuStats.mcellsPerSec;
+          speedupVsWasm = gpuStats.stepsPerSec / Math.max(1e-6, wasmF64StepsPerSec);
+        }
+        gpuEng.dispose();
+
+        rows.push({
+          gridLabel: `${n}×${n}`,
+          steps,
+          wasmF64StepsPerSec,
+          wasmF64Mcells,
+          cpuF32StepsPerSec: cpuStats.stepsPerSec,
+          cpuF32Mcells: cpuStats.mcellsPerSec,
+          webgpuStepsPerSec,
+          webgpuMcells,
+          speedupVsWasm,
+        });
+      }
+      setBenchRows(rows);
+    } finally {
+      setBenchRunning(false);
+    }
+  }, [benchRunning]);
 
   useEffect(() => {
     detectWebGpuCapabilities().then(setCaps);
@@ -221,10 +310,11 @@ export function WebGpuComputeWorkspace() {
           </button>
           <button
             type="button"
-            onClick={() => void runBatch(20)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-200 hover:bg-slate-700"
+            disabled={benchRunning}
+            onClick={() => void runHeadToHeadBenchmark()}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
           >
-            <Gauge className="h-3.5 w-3.5" /> Benchmark 20 Steps
+            <Gauge className="h-3.5 w-3.5" /> {benchRunning ? 'Benchmarking…' : 'Head-to-Head Benchmark'}
           </button>
           <button
             type="button"
@@ -314,6 +404,46 @@ export function WebGpuComputeWorkspace() {
               <div>Vendor: {caps.vendor} · Arch: {caps.architecture}</div>
               <div>Hardware Accelerated: {caps.hardwareAccelerated ? 'YES' : 'NO (CPU Fallback Active)'}</div>
               <div>Max Workgroup X: {caps.maxWorkgroupSizeX} · Max Storage Buffer: {caps.maxStorageBufferMB} MB</div>
+            </div>
+          )}
+
+          {benchRows.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-emerald-500/30 bg-slate-950 p-2.5">
+              <div className="mb-1.5 font-mono text-[10px] font-semibold text-emerald-300">
+                Live Head-to-Head Throughput (steps/s · Mcells/s)
+              </div>
+              <table className="w-full text-left font-mono text-[10px]">
+                <thead className="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th className="py-1 pr-2">Grid</th>
+                    <th className="py-1 pr-2">Rust WASM (f64)</th>
+                    <th className="py-1 pr-2">JS CPU (f32)</th>
+                    <th className="py-1 pr-2">WebGPU (f32)</th>
+                    <th className="py-1">GPU vs WASM</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-900 text-slate-200">
+                  {benchRows.map((r) => (
+                    <tr key={r.gridLabel}>
+                      <td className="py-1 pr-2 font-semibold text-cyan-300">{r.gridLabel}</td>
+                      <td className="py-1 pr-2">
+                        {r.wasmF64StepsPerSec.toFixed(0)}/s ({r.wasmF64Mcells.toFixed(1)} Mc/s)
+                      </td>
+                      <td className="py-1 pr-2">
+                        {r.cpuF32StepsPerSec.toFixed(0)}/s ({r.cpuF32Mcells.toFixed(1)} Mc/s)
+                      </td>
+                      <td className="py-1 pr-2 text-emerald-300">
+                        {r.webgpuStepsPerSec !== null && r.webgpuMcells !== null
+                          ? `${r.webgpuStepsPerSec.toFixed(0)}/s (${r.webgpuMcells.toFixed(1)} Mc/s)`
+                          : 'No HW GPU'}
+                      </td>
+                      <td className="py-1 font-semibold text-amber-300">
+                        {r.speedupVsWasm !== null ? `${r.speedupVsWasm.toFixed(1)}×` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
