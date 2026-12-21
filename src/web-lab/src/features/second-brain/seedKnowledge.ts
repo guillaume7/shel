@@ -1331,13 +1331,32 @@ See also [[numerics/arakawa-c-grid-staggering]] and [[tutorial/enkf-for-beginner
 
 SHEL v5.0 extends regional Cartesian modeling onto the **full rotating sphere** using an **Equiangular Gnomonic Cubed-Sphere ($C_N \\times 6$)** — the same spherical geometry used by NASA GMAO/FV3, GFDL, and MITgcm.
 
-## 1. Why a Cubed-Sphere Instead of Lat–Lon?
+## 1. Classical Spherical Coordinates $(\\lambda, \\phi)$ & The Polar Singularity
 
-On a standard longitude–latitude grid, meridians converge to zero spacing at the poles ($\\Delta x = R\\cos\\phi\\,\\Delta\\lambda \\to 0$), forcing tiny explicit CFL time steps ([[numerics/cfl-stability-criterion]]). Projecting a cube's 6 faces onto the sphere with equiangular coordinates $(\\alpha, \\beta) \\in [-\\pi/4, \\pi/4]$ gives:
-- **Zero polar singularity** and quasi-uniform cell areas (max/min ratio $\\approx \\sqrt{2} \\approx 1.414$).
-- **Exact finite-volume conservation** across all 12 cube panel seams via exact rotated ghost halos.
+On a rotating sphere of radius $R$ and angular velocity $\\Omega$, geographic longitude $\\lambda \\in [-\\pi, \\pi]$ and latitude $\\phi \\in [-\\pi/2, \\pi/2]$ have the line element $ds^2 = R^2\\cos^2\\!\\phi\\,d\\lambda^2 + R^2\\,d\\phi^2$ and Coriolis parameter $f(\\phi) = 2\\Omega\\sin\\phi$:
 
-## 2. Three Progressive Planetary Regimes in SHEL
+- **Continuity:**
+  $$\\frac{\\partial h}{\\partial t} + \\frac{1}{R\\cos\\phi}\\left[\\frac{\\partial(hu)}{\\partial\\lambda} + \\frac{\\partial(hv\\cos\\phi)}{\\partial\\phi}\\right] = 0$$
+- **Momentum (with spherical metric/curvature accelerations $\\frac{uv\\tan\\phi}{R}$ and $-\\frac{u^2\\tan\\phi}{R}$):**
+  $$\\frac{Du}{Dt} - \\left(f + \\frac{u\\tan\\phi}{R}\\right)v = -\\frac{g}{R\\cos\\phi}\\frac{\\partial(h+h_s)}{\\partial\\lambda}, \\qquad \\frac{Dv}{Dt} + \\left(f + \\frac{u\\tan\\phi}{R}\\right)u = -\\frac{g}{R}\\frac{\\partial(h+h_s)}{\\partial\\phi}$$
+- **Relative Vorticity:**
+  $$\\zeta = \\frac{1}{R\\cos\\phi}\\left[\\frac{\\partial v}{\\partial\\lambda} - \\frac{\\partial(u\\cos\\phi)}{\\partial\\phi}\\right]$$
+
+On a standard lat–lon grid, meridians converge to zero spacing at the poles ($\\Delta x = R\\cos\\phi\\,\\Delta\\lambda \\to 0$) and $\\tan\\phi \\to \\infty$, crippling explicit CFL time steps ([[numerics/cfl-stability-criterion]]).
+
+## 2. Equiangular Gnomonic Cubed-Sphere ($C_N \\times 6$) & Vector-Invariant Covariant Equations
+
+Projecting the 6 faces of a cube onto the sphere with equiangular coordinates $(\\xi, \\eta) \\in [-\\pi/4, \\pi/4]^2$ ($X = \\tan\\xi, Y = \\tan\\eta, \\delta = \\sqrt{1 + X^2 + Y^2}$) gives **zero polar singularity**, a quasi-uniform cell area ratio of only $\\sim\\sqrt{2} \\approx 1.414$, and metric Jacobian:
+
+$$g_{ij} = \\frac{R^2}{\\delta^4\\cos^2\\!\\xi\\cos^2\\!\\eta}\\begin{pmatrix} 1+X^2 & -XY \\\\ -XY & 1+Y^2 \\end{pmatrix}, \\qquad \\sqrt{g} = \\frac{R^2(1+X^2)(1+Y^2)}{\\delta^3}$$
+
+- **6 Right-Handed Panels:** Panels 0–3 tile the equator with $\\mathbf{r} \\propto (1, X, Y)$, $(-X, 1, Y)$, $(-1, -X, Y)$, $(X, -1, Y)$; Panels 4–5 cap the North ($-Y, X, 1$) and South ($Y, X, -1$) poles.
+- **Christoffel-Free Vector-Invariant Covariant Form (\`solver.rs\`):** Evolving covariant velocities $u_i = \\mathbf{v}\\cdot\\mathbf{a}_i$ (with contravariant $u^i = g^{ij} u_j$ and Bernoulli head $E = g(h+h_s) + \\Phi_{\\mathrm{tide}} + \\frac{1}{2}(u_1 u^1 + u_2 u^2)$) eliminates ALL Christoffel symbols $\\Gamma^k_{ij}$:
+  $$\\frac{\\partial h}{\\partial t} = -\\frac{1}{\\sqrt{g}}\\left[\\frac{\\partial(\\sqrt{g}\\,h\\,u^1)}{\\partial\\xi} + \\frac{\\partial(\\sqrt{g}\\,h\\,u^2)}{\\partial\\eta}\\right], \\qquad \\zeta = \\frac{1}{\\sqrt{g}}\\left(\\frac{\\partial u_2}{\\partial\\xi} - \\frac{\\partial u_1}{\\partial\\eta}\\right)$$
+  $$\\frac{\\partial u_1}{\\partial t} = -\\frac{\\partial E}{\\partial\\xi} + \\sqrt{g}\\,u^2(f+\\zeta) - r\\,u_1 - \\nu_4\\nabla^4 u_1, \\qquad \\frac{\\partial u_2}{\\partial t} = -\\frac{\\partial E}{\\partial\\eta} - \\sqrt{g}\\,u^1(f+\\zeta) - r\\,u_2 - \\nu_4\\nabla^4 u_2$$
+- **Exact 12-Edge Conservation & Halo Coupling:** Shared cube-edge fluxes are telescopically averaged (\`EdgeFluxPair\`) for machine-precision mass conservation, while 2-cell ghost halos (\`NG = 2\`) interpolate 3D Cartesian velocity $\\mathbf{v} = u^1\\mathbf{a}_1 + u^2\\mathbf{a}_2$ via cubic Lagrange stencils and re-project onto the receiving panel's covariant basis.
+
+## 3. Three Progressive Planetary Regimes in SHEL
 
 1. **2D Spherical Shallow-Water Benchmarks (Phase 1):**
    - **Williamson Test 2 & 6:** Steady geostrophic zonal flow and wavenumber $m=4$ **Rossby–Haurwitz** planetary waves.

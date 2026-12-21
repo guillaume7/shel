@@ -1,7 +1,8 @@
 # SHEL v5.0 & v5.1 — Planetary Cubed-Sphere GFD & Inverse Data Assimilation
 
 ## v5.0 Planetary Cubed-Sphere GFD (`src/wasm-engine/src/planetary/`, `src/web-lab/src/features/planetary/`)
-- Equiangular gnomonic cubed-sphere (`C24` / `C36 x 6`) with zero polar singularity and exact 12-edge rotated halo conservation (`grid.rs`, `solver.rs`, `earth.rs`).
+- Equiangular gnomonic cubed-sphere (`C24` / `C36 x 6`, `NG = 2` ghost rings, 6 right-handed panels) eliminating the spherical $(\lambda,\phi)$ polar CFL singularity and $\tan\phi$ metric blow-up (`grid.rs`, `solver.rs`, `earth.rs`).
+- Vector-invariant covariant SWE (`solver.rs`): evolves covariant velocities $(u_1, u_2)$ with contravariant $u^i = g^{ij} u_j$, Bernoulli head $E = g(h+h_s) + \Phi_{\mathrm{tide}} + \frac{1}{2}(u_1 u^1 + u_2 u^2)$, relative vorticity $\zeta = \frac{1}{\sqrt{g}}(\partial_\xi u_2 - \partial_\eta u_1)$, zero Christoffel symbols, exact 12-edge `EdgeFluxPair` mass conservation, and cubic Lagrange 3D Cartesian vector halo interpolation.
 - 12 planetary presets across Phases 1–3 (`presets.rs`, `planetaryPresets.ts`): Williamson 2 & 6 (Rossby–Haurwitz m=4), Galewsky Jet, Jupiter Banded Jets (Rhines scale), Earth Global Tsunami, 3D sigma-coordinate Held–Suarez (1994) GCM, Tidally Locked Exoplanet, 3D Boussinesq Earth Global Ocean (OGCM), Clausius–Clapeyron Moist ITCZ, and Budyko–Sellers Snowball Earth sea-ice albedo hysteresis with live `S/S_0` slider.
 - UI: `Globe3DViewport.tsx` (Three.js + bilinear Canvas2D orthographic fallback + white sea-ice overlay), `ZonalMeanPanel.tsx`, `MeridionalSlicePanel.tsx`.
 - Verification: 12/12 Rust planetary tests pass; React 19 StrictMode worker disposal fixed in `labStore.ts`.
