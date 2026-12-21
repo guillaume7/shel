@@ -5,7 +5,7 @@ export function registerAssimilation(registry: LabExtensionRegistry): void {
   registry.registerWorkspaceTab({
     id: 'assimilation',
     label: 'DA / Adjoint',
-    badge: 'v5.1',
+    badge: 'v5.2',
     domHandle: 'nav.tab.assimilation',
     component: AssimilationWorkspace,
   });

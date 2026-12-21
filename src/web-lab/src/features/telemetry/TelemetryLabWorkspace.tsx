@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { downscalePngDataUrl, SavePresetModal } from '../atlas';
 import { BaroclinicControlDrawer } from '../baroclinic';
+import { reportMissionAchievement } from '../missions';
 import {
   createDefaultPerturbToolSettings,
   DrifterCanvasOverlay,
@@ -421,6 +422,28 @@ export function TelemetryLabWorkspace({
   // Attach live viewport/probe/history handle for window.__SHEL_LAB__ (Wave 2.5 AI Agency)
   const latestFrameRef = useRef<FrameEvent | null>(latestFrame);
   latestFrameRef.current = latestFrame;
+
+  // Auto-verify Live Lab Guided GFD Missions (Flather OBC + Snowball Earth Hysteresis)
+  useEffect(() => {
+    if (!latestFrame) return;
+    const sides = scenario.boundaryConditions.sides;
+    const hasFlather = Object.values(sides).some((s) => s.kind === 'flather');
+    if (hasFlather && latestFrame.step >= 40) {
+      reportMissionAchievement(
+        'mission-flather-obc',
+        `Flather radiation active at step ${latestFrame.step} (E=${latestFrame.telemetry.totalEnergy.toExponential(2)} J)`,
+      );
+    }
+    const p3d = latestFrame.planetary3dTelemetry;
+    const iceFrac = p3d?.globalIceFraction ?? 0;
+    const solarMult = p3d?.solarMultiplier ?? 1;
+    if (p3d?.enableSeaIce && iceFrac >= 0.65) {
+      reportMissionAchievement(
+        'mission-snowball-hysteresis',
+        `Snowball glaciation ${(iceFrac * 100).toFixed(0)}% ice at S/S₀=${solarMult.toFixed(2)}`,
+      );
+    }
+  }, [latestFrame, scenario.boundaryConditions.sides]);
   const gridBathyRef = useRef<Float32Array>(gridState.bathymetry);
   gridBathyRef.current = gridState.bathymetry;
   const viewStateRef = useRef({

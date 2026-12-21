@@ -52,7 +52,9 @@ export type LabTab =
   | 'stencil'
   | 'lexicon'
   | 'twin-diff'
-  | 'dispersion-lab';
+  | 'dispersion-lab'
+  | 'assimilation'
+  | 'missions';
 
 export interface ShareResult {
   url: string;

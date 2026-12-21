@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Crosshair,
+  Globe2,
+  Layers,
   Pause,
   Play,
   Radar,
@@ -14,6 +16,7 @@ import {
 import initWasm, { DataAssimilationLab, type InitOutput } from '../../wasm-pkg/shel_wasm_engine.js';
 import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT, type ColormapName } from '../telemetry/colormaps';
+import { reportMissionAchievement } from '../missions';
 
 interface EnkfTelemetry {
   step: number;
@@ -56,8 +59,197 @@ interface HistoryPoint {
   spread: number;
 }
 
-type StudioSubMode = 'enkf' | 'adjoint';
+interface FourDVarSummary {
+  iteration: number;
+  costJ: number;
+  initialCostJ: number;
+  costReductionPct: number;
+  gradNorm: number;
+  rmseInit: number;
+  rmseInitInitial: number;
+  initReductionPct: number;
+  nObsSites: number;
+  windowSteps: number;
+  costHistory: number[];
+}
+
+interface PlanetaryEnkfTelemetry {
+  step: number;
+  nlon: number;
+  nlat: number;
+  nMembers: number;
+  locDeg: number;
+  inflation: number;
+  obsSigma: number;
+  satLonDeg: number;
+  satLatDeg: number;
+  swathLonsDeg: number[];
+  swathLatsDeg: number[];
+  freeRmse: number;
+  enkfRmse: number;
+  spreadRms: number;
+  reductionPct: number;
+  assimilationCycles: number;
+}
+
+type StudioSubMode = 'enkf' | 'adjoint' | 'fourdvar' | 'planetary_enkf';
 type AdjointMode = 'surge_sensitivity' | 'source_inversion';
+
+/** Render a global (nlon x nlat) field onto a 100% CPU-friendly 3D Orthographic Canvas2D Globe. */
+function drawPlanetaryOrthoGlobe(
+  canvas: HTMLCanvasElement | null,
+  data: Float32Array | null,
+  nlon: number,
+  nlat: number,
+  cmapName: ColormapName,
+  symmetric: boolean,
+  lon0: number,
+  lat0: number,
+  swath?: { lonsDeg: number[]; latsDeg: number[] },
+) {
+  if (!canvas || !data || data.length !== nlon * nlat) return;
+  const w = 240;
+  const h = 240;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let k = 0; k < data.length; k += 1) {
+    const v = data[k];
+    if (Number.isFinite(v)) {
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+  }
+  if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
+    minV = -1;
+    maxV = 1;
+  }
+  if (symmetric) {
+    const m = Math.max(Math.abs(minV), Math.abs(maxV), 0.15);
+    minV = -m;
+    maxV = m;
+  } else if (Math.abs(maxV - minV) < 1e-6) {
+    maxV = minV + 1;
+  }
+  const span = maxV - minV;
+  const lut = getColormapLUT(cmapName).rgba8;
+
+  const img = ctx.createImageData(w, h);
+  const out = img.data;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const rad = Math.min(w, h) * 0.44;
+  const invRad = 1 / rad;
+  const clon0 = Math.cos(lon0);
+  const slon0 = Math.sin(lon0);
+  const clat0 = Math.cos(lat0);
+  const slat0 = Math.sin(lat0);
+  const fx = clat0 * clon0;
+  const fy = clat0 * slon0;
+  const fz = slat0;
+  const rx = -slon0;
+  const ry = clon0;
+  const ux = -slat0 * clon0;
+  const uy = -slat0 * slon0;
+  const uz = clat0;
+
+  for (let py = 0; py < h; py += 1) {
+    const ny = (cy - py) * invRad;
+    for (let px = 0; px < w; px += 1) {
+      const nx = (px - cx) * invRad;
+      const r2 = nx * nx + ny * ny;
+      const o = (py * w + px) * 4;
+      if (r2 > 1) {
+        const glow = r2 < 1.18 ? Math.exp(-(r2 - 1) * 18) * 0.35 : 0;
+        out[o] = Math.round(2 + glow * 56);
+        out[o + 1] = Math.round(6 + glow * 160);
+        out[o + 2] = Math.round(23 + glow * 230);
+        out[o + 3] = 255;
+        continue;
+      }
+      const nz = Math.sqrt(1 - r2);
+      const gx = nx * rx + ny * ux + nz * fx;
+      const gy = nx * ry + ny * uy + nz * fy;
+      const gz = ny * uz + nz * fz;
+      const lon = Math.atan2(gy, gx);
+      const lat = Math.asin(Math.max(-1, Math.min(1, gz)));
+      const fi = ((lon + Math.PI) / (2 * Math.PI)) * nlon - 0.5;
+      const fj = ((lat + 0.5 * Math.PI) / Math.PI) * nlat - 0.5;
+      const i0 = ((Math.floor(fi) % nlon) + nlon) % nlon;
+      const i1 = (i0 + 1) % nlon;
+      const j0 = Math.max(0, Math.min(nlat - 1, Math.floor(fj)));
+      const j1 = Math.max(0, Math.min(nlat - 1, j0 + 1));
+      const tx = fi - Math.floor(fi);
+      const ty = Math.max(0, Math.min(1, fj - j0));
+      const v00 = data[j0 * nlon + i0];
+      const v10 = data[j0 * nlon + i1];
+      const v01 = data[j1 * nlon + i0];
+      const v11 = data[j1 * nlon + i1];
+      const v = (1 - tx) * (1 - ty) * v00 + tx * (1 - ty) * v10 + (1 - tx) * ty * v01 + tx * ty * v11;
+      const t = Math.max(0, Math.min(1, (v - minV) / span));
+      const li = Math.min(255, Math.floor(t * 255)) * 4;
+      const shade = 0.52 + 0.52 * Math.max(0, 0.3 * nx + 0.35 * ny + 0.88 * nz);
+      const rim = Math.pow(1 - nz, 3) * 0.38;
+      out[o] = Math.min(255, Math.round(lut[li] * shade + rim * 85));
+      out[o + 1] = Math.min(255, Math.round(lut[li + 1] * shade + rim * 195));
+      out[o + 2] = Math.min(255, Math.round(lut[li + 2] * shade + rim * 245));
+      out[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Equator graticule
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  let started = false;
+  for (let k = 0; k <= 90; k += 1) {
+    const lon = (k / 90) * Math.PI * 2;
+    const gx = Math.cos(lon);
+    const gy = Math.sin(lon);
+    if (gx * fx + gy * fy > 0) {
+      const sx = cx + (gx * rx + gy * ry) * rad;
+      const sy = cy - (gx * ux + gy * uy) * rad;
+      if (!started) {
+        ctx.moveTo(sx, sy);
+        started = true;
+      } else {
+        ctx.lineTo(sx, sy);
+      }
+    } else {
+      started = false;
+    }
+  }
+  ctx.stroke();
+
+  // Polar-orbiting satellite swath overlay
+  if (swath && swath.lonsDeg.length > 0) {
+    for (let k = 0; k < swath.lonsDeg.length; k += 1) {
+      const lon = (swath.lonsDeg[k] * Math.PI) / 180;
+      const lat = (swath.latsDeg[k] * Math.PI) / 180;
+      const gx = Math.cos(lat) * Math.cos(lon);
+      const gy = Math.cos(lat) * Math.sin(lon);
+      const gz = Math.sin(lat);
+      if (gx * fx + gy * fy + gz * fz > 0.02) {
+        const sx = cx + (gx * rx + gy * ry) * rad;
+        const sy = cy - (gx * ux + gy * uy + gz * uz) * rad;
+        ctx.beginPath();
+        ctx.arc(sx, sy, k === 0 ? 5 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = k === 0 ? '#fde047' : 'rgba(250, 204, 21, 0.85)';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+  }
+}
 
 function makeDefaultOsseScenario() {
   const base = createDefaultScenario();
@@ -208,7 +400,16 @@ function drawScalarField(
 }
 
 export function AssimilationWorkspace() {
-  const [subMode, setSubMode] = useState<StudioSubMode>('enkf');
+  const [subMode, setSubMode] = useState<StudioSubMode>(() => {
+    if (typeof window !== 'undefined') {
+      const requested = window.sessionStorage.getItem('shel-da-initial-submode') as StudioSubMode | null;
+      if (requested && ['enkf', 'adjoint', 'fourdvar', 'planetary_enkf'].includes(requested)) {
+        window.sessionStorage.removeItem('shel-da-initial-submode');
+        return requested;
+      }
+    }
+    return 'enkf';
+  });
   const [wasmReady, setWasmReady] = useState(false);
   const [running, setRunning] = useState(false);
   const [autoAssimilate, setAutoAssimilate] = useState(true);
@@ -228,6 +429,25 @@ export function AssimilationWorkspace() {
   const [targetPt, setTargetPt] = useState<{ ix: number; iy: number }>({ ix: 28, iy: 20 });
   const [leakPt, setLeakPt] = useState<{ ix: number; iy: number }>({ ix: 14, iy: 20 });
   const [adjSummary, setAdjSummary] = useState<AdjointSummary | null>(null);
+
+  // 4D-Var Variational Inversion state
+  const [fdvSummary, setFdvSummary] = useState<FourDVarSummary | null>(null);
+  const fdvTrueCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fdvGuessCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fdvErrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Planetary Globe EnKF state
+  const [pRunning, setPRunning] = useState(false);
+  const [pLocDeg, setPLocDeg] = useState(35);
+  const [pInflation, setPInflation] = useState(1.05);
+  const [pObsSigma, setPObsSigma] = useState(0.04);
+  const [pTelemetry, setPTelemetry] = useState<PlanetaryEnkfTelemetry | null>(null);
+  const [pHistory, setPHistory] = useState<HistoryPoint[]>([]);
+  const [pAngles, setPAngles] = useState<{ lon0: number; lat0: number }>({ lon0: -0.4, lat0: 0.25 });
+  const pDragRef = useRef<{ x: number; y: number; lon0: number; lat0: number } | null>(null);
+  const pTruthCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pFreeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pEnkfCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const wasmRef = useRef<InitOutput | null>(null);
   const labRef = useRef<DataAssimilationLab | null>(null);
@@ -288,6 +508,12 @@ export function AssimilationWorkspace() {
           peak: { ix: summary.peakIx, iy: summary.peakIy, color: '#4ade80', label: 'FOUND' },
           target: { ix: tgt.ix, iy: tgt.iy, color: '#38bdf8', label: 'SENSOR' },
         });
+        if (summary.dotProductRelErr < 1e-12) {
+          reportMissionAchievement(
+            'mission-adjoint-leak',
+            `Dot-product err ${summary.dotProductRelErr.toExponential(2)}, peak (${summary.peakIx}, ${summary.peakIy})`,
+          );
+        }
       } else {
         drawScalarField(plumeCanvasRef.current, extractField(0), nx, ny, 'RdBu', true, {
           target: { ix: tgt.ix, iy: tgt.iy, color: '#fde047', label: 'HARBOR' },
@@ -374,9 +600,146 @@ export function AssimilationWorkspace() {
         { step: tel.step, rmseFree: tel.rmseFreeEta, rmseEnkf: tel.rmseEnkfEta, spread: tel.spreadEnkfEta },
       ]);
       renderEnkfCanvases(obsSites, tel);
+      if (tel.assimilationCount >= 3 && tel.errorReductionPct >= 60) {
+        reportMissionAchievement(
+          'mission-enkf-osse',
+          `EnKF RMSE ${tel.errorReductionPct.toFixed(1)}%↓ (u RMSE ${tel.rmseFreeU.toFixed(3)}→${tel.rmseEnkfU.toFixed(3)} m/s)`,
+        );
+      }
     },
     [autoAssimilate, obsSites, renderEnkfCanvases],
   );
+
+  // 4D-Var callbacks
+  const renderFourDVarCanvases = useCallback(() => {
+    const lab = labRef.current;
+    if (!lab) return;
+    const nx = lab.nx();
+    const ny = lab.ny();
+    drawScalarField(fdvTrueCanvasRef.current, extractField(8), nx, ny, 'RdBu', true);
+    drawScalarField(fdvGuessCanvasRef.current, extractField(9), nx, ny, 'RdBu', true);
+    drawScalarField(fdvErrCanvasRef.current, extractField(10), nx, ny, 'RdBu', true);
+  }, [extractField]);
+
+  const resetFourDVar = useCallback(() => {
+    const lab = labRef.current;
+    if (!lab) return;
+    const sum = JSON.parse(lab.reset_fourdvar_json()) as FourDVarSummary;
+    setFdvSummary(sum);
+    renderFourDVarCanvases();
+  }, [renderFourDVarCanvases]);
+
+  const stepFourDVar = useCallback(
+    (iters: number) => {
+      const lab = labRef.current;
+      if (!lab) return;
+      const sum = JSON.parse(lab.step_fourdvar_json(iters)) as FourDVarSummary;
+      setFdvSummary(sum);
+      renderFourDVarCanvases();
+      if (sum.costReductionPct >= 90 && sum.initReductionPct >= 45) {
+        reportMissionAchievement(
+          'mission-4dvar-reconstruct',
+          `Cost J ${sum.costReductionPct.toFixed(1)}%↓, Init RMSE ${sum.initReductionPct.toFixed(1)}%↓ in ${sum.iteration} CG iters`,
+        );
+      }
+    },
+    [renderFourDVarCanvases],
+  );
+
+  // Planetary Globe EnKF callbacks
+  const renderPlanetaryGlobes = useCallback(
+    (tel: PlanetaryEnkfTelemetry, angles = pAngles) => {
+      const swath = { lonsDeg: tel.swathLonsDeg, latsDeg: tel.swathLatsDeg };
+      drawPlanetaryOrthoGlobe(
+        pTruthCanvasRef.current,
+        extractField(11),
+        tel.nlon,
+        tel.nlat,
+        'RdBu',
+        true,
+        angles.lon0,
+        angles.lat0,
+      );
+      drawPlanetaryOrthoGlobe(
+        pFreeCanvasRef.current,
+        extractField(12),
+        tel.nlon,
+        tel.nlat,
+        'RdBu',
+        true,
+        angles.lon0,
+        angles.lat0,
+      );
+      drawPlanetaryOrthoGlobe(
+        pEnkfCanvasRef.current,
+        extractField(13),
+        tel.nlon,
+        tel.nlat,
+        'RdBu',
+        true,
+        angles.lon0,
+        angles.lat0,
+        swath,
+      );
+    },
+    [extractField, pAngles],
+  );
+
+  const resetPlanetaryEnkf = useCallback(() => {
+    const lab = labRef.current;
+    if (!lab) return;
+    const tel = JSON.parse(lab.init_planetary_enkf_json(18, pLocDeg, pInflation, pObsSigma)) as PlanetaryEnkfTelemetry;
+    setPTelemetry(tel);
+    setPHistory([{ step: tel.step, rmseFree: tel.freeRmse, rmseEnkf: tel.enkfRmse, spread: tel.spreadRms }]);
+    renderPlanetaryGlobes(tel);
+  }, [pLocDeg, pInflation, pObsSigma, renderPlanetaryGlobes]);
+
+  const stepPlanetaryEnkf = useCallback(
+    (nSteps = 2) => {
+      const lab = labRef.current;
+      if (!lab) return;
+      const tel = JSON.parse(lab.step_planetary_enkf_json(nSteps)) as PlanetaryEnkfTelemetry;
+      setPTelemetry(tel);
+      setPHistory((prev) => [
+        ...prev.slice(-80),
+        { step: tel.step, rmseFree: tel.freeRmse, rmseEnkf: tel.enkfRmse, spread: tel.spreadRms },
+      ]);
+      renderPlanetaryGlobes(tel);
+      if (tel.reductionPct >= 50) {
+        reportMissionAchievement(
+          'mission-planetary-enkf',
+          `Global RMSE ${tel.reductionPct.toFixed(1)}%↓ after ${tel.assimilationCycles} orbital cycles`,
+        );
+      }
+    },
+    [renderPlanetaryGlobes],
+  );
+
+  useEffect(() => {
+    if (subMode === 'fourdvar' && labRef.current) {
+      if (!fdvSummary) resetFourDVar();
+      else renderFourDVarCanvases();
+    }
+  }, [subMode, fdvSummary, resetFourDVar, renderFourDVarCanvases]);
+
+  useEffect(() => {
+    if (subMode === 'planetary_enkf' && labRef.current) {
+      if (!pTelemetry) resetPlanetaryEnkf();
+      else renderPlanetaryGlobes(pTelemetry, pAngles);
+    }
+  }, [subMode, pTelemetry, pAngles, resetPlanetaryEnkf, renderPlanetaryGlobes]);
+
+  useEffect(() => {
+    labRef.current?.update_planetary_enkf_params(pLocDeg, pInflation, pObsSigma);
+  }, [pLocDeg, pInflation, pObsSigma]);
+
+  useEffect(() => {
+    if (!pRunning || subMode !== 'planetary_enkf') return;
+    const id = window.setInterval(() => {
+      stepPlanetaryEnkf(2);
+    }, 180);
+    return () => window.clearInterval(id);
+  }, [pRunning, subMode, stepPlanetaryEnkf]);
 
   useEffect(() => {
     if (!running || subMode !== 'enkf') return;
@@ -467,13 +830,39 @@ export function AssimilationWorkspace() {
               type="button"
               onClick={() => {
                 setRunning(false);
+                setPRunning(false);
                 setSubMode('adjoint');
               }}
               className={`rounded-md px-2.5 py-1 font-medium ${
                 subMode === 'adjoint' ? 'bg-amber-500/25 text-amber-200' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              2. Exact Discrete Adjoint &amp; Source Inversion
+              2. Exact Adjoint &amp; Leak
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRunning(false);
+                setPRunning(false);
+                setSubMode('fourdvar');
+              }}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
+                subMode === 'fourdvar' ? 'bg-violet-500/25 text-violet-200' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Layers className="h-3 w-3" /> 3. 4D-Var Inversion
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRunning(false);
+                setSubMode('planetary_enkf');
+              }}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
+                subMode === 'planetary_enkf' ? 'bg-emerald-500/25 text-emerald-200' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Globe2 className="h-3 w-3" /> 4. Planetary Globe EnKF
             </button>
           </div>
         </div>
@@ -665,7 +1054,7 @@ export function AssimilationWorkspace() {
             </svg>
           </div>
         </>
-      ) : (
+      ) : subMode === 'adjoint' ? (
         /* Sub-Mode 2: Exact Discrete Adjoint & Backward Pollutant Source Inversion */
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5">
@@ -745,6 +1134,242 @@ export function AssimilationWorkspace() {
               />
             </div>
           </div>
+        </div>
+      ) : subMode === 'fourdvar' ? (
+        /* Sub-Mode 3: Real-Time 4D-Var Variational Inversion (B-Preconditioned CG + Exact SWE Adjoint) */
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => stepFourDVar(1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-violet-500/50 bg-violet-500/20 px-2.5 py-1.5 font-semibold text-violet-200 hover:bg-violet-500/30"
+              >
+                <StepForward className="h-3.5 w-3.5" /> +1 CG Iter
+              </button>
+              <button
+                type="button"
+                onClick={() => stepFourDVar(10)}
+                className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-violet-400"
+              >
+                <Play className="h-3.5 w-3.5" /> Run +10 CG Iters
+              </button>
+              <button
+                type="button"
+                onClick={resetFourDVar}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-300 hover:bg-slate-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reset
+              </button>
+            </div>
+
+            {fdvSummary && (
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="rounded border border-violet-500/40 bg-violet-500/15 px-2 py-0.5 text-violet-200">
+                  Iter: {fdvSummary.iteration} · Buoys: {fdvSummary.nObsSites}
+                </span>
+                <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
+                  Cost J: {fdvSummary.costJ.toExponential(2)} ({fdvSummary.costReductionPct.toFixed(1)}%↓)
+                </span>
+                <span className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-sky-200">
+                  Init η₀ RMSE: {fdvSummary.rmseInit.toFixed(4)} m ({fdvSummary.initReductionPct.toFixed(1)}%↓)
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {[
+              { title: '1. Hidden True Initial State η₀ (Target)', ref: fdvTrueCanvasRef, hint: 'Unknown coastal dipole source at t = 0' },
+              { title: '2. 4D-Var Reconstructed η₀ = B¹ᐟ²v', ref: fdvGuessCanvasRef, hint: 'Recovered purely from 16 sparse buoys over 24 steps' },
+              { title: '3. Initial-State Residual (η₀ − η₀ᵀʳᵘᵉ)', ref: fdvErrCanvasRef, hint: 'Shrinks smoothly with every exact adjoint CG sweep' },
+            ].map((p) => (
+              <div key={p.title} className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+                <div className="text-[11px] font-semibold text-slate-200">{p.title}</div>
+                <canvas ref={p.ref} className="aspect-square w-full rounded-lg border border-slate-800 bg-slate-950" />
+                <div className="text-[10px] text-slate-400">{p.hint}</div>
+              </div>
+            ))}
+          </div>
+
+          {fdvSummary && fdvSummary.costHistory.length > 0 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-violet-200">
+                  4D-Var Cost Function J(η₀) Convergence (B-Preconditioned Conjugate Gradient)
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Window: {fdvSummary.windowSteps} steps · ‖∇J‖ = {fdvSummary.gradNorm.toExponential(2)}
+                </span>
+              </div>
+              <svg viewBox="0 0 480 96" className="h-24 w-full rounded bg-slate-950/90">
+                <polyline
+                  fill="none"
+                  stroke="#a78bfa"
+                  strokeWidth="2.4"
+                  points={fdvSummary.costHistory
+                    .map((jVal, idx) => {
+                      const x = 10 + (idx / Math.max(1, fdvSummary.costHistory.length - 1)) * 460;
+                      const norm = jVal / Math.max(1e-12, fdvSummary.initialCostJ);
+                      const y = 86 - Math.min(1, norm) * 74;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(' ')}
+                />
+              </svg>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Sub-Mode 4: Planetary Globe EnKF (Dual-Plane Polar Satellite Altimetry + Geodesic Gaspari–Cohn) */
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setPRunning((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold ${
+                  pRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-500 text-slate-950'
+                }`}
+              >
+                {pRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {pRunning ? 'Pause' : 'Run Global EnKF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => stepPlanetaryEnkf(4)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-200 hover:bg-slate-700"
+              >
+                <StepForward className="h-3.5 w-3.5" /> Orbit +4
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPRunning(false);
+                  resetPlanetaryEnkf();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-300 hover:bg-slate-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reset
+              </button>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">Geodesic L_loc={pLocDeg}°</span>
+                <input
+                  type="range"
+                  min={15}
+                  max={75}
+                  step={5}
+                  value={pLocDeg}
+                  onChange={(e) => setPLocDeg(Number(e.target.value))}
+                  className="w-20 accent-emerald-400"
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">ρ={pInflation.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={1.15}
+                  step={0.01}
+                  value={pInflation}
+                  onChange={(e) => setPInflation(Number(e.target.value))}
+                  className="w-16 accent-emerald-400"
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">σ={pObsSigma.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={0.01}
+                  max={0.12}
+                  step={0.01}
+                  value={pObsSigma}
+                  onChange={(e) => setPObsSigma(Number(e.target.value))}
+                  className="w-16 accent-emerald-400"
+                />
+              </label>
+            </div>
+
+            {pTelemetry && (
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-rose-300">
+                  Free RMSE: {pTelemetry.freeRmse.toFixed(3)}
+                </span>
+                <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
+                  Global EnKF: {pTelemetry.enkfRmse.toFixed(3)} ({pTelemetry.reductionPct.toFixed(1)}%↓)
+                </span>
+                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-amber-200">
+                  Cycles: {pTelemetry.assimilationCycles}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {[
+              { title: '1. True Planetary Wave Field (Drag to rotate)', ref: pTruthCanvasRef, hint: 'Rossby–Haurwitz m=4 + mid-latitude wave truth' },
+              { title: '2. Biased Global Free Run (No DA)', ref: pFreeCanvasRef, hint: 'Phase-shifted 32° forecast without satellite data' },
+              { title: '3. Global EnKF Analysis + SWOT/Sentinel-6 Swath', ref: pEnkfCanvasRef, hint: 'Yellow dots = live polar altimetry swath (great-circle GC)' },
+            ].map((p) => (
+              <div key={p.title} className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+                <div className="text-[11px] font-semibold text-slate-200">{p.title}</div>
+                <canvas
+                  ref={p.ref}
+                  onPointerDown={(e) => {
+                    pDragRef.current = { x: e.clientX, y: e.clientY, lon0: pAngles.lon0, lat0: pAngles.lat0 };
+                  }}
+                  onPointerMove={(e) => {
+                    const d = pDragRef.current;
+                    if (!d) return;
+                    setPAngles({
+                      lon0: d.lon0 - (e.clientX - d.x) * 0.01,
+                      lat0: Math.max(-1.3, Math.min(1.3, d.lat0 + (e.clientY - d.y) * 0.01)),
+                    });
+                  }}
+                  onPointerUp={() => {
+                    pDragRef.current = null;
+                  }}
+                  onPointerLeave={() => {
+                    pDragRef.current = null;
+                  }}
+                  className="aspect-square w-full cursor-grab rounded-lg border border-slate-800 bg-slate-950 active:cursor-grabbing"
+                />
+                <div className="text-[10px] text-slate-400">{p.hint}</div>
+              </div>
+            ))}
+          </div>
+
+          {pHistory.length > 1 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-emerald-300">
+                  Global Cosine-Weighted RMSE: Free Run (red) vs. Planetary EnKF (green)
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Great-Circle Geodesic Gaspari–Cohn · CPU Orthographic 3D
+                </span>
+              </div>
+              <svg viewBox="0 0 480 96" className="h-24 w-full rounded bg-slate-950/90">
+                {(() => {
+                  const mx = Math.max(0.05, ...pHistory.map((h) => Math.max(h.rmseFree, h.rmseEnkf)));
+                  const mk = (fn: (h: HistoryPoint) => number) =>
+                    pHistory
+                      .map((pt, idx) => {
+                        const x = 10 + (idx / Math.max(1, pHistory.length - 1)) * 460;
+                        const y = 86 - (fn(pt) / (mx * 1.1)) * 74;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ');
+                  return (
+                    <>
+                      <polyline fill="none" stroke="#fb7185" strokeWidth="2" points={mk((h) => h.rmseFree)} />
+                      <polyline fill="none" stroke="#34d399" strokeWidth="2.4" points={mk((h) => h.rmseEnkf)} />
+                    </>
+                  );
+                })()}
+              </svg>
+            </div>
+          )}
         </div>
       )}
     </div>

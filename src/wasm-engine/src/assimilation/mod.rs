@@ -8,6 +8,8 @@
 
 pub mod adjoint;
 pub mod enkf;
+pub mod fourdvar;
+pub mod planetary_enkf;
 
 #[cfg(test)]
 mod tests;
@@ -19,6 +21,8 @@ use crate::assimilation::adjoint::{
     AdjointSummary,
 };
 use crate::assimilation::enkf::{EnkfConfig, EnkfSystem, ObsSite, ObsVariable};
+use crate::assimilation::fourdvar::FourDVarSystem;
+use crate::assimilation::planetary_enkf::PlanetaryEnkfSystem;
 use crate::config::ScenarioConfig;
 
 /// Standalone WASM controller for the Inverse GFD & Data Assimilation Studio.
@@ -29,6 +33,10 @@ pub struct DataAssimilationLab {
     adjoint_field: Vec<f64>,
     /// Forward tracer plume field used in source-inversion mode (`len = nx * ny`).
     source_forward_plume: Vec<f64>,
+    /// Real-time 4D-Var variational inversion system (lazily initialized).
+    fourdvar: Option<FourDVarSystem>,
+    /// Real-time Planetary Globe EnKF system (lazily initialized).
+    planetary_enkf: Option<PlanetaryEnkfSystem>,
     f32_scratch: Vec<f32>,
 }
 
@@ -50,6 +58,8 @@ impl DataAssimilationLab {
             sys,
             adjoint_field: vec![0.0; nt],
             source_forward_plume: vec![0.0; nt],
+            fourdvar: None,
+            planetary_enkf: None,
             f32_scratch: vec![0.0; nt],
         })
     }
@@ -273,16 +283,92 @@ impl DataAssimilationLab {
         serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string())
     }
 
+    /// Reset & initialize the 4D-Var Variational Inversion problem on the active SWE basin.
+    pub fn reset_fourdvar_json(&mut self) -> String {
+        let grid = self.sys.truth.grid_ref();
+        let d = self.sys.truth.d_slice();
+        let g = self.sys.truth.cfg_ref().physics.gravity;
+        let dt = self.sys.truth.cfg_ref().time.dt;
+        let sys4d = FourDVarSystem::new(d, grid, g, 1.0e-5, dt);
+        let summary = sys4d.summary(grid);
+        self.fourdvar = Some(sys4d);
+        serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Execute `n_iters` Conjugate-Gradient 4D-Var iterations using the exact discrete SWE adjoint.
+    pub fn step_fourdvar_json(&mut self, n_iters: u32) -> String {
+        if self.fourdvar.is_none() {
+            let _ = self.reset_fourdvar_json();
+        }
+        let grid = self.sys.truth.grid_ref();
+        let d = self.sys.truth.d_slice();
+        let g = self.sys.truth.cfg_ref().physics.gravity;
+        let dt = self.sys.truth.cfg_ref().time.dt;
+        let sys4d = self.fourdvar.as_mut().unwrap();
+        let summary = sys4d.iterate((n_iters as usize).clamp(1, 30), d, grid, g, 1.0e-5, dt);
+        serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Initialize / reset the Planetary Globe EnKF with great-circle Gaspari–Cohn localization.
+    pub fn init_planetary_enkf_json(
+        &mut self,
+        n_members: u32,
+        loc_deg: f64,
+        inflation: f64,
+        obs_sigma: f64,
+    ) -> String {
+        let p = PlanetaryEnkfSystem::new(n_members as usize, loc_deg, inflation, obs_sigma);
+        let tel = p.telemetry();
+        self.planetary_enkf = Some(p);
+        serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Step the Planetary Globe EnKF forward and assimilate the polar-orbiting altimetry swath.
+    pub fn step_planetary_enkf_json(&mut self, n_steps: u32) -> String {
+        if self.planetary_enkf.is_none() {
+            let _ = self.init_planetary_enkf_json(18, 35.0, 1.05, 0.05);
+        }
+        let p = self.planetary_enkf.as_mut().unwrap();
+        let tel = p.step_n((n_steps as usize).clamp(1, 40));
+        serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Update Planetary EnKF parameters live without resetting the run.
+    pub fn update_planetary_enkf_params(&mut self, loc_deg: f64, inflation: f64, obs_sigma: f64) {
+        if let Some(p) = self.planetary_enkf.as_mut() {
+            p.loc_deg = loc_deg.clamp(12.0, 90.0);
+            p.inflation = inflation.clamp(1.0, 1.3);
+            p.obs_sigma = obs_sigma.clamp(0.01, 0.25);
+        }
+    }
+
     /// Pack 2D `[ny * nx]` field as `f32`:
-    /// - `0`: Truth `eta`
-    /// - `1`: Biased Free-Run `eta`
-    /// - `2`: EnKF Analysis Mean `eta`
-    /// - `3`: EnKF Ensemble Spread `sigma(eta)`
-    /// - `4`: EnKF Analysis Error `mean(eta) - truth(eta)`
-    /// - `5`: Latest Backward Adjoint Sensitivity `dJ / d(x_0)`
-    /// - `6`: Forward Pollutant Plume (for source-inversion mode)
-    /// - `7`: Ocean Mask (`0/1`)
+    /// - `0..7`: Regional EnKF / Adjoint fields
+    /// - `8`: 4D-Var True Initial `eta0_true`
+    /// - `9`: 4D-Var Reconstructed Initial `eta0_guess`
+    /// - `10`: 4D-Var Residual `eta0_guess - eta0_true`
+    /// - `11`: Planetary EnKF Truth (`36 x 18`)
+    /// - `12`: Planetary EnKF Free Run (`36 x 18`)
+    /// - `13`: Planetary EnKF Analysis Mean (`36 x 18`)
+    /// - `14`: Planetary EnKF Spread (`36 x 18`)
     pub fn pack_field_f32(&mut self, kind: u32) -> *const f32 {
+        if kind >= 11 && kind <= 14 {
+            if let Some(p) = self.planetary_enkf.as_ref() {
+                let src: &[f64] = match kind {
+                    11 => &p.truth,
+                    12 => &p.free_run,
+                    13 => &p.mean,
+                    _ => &p.spread,
+                };
+                if self.f32_scratch.len() != src.len() {
+                    self.f32_scratch.resize(src.len(), 0.0);
+                }
+                for (d, &s) in self.f32_scratch.iter_mut().zip(src.iter()) {
+                    *d = s as f32;
+                }
+                return self.f32_scratch.as_ptr();
+            }
+        }
         let nt = self.sys.nx * self.sys.ny;
         if self.f32_scratch.len() != nt {
             self.f32_scratch.resize(nt, 0.0);
@@ -331,6 +417,33 @@ impl DataAssimilationLab {
             7 => {
                 for (d, &s) in self.f32_scratch.iter_mut().zip(self.sys.truth.mask_t_slice()) {
                     *d = s as f32;
+                }
+            }
+            8 => {
+                if let Some(fdv) = self.fourdvar.as_ref() {
+                    for (d, &s) in self.f32_scratch.iter_mut().zip(fdv.eta0_true.iter()) {
+                        *d = s as f32;
+                    }
+                } else {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            9 => {
+                if let Some(fdv) = self.fourdvar.as_ref() {
+                    for (d, &s) in self.f32_scratch.iter_mut().zip(fdv.eta0_guess.iter()) {
+                        *d = s as f32;
+                    }
+                } else {
+                    self.f32_scratch.fill(0.0);
+                }
+            }
+            10 => {
+                if let Some(fdv) = self.fourdvar.as_ref() {
+                    for k in 0..nt {
+                        self.f32_scratch[k] = (fdv.eta0_guess[k] - fdv.eta0_true[k]) as f32;
+                    }
+                } else {
+                    self.f32_scratch.fill(0.0);
                 }
             }
             _ => self.f32_scratch.fill(0.0),

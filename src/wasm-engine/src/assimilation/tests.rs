@@ -175,3 +175,48 @@ fn test_exact_discrete_swe_and_tracer_adjoint_dot_product_identity() {
         "Backward source inversion missed upstream leak: got {best_i}, expected 14"
     );
 }
+
+#[test]
+fn test_fourdvar_conjugate_gradient_reconstructs_initial_state() {
+    use crate::assimilation::fourdvar::FourDVarSystem;
+    let sc = test_osse_scenario();
+    let eng = ShelEngine::from_config(sc);
+    let grid = eng.grid_ref();
+    let d = eng.d_slice();
+
+    let mut fdv = FourDVarSystem::new(d, grid, 9.81, 1e-5, 4.0);
+    let s0 = fdv.summary(grid);
+    let s15 = fdv.iterate(15, d, grid, 9.81, 1e-5, 4.0);
+    println!(
+        "[4D-Var CG] J: {:.4e} -> {:.4e} ({:.1}% drop), init RMSE: {:.4} -> {:.4} ({:.1}% drop)",
+        s0.cost_j, s15.cost_j, s15.cost_reduction_pct, s0.rmse_init, s15.rmse_init, s15.init_reduction_pct
+    );
+    assert!(
+        s15.cost_reduction_pct > 90.0,
+        "4D-Var failed to slash cost J by >90%: got {:.1}%",
+        s15.cost_reduction_pct
+    );
+    assert!(
+        s15.init_reduction_pct > 50.0,
+        "4D-Var failed to reconstruct initial state by >50%: got {:.1}%",
+        s15.init_reduction_pct
+    );
+}
+
+#[test]
+fn test_planetary_globe_enkf_reduces_global_rmse() {
+    use crate::assimilation::planetary_enkf::PlanetaryEnkfSystem;
+    let mut penkf = PlanetaryEnkfSystem::new(18, 35.0, 1.05, 0.04);
+    let t0 = penkf.telemetry();
+    let t1 = penkf.step_n(28);
+    println!(
+        "[Planetary EnKF] Free RMSE={:.4} -> EnKF RMSE={:.4} ({:.1}% drop after {} cycles)",
+        t1.free_rmse, t1.enkf_rmse, t1.reduction_pct, t1.assimilation_cycles
+    );
+    assert!(t0.free_rmse > 0.1);
+    assert!(
+        t1.reduction_pct > 50.0,
+        "Planetary Globe EnKF failed to cut global RMSE by >50%: got {:.1}%",
+        t1.reduction_pct
+    );
+}

@@ -15,6 +15,7 @@ import { registerDriftersPerturb } from '../features/drifters-perturb';
 import { registerBaroclinic } from '../features/baroclinic';
 import { registerPlanetaryPresets } from '../features/planetary';
 import { registerAssimilation } from '../features/assimilation';
+import { registerMissions } from '../features/missions';
 
 let registered = false;
 
@@ -39,4 +40,6 @@ export function registerWave3Extensions(): void {
   registerPlanetaryPresets(labExtensionRegistry);
   // v5.1 (Inverse GFD — EnKF Data Assimilation & Exact Discrete Adjoint Studio)
   registerAssimilation(labExtensionRegistry);
+  // v5.2 (Interactive Guided GFD Lab Missions)
+  registerMissions(labExtensionRegistry);
 }

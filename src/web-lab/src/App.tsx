@@ -71,6 +71,8 @@ const DEFAULT_LEXICON_BY_TAB: Record<LabTab, string> = {
   lexicon: 'eq-continuity',
   'twin-diff': 'algo-cgrid',
   'dispersion-lab': 'var-cfl',
+  assimilation: 'algo-enkf-assimilation',
+  missions: 'algo-enkf-assimilation',
 };
 
 function LabShell() {
