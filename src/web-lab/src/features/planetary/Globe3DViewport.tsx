@@ -13,6 +13,7 @@ import {
   type ColormapName,
 } from '../telemetry/colormaps';
 import { formatScientific } from '../telemetry/fieldMetadata';
+import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from '../telemetry/gpuBadgeHelper';
 
 export interface Globe3DViewportProps {
   planetary: PlanetaryConfigV4;
@@ -501,6 +502,7 @@ export function Globe3DViewport({
   );
   const [exag, setExag] = useState(0.04);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [gpuBadge, setGpuBadge] = useState<RenderGpuBadgeInfo>(() => inspectWebGlGpuBadge(null, 'WebGL'));
   const [fallbackAngles, setFallbackAngles] = useState<{ lon0: number; lat0: number }>({
     lon0: -0.5,
     lat0: 0.32,
@@ -573,8 +575,10 @@ export function Globe3DViewport({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      setGpuBadge(inspectWebGlGpuBadge(renderer.getContext(), 'WebGL'));
     } catch {
       setWebglUnavailable(true);
+      setGpuBadge(inspectWebGlGpuBadge(null, 'WebGL'));
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1312,6 +1316,13 @@ export function Globe3DViewport({
           <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
             <Globe2 className="h-3.5 w-3.5" />
             3D Planetary Globe
+          </span>
+          <span
+            data-testid="globe3d-gpu-badge"
+            title={`Renderer: ${gpuBadge.rendererName}`}
+            className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${gpuBadge.badgeClass}`}
+          >
+            {gpuBadge.label}
           </span>
           <select
             value={activeField}

@@ -15,6 +15,7 @@ import {
   formatScientific,
   SURFACE_3D_FIELD_KEYS,
 } from './fieldMetadata';
+import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from './gpuBadgeHelper';
 import {
   build3DIsosurfaceMesh,
   build3DSliceCurtainMesh,
@@ -362,6 +363,7 @@ export function Surface3DViewport({
   const [showQuivers3D, setShowQuivers3D] = useState<boolean>(false);
   const [showStreamlines3D, setShowStreamlines3D] = useState<boolean>(true);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
+  const [gpuBadge, setGpuBadge] = useState<RenderGpuBadgeInfo>(() => inspectWebGlGpuBadge(null, 'WebGL'));
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
@@ -450,8 +452,10 @@ export function Surface3DViewport({
         alpha: false,
         powerPreference: 'high-performance',
       });
+      setGpuBadge(inspectWebGlGpuBadge(renderer.getContext(), 'WebGL'));
     } catch {
       setWebglUnavailable(true);
+      setGpuBadge(inspectWebGlGpuBadge(null, 'WebGL'));
       return;
     }
 
@@ -1462,6 +1466,13 @@ export function Surface3DViewport({
           <span className="flex items-center gap-1 font-semibold text-emerald-300">
             <Box className="h-3.5 w-3.5" />
             {stage2Enabled ? '3D Volume' : '3D Surface'}
+          </span>
+          <span
+            data-testid="surface3d-gpu-badge"
+            title={`Renderer: ${gpuBadge.rendererName}`}
+            className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${gpuBadge.badgeClass}`}
+          >
+            {gpuBadge.label}
           </span>
           {stage2Enabled && hydro3dRenderMode !== 'surface2d' ? (
             <select

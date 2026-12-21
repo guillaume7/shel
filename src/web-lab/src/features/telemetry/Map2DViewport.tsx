@@ -37,6 +37,7 @@ import {
   type ColormapName,
 } from './colormaps';
 import { extractBathymetryContours } from './contours';
+import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from './gpuBadgeHelper';
 import {
   ALL_FIELD_KEYS,
   BAROCLINIC_FIELD_KEYS,
@@ -435,6 +436,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       [],
     );
 
+    const [gpuBadge, setGpuBadge] = useState<RenderGpuBadgeInfo>(() => inspectWebGlGpuBadge(null, 'WebGL2'));
+
     // Initialize WebGL2 (with Canvas2D fallback) renderer once
     useEffect(() => {
       const canvas = baseCanvasRef.current;
@@ -442,6 +445,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       const backend = createMap2DRenderer(canvas, true);
       rendererRef.current = backend;
       setRendererMode(backend.mode);
+      setGpuBadge(inspectWebGlGpuBadge(backend.glContext ?? null, 'WebGL2'));
       return () => {
         backend.dispose();
         rendererRef.current = null;
@@ -1225,6 +1229,13 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-2.5 py-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-cyan-300">2D Map</span>
+            <span
+              data-testid="map2d-gpu-badge"
+              title={`Renderer: ${gpuBadge.rendererName}`}
+              className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${gpuBadge.badgeClass}`}
+            >
+              {gpuBadge.label}
+            </span>
             {hydro3dEnabled ? (
               <select
                 aria-label="2D 3D-Layer or Barotropic Surface Property"

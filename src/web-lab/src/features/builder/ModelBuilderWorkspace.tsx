@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
   Compass,
@@ -36,7 +36,6 @@ import { OpenBoundaryKit } from './OpenBoundaryKit';
 import { computeStabilityMetrics } from './physics';
 import { PhysicsForcingKit } from './PhysicsForcingKit';
 import { PresetGallery } from './PresetGallery';
-import { decodeScenarioFromUrlToken } from './serialization';
 import { WettingDryingKit } from './WettingDryingKit';
 
 export interface ModelBuilderWorkspaceProps {
@@ -48,6 +47,8 @@ export interface ModelBuilderWorkspaceProps {
   onOpenAtlas?: () => void;
   onShareScenario?: () => void;
   shareFeedback?: string | null;
+  /** Optional initial sub-tab when jumping from Experiment Atlas "Customize in Model Builder". */
+  initialTab?: BuilderTab;
 }
 
 type BuilderTab = 'presets' | 'bathymetry' | 'surface' | 'physics' | 'obc' | 'wetdry' | 'twolayer';
@@ -61,27 +62,11 @@ export function ModelBuilderWorkspace({
   onOpenAtlas,
   onShareScenario,
   shareFeedback,
+  initialTab = 'physics',
 }: ModelBuilderWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<BuilderTab>('presets');
+  const [activeTab, setActiveTab] = useState<BuilderTab>(initialTab);
   const [activeLayer, setActiveLayer] = useState<PreviewLayer>('bathymetry');
   const [activeTool, setActiveTool] = useState<SculptTool>('inspect');
-  const urlCheckedRef = useRef(false);
-
-  // Auto-load URL-shared scenario (#scenario=... or ?scenario=...) on initial mount
-  useEffect(() => {
-    if (urlCheckedRef.current || typeof window === 'undefined') return;
-    urlCheckedRef.current = true;
-    const raw = window.location.hash.includes('scenario=')
-      ? window.location.hash
-      : window.location.search.includes('scenario=')
-        ? window.location.search
-        : '';
-    if (!raw) return;
-    const res = decodeScenarioFromUrlToken(raw);
-    if (res.ok) {
-      onChangeScenario(res.scenario);
-    }
-  }, [onChangeScenario]);
 
   const depthField = useMemo(() => evaluateBathymetry(scenario), [scenario]);
   const etaField = useMemo(() => evaluateInitialElevation(scenario, depthField), [scenario, depthField]);
@@ -184,7 +169,15 @@ export function ModelBuilderWorkspace({
           <div className="hidden h-5 w-px bg-slate-800 sm:block" />
           <div className="flex items-center gap-2">
             <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-              {scenario.stage2?.enabled ? '3D CSR' : scenario.twoLayer?.enabled ? '2.5D' : '2D'}
+              {scenario.planetary?.enabled
+                ? (scenario.planetary.nz ?? 0) >= 2
+                  ? 'Planetary 3D'
+                  : 'Planetary'
+                : scenario.stage2?.enabled
+                  ? '3D CSR'
+                  : scenario.twoLayer?.enabled
+                    ? '2.5D'
+                    : '2D'}
             </span>
             <input
               type="text"

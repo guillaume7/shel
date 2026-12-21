@@ -29,6 +29,7 @@ export interface Map2DRenderParams {
 
 export interface Map2DRenderBackend {
   readonly mode: 'webgl2' | 'canvas2d';
+  readonly glContext?: WebGL2RenderingContext | null;
   render(params: Map2DRenderParams): void;
   dispose(): void;
 }
@@ -176,6 +177,10 @@ export function packStaticMaskForR8(staticMask: Uint8Array, out?: Uint8Array): U
 
 class WebGL2MapRenderer implements Map2DRenderBackend {
   readonly mode = 'webgl2' as const;
+
+  get glContext(): WebGL2RenderingContext {
+    return this.gl;
+  }
 
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;

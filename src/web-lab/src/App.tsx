@@ -372,6 +372,9 @@ function LabShell() {
             activeScenarioId={scenario.id}
             onLaunchLive={launchScenarioInLab}
             onCustomizeInBuilder={(next) => {
+              if (typeof window !== 'undefined' && window.location.hash.includes('scenario=')) {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              }
               setScenario(next);
               setTab('builder');
             }}
