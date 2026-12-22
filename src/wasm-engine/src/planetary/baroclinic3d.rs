@@ -21,7 +21,7 @@ use std::f64::consts::PI;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{PlanetaryConfig, ScalarTelemetry};
-use crate::planetary::earth::is_earth_land;
+use crate::planetary::earth::{earth_ocean_depth_m, earth_relief_m, is_earth_land};
 use crate::planetary::grid::{xyz_to_panel_xi_eta, CubedSphereGrid, NG, NUM_PANELS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +195,12 @@ pub struct Planetary3DState {
     pub level_labels: Vec<String>,
     /// Total depth `H_tot` [m] (for ocean) or reference surface pressure `p0` [Pa] (for atmosphere).
     pub ref_scale: f64,
+    /// Maximum ocean depth [m] (used for external barotropic wave speed `c_ext`).
+    pub max_depth_m: f64,
+    /// Real Earth bathymetry column depth `H(lon, lat)` [m] (`> 0` ocean, `0` land) for `OceanBoussinesq`.
+    pub depth_m: Vec<f64>,
+    /// Full signed NOAA ETOPO1 relief [m] (`< 0` ocean floor, `>= 0` continental topography) for visualization.
+    pub topo_m: Vec<f64>,
     pub mask: Vec<u8>,
     /// 2D surface variable: `p_s` [Pa] for atmosphere, free-surface elevation `eta` [m] for ocean.
     pub ps: Vec<f64>,
@@ -309,13 +315,53 @@ impl Planetary3DState {
         };
 
         let mut mask = vec![1u8; n2];
+        let mut depth_m = vec![ref_scale; n2];
+        let mut topo_m = vec![0.0; n2];
+        let mut max_depth_m = ref_scale;
         if mode == Baroclinic3DMode::OceanBoussinesq || cfg.use_earth_continents {
             for idx in 0..n2 {
-                if is_earth_land(grid.lon[idx], grid.lat[idx]) {
+                let lon = grid.lon[idx];
+                let lat = grid.lat[idx];
+                topo_m[idx] = earth_relief_m(lon, lat);
+                if is_earth_land(lon, lat) {
                     mask[idx] = 0;
+                    depth_m[idx] = 0.0;
+                } else {
+                    depth_m[idx] = earth_ocean_depth_m(lon, lat, ref_scale).clamp(400.0, 6000.0);
                 }
             }
             grid.exchange_mask_halo(&mut mask);
+            grid.exchange_scalar_halo(&mut topo_m);
+            grid.exchange_scalar_halo(&mut depth_m);
+
+            // One gentle ocean-interior Laplacian pass on `depth_m` so 4th-order stencils stay
+            // noise-free across continental slopes while preserving ridges, basins & trenches.
+            let mut sm = depth_m.clone();
+            let ns = grid.ns;
+            for p in 0..NUM_PANELS {
+                let base = p * ns * ns;
+                for j in 0..nc {
+                    let row = base + (j + NG) * ns;
+                    for i in 0..nc {
+                        let idx = row + i + NG;
+                        if mask[idx] == 0 {
+                            continue;
+                        }
+                        let mut sum = 4.0 * depth_m[idx];
+                        let mut w = 4.0;
+                        for nb in [idx - 1, idx + 1, idx - ns, idx + ns] {
+                            if mask[nb] != 0 {
+                                sum += depth_m[nb];
+                                w += 1.0;
+                            }
+                        }
+                        sm[idx] = (sum / w).clamp(400.0, 6000.0);
+                    }
+                }
+            }
+            depth_m = sm;
+            grid.exchange_scalar_halo(&mut depth_m);
+            max_depth_m = depth_m.iter().copied().fold(ref_scale, f64::max);
         }
 
         let mut ps = vec![0.0; n2];
@@ -455,6 +501,9 @@ impl Planetary3DState {
             lev_int,
             level_labels: level_labels.clone(),
             ref_scale,
+            max_depth_m,
+            depth_m,
+            topo_m,
             mask,
             ps,
             u1,
@@ -539,7 +588,7 @@ impl Planetary3DState {
                             mass += (self.ps[idx] / g) * area;
                         }
                         Baroclinic3DMode::OceanBoussinesq => {
-                            mass += (self.ref_scale + self.ps[idx]) * area;
+                            mass += (self.depth_m[idx] + self.ps[idx]) * area;
                         }
                     }
                 }
@@ -685,12 +734,13 @@ impl Planetary3DState {
 
         let c_ext = match self.mode {
             Baroclinic3DMode::AtmosphereSigma => 310.0,
-            Baroclinic3DMode::OceanBoussinesq => (g * self.ref_scale).sqrt(),
+            Baroclinic3DMode::OceanBoussinesq => (g * self.max_depth_m).sqrt(),
         };
         let diss_scale = match self.mode {
             Baroclinic3DMode::AtmosphereSigma => 1.0,
             Baroclinic3DMode::OceanBoussinesq => 1.0 / self.ref_scale.max(1.0),
         };
+        let inv_ref_scale = 1.0 / self.ref_scale.max(1.0);
 
         for k in 0..nz {
             let off = k * n2;
@@ -713,11 +763,11 @@ impl Planetary3DState {
                         }
                         let m_l = match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => self.ps[idx_l],
-                            Baroclinic3DMode::OceanBoussinesq => 1.0,
+                            Baroclinic3DMode::OceanBoussinesq => self.depth_m[idx_l] * inv_ref_scale,
                         };
                         let m_r = match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => self.ps[idx_r],
-                            Baroclinic3DMode::OceanBoussinesq => 1.0,
+                            Baroclinic3DMode::OceanBoussinesq => self.depth_m[idx_r] * inv_ref_scale,
                         };
                         let fl = self.grid.sqrt_g[idx_l] * m_l * self.ws.u_con1[off + idx_l];
                         let fr = self.grid.sqrt_g[idx_r] * m_r * self.ws.u_con1[off + idx_r];
@@ -769,11 +819,11 @@ impl Planetary3DState {
                         }
                         let m_s = match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => self.ps[idx_s],
-                            Baroclinic3DMode::OceanBoussinesq => 1.0,
+                            Baroclinic3DMode::OceanBoussinesq => self.depth_m[idx_s] * inv_ref_scale,
                         };
                         let m_n = match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => self.ps[idx_n],
-                            Baroclinic3DMode::OceanBoussinesq => 1.0,
+                            Baroclinic3DMode::OceanBoussinesq => self.depth_m[idx_n] * inv_ref_scale,
                         };
                         let fs = self.grid.sqrt_g[idx_s] * m_s * self.ws.u_con2[off + idx_s];
                         let fn_ = self.grid.sqrt_g[idx_n] * m_n * self.ws.u_con2[off + idx_n];
@@ -847,7 +897,7 @@ impl Planetary3DState {
                         let div_t = ((tx_e - tx_w) + (ty_n - ty_s)) * inv_dxi * self.grid.inv_sqrt_g[idx];
                         let denom = match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => self.ps[idx].max(1e3),
-                            Baroclinic3DMode::OceanBoussinesq => 1.0,
+                            Baroclinic3DMode::OceanBoussinesq => (self.depth_m[idx] * inv_ref_scale).max(0.05),
                         };
                         self.ws.dth[off + idx] = (-div_t + self.theta[off + idx] * div_m) / denom;
                     }
@@ -879,10 +929,12 @@ impl Planetary3DState {
                             }
                         }
                         Baroclinic3DMode::OceanBoussinesq => {
-                            // Integrate bottom-to-top from w_bed = 0 (`k = nz` down to `1`)
+                            // Integrate bottom-to-top from w_bed = 0 (`k = nz` down to `1`),
+                            // normalized by local depth ratio `H(lon,lat) / H_0`
+                            let inv_m = 1.0 / (self.depth_m[idx] * inv_ref_scale).max(0.05);
                             let mut w_up = 0.0;
                             for k in (1..nz).rev() {
-                                w_up -= self.d_lev[k] * self.ws.div_mass[k * n2 + idx];
+                                w_up -= self.d_lev[k] * self.ws.div_mass[k * n2 + idx] * inv_m;
                                 self.ws.w_int[k * n2 + idx] = w_up;
                             }
                         }
@@ -1119,9 +1171,10 @@ impl Planetary3DState {
                                     let t_star = -1.0 + dty * clat * clat;
                                     q_diab = -(self.theta[off + idx] - t_star) / (15.0 * 86_400.0);
                                 }
-                                // Bottom drag on abyssal layer k = nz - 1 + interior Rayleigh friction
+                                // Bottom drag on abyssal layer k = nz - 1 (stronger over shallow shelves) + interior Rayleigh friction
                                 if k == nz - 1 {
-                                    drag += 1.0 / (8.0 * 86_400.0);
+                                    let depth_fac = (self.ref_scale / self.depth_m[idx].max(400.0)).clamp(0.6, 4.0);
+                                    drag += depth_fac / (8.0 * 86_400.0);
                                 } else {
                                     drag += 1.0 / (40.0 * 86_400.0);
                                 }
@@ -1506,7 +1559,7 @@ impl Planetary3DState {
 
         let c_ext = match self.mode {
             Baroclinic3DMode::AtmosphereSigma => 310.0,
-            Baroclinic3DMode::OceanBoussinesq => (g * self.ref_scale).sqrt(),
+            Baroclinic3DMode::OceanBoussinesq => (g * self.max_depth_m).sqrt(),
         };
 
         for p in 0..NUM_PANELS {
@@ -1527,7 +1580,7 @@ impl Planetary3DState {
                     }
                     match self.mode {
                         Baroclinic3DMode::AtmosphereSigma => mass += (s_val / g) * area,
-                        Baroclinic3DMode::OceanBoussinesq => mass += (self.ref_scale + s_val) * area,
+                        Baroclinic3DMode::OceanBoussinesq => mass += (self.depth_m[idx] + s_val) * area,
                     }
 
                     let lat_deg = self.grid.lat[idx].to_degrees();
@@ -1757,12 +1810,17 @@ impl Planetary3DState {
             return self.mask[idx] as f64;
         }
         if field_id == 7 {
-            return if self.enable_sea_ice {
-                self.ice_frac[idx]
-            } else if self.enable_moisture {
-                self.precip_mm_day[idx]
-            } else {
-                0.0
+            return match self.mode {
+                Baroclinic3DMode::OceanBoussinesq => self.topo_m[idx],
+                Baroclinic3DMode::AtmosphereSigma => {
+                    if self.enable_sea_ice {
+                        self.ice_frac[idx]
+                    } else if self.enable_moisture {
+                        self.precip_mm_day[idx]
+                    } else {
+                        self.topo_m[idx]
+                    }
+                }
             };
         }
         if self.mask[idx] == 0 {

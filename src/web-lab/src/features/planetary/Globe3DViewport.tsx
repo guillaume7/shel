@@ -1286,10 +1286,12 @@ export function Globe3DViewport({
       ? 'Temperature T'
       : is3dBaroclinic && activeField === 'pv'
         ? 'Potential Temp θ'
-        : is3dBaroclinic && activeField === 'topo' && planetary.enableSeaIce
-          ? 'Sea Ice Fraction'
-          : is3dBaroclinic && activeField === 'topo' && planetary.enableMoisture
-            ? 'Precipitation Rate'
+        : is3dBaroclinic && activeField === 'topo' && planetary.baroclinicMode === 'ocean_boussinesq'
+          ? 'Earth Bathymetry & Relief (ETOPO1)'
+          : is3dBaroclinic && activeField === 'topo' && planetary.enableSeaIce
+            ? 'Sea Ice Fraction'
+            : is3dBaroclinic && activeField === 'topo' && planetary.enableMoisture
+              ? 'Precipitation Rate'
             : is3dBaroclinic && activeField === 'eta'
               ? planetary.baroclinicMode === 'ocean_boussinesq'
                 ? 'Sea Surface Height η'
@@ -1359,10 +1361,12 @@ export function Globe3DViewport({
                         ? planetary.baroclinicMode === 'ocean_boussinesq'
                           ? 'Sea Surface Height η (Barotropic)'
                           : 'Surface Pressure Δp_s (Barotropic)'
-                        : k === 'topo' && planetary.enableSeaIce
-                          ? 'Sea Ice Fraction (0–1)'
-                          : k === 'topo' && planetary.enableMoisture
-                            ? 'Precipitation (mm/day)'
+                        : k === 'topo' && planetary.baroclinicMode === 'ocean_boussinesq'
+                          ? 'Earth Bathymetry & Relief (ETOPO1)'
+                          : k === 'topo' && planetary.enableSeaIce
+                            ? 'Sea Ice Fraction (0–1)'
+                            : k === 'topo' && planetary.enableMoisture
+                              ? 'Precipitation (mm/day)'
                             : PLANETARY_FIELD_META[k].label;
                     return (
                       <option key={k} value={k}>
