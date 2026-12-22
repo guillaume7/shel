@@ -348,14 +348,20 @@ pub fn init_planetary_preset(
         }
 
         "jupiter_jets" => {
-            // Fast-rotating giant planet (Jupiter): multi-band geostrophic zonal jets + eddies
-            // seeded near the Rhines scale so alternating bands & Great Red Spot-like vortices evolve!
+            // Fast-rotating giant planet (Jupiter): Rayleigh-Kuo unstable multi-band zonal jets
+            // (|u_yy| > beta) + prominent ~90 m/s Great Red Spot anticyclone at 22°S, 30°W +
+            // companion White Ovals & energetic eddy seeds so vortex streets & filaments roll up!
             let h0 = if cfg.mean_depth_m > 0.0 {
                 cfg.mean_depth_m
             } else {
                 8000.0
             };
-            // Deterministic multi-mode eddy perturbation + equatorial superrotation seed
+            let ovals: [(f64, f64, f64, f64, f64); 3] = [
+                // (lon_rad, lat_rad, r_lon, r_lat, dh_amp_m)
+                (-0.52, -0.384, 0.24, 0.12, 1900.0), // Great Red Spot (22°S, 30°W)
+                (1.92, -0.576, 0.17, 0.095, 1200.0), // Oval BA (33°S, 110°E)
+                (-2.09, 0.489, 0.18, 0.10, 1100.0),  // Northern anticyclonic oval (28°N, 120°W)
+            ];
             for p in 0..NUM_PANELS {
                 for j in 0..nc {
                     for i in 0..nc {
@@ -363,53 +369,70 @@ pub fn init_planetary_preset(
                         let lon = grid.lon[idx];
                         let lat = grid.lat[idx];
                         let clat = lat.cos();
-                        // Zonal banded jet profile (alternating belts/zones, ~6 bands/hemisphere)
-                        let u_bands = 55.0 * (10.0 * lat).cos() * clat * clat
-                            + 45.0 * (-((lat / 0.18).powi(2))).exp();
-                        // Geostrophic height perturbation roughly balancing zonal bands + eddy modes
+                        // Sharper alternating zonal jets crossing Rayleigh-Kuo threshold (|u_yy| > beta)
+                        let u_bands = 90.0 * (14.0 * lat).cos() * clat * clat
+                            + 105.0 * (-((lat / 0.11).powi(2))).exp();
+                        // Energetic multi-mode eddy perturbations (~15-30 m/s) to ignite shear roll-up
                         let mut dh_eddy = 0.0;
+                        let mut u_eddy = 0.0;
+                        let mut v_eddy = 0.0;
+                        let f_loc = (2.0 * omega * lat.sin()).abs().max(2.5e-5) * lat.sin().signum();
                         for (m, n_lat, amp, ph) in [
-                            (5.0, 6.0, 90.0, 0.3),
-                            (7.0, 8.0, 70.0, 1.7),
-                            (9.0, 10.0, 55.0, 2.9),
-                            (11.0, 12.0, 40.0, 4.1),
+                            (5.0, 7.0, 280.0, 0.3),
+                            (7.0, 9.0, 220.0, 1.7),
+                            (9.0, 11.0, 180.0, 2.9),
+                            (11.0, 13.0, 140.0, 4.1),
                         ] {
-                            dh_eddy +=
-                                amp * (m * lon + ph).cos() * (n_lat * lat).sin() * clat * clat;
+                            let c_lon = (m * lon + ph).cos();
+                            let s_lon = (m * lon + ph).sin();
+                            let s_lat = (n_lat * lat).sin();
+                            let c_lat = (n_lat * lat).cos();
+                            dh_eddy += amp * c_lon * s_lat * clat * clat;
+                            if lat.abs() > 0.10 {
+                                u_eddy -= (g / (f_loc * r)) * amp * c_lon * (n_lat * c_lat) * clat * clat;
+                                v_eddy -= (g / (f_loc * r * clat.max(0.15))) * amp * m * s_lon * s_lat * clat * clat;
+                            }
                         }
-                        // Anticyclonic Great Red Spot-like oval at 22°S, 30°W
-                        let dlon_grs = wrap_pi(lon + 0.52);
-                        let dlat_grs = lat + 0.384;
-                        let r2_grs = (dlon_grs / 0.22).powi(2) + (dlat_grs / 0.11).powi(2);
-                        let dh_grs = 320.0 * (-r2_grs).exp();
+                        // Superpose geostrophically balanced anticyclonic ovals (GRS + White Ovals)
+                        let mut dh_ovals = 0.0;
+                        let mut u_ovals = 0.0;
+                        let mut v_ovals = 0.0;
+                        let mut grs_tracer = 0.0;
+                        for (k_ov, &(lon0, lat0, r_lon, r_lat, amp_h)) in ovals.iter().enumerate() {
+                            let dlon = wrap_pi(lon - lon0);
+                            let dlat = lat - lat0;
+                            let r2 = (dlon / r_lon).powi(2) + (dlat / r_lat).powi(2);
+                            let g_exp = (-r2).exp();
+                            let dh_ov = amp_h * g_exp;
+                            dh_ovals += dh_ov;
+                            if k_ov == 0 {
+                                grs_tracer = 2.4 * g_exp;
+                            } else {
+                                grs_tracer += 1.4 * g_exp;
+                            }
+                            if lat.abs() > 0.08 {
+                                u_ovals += (g / (f_loc * r)) * dh_ov * (2.0 * dlat / (r_lat * r_lat));
+                                v_ovals -= (g / (f_loc * r * clat.max(0.1)))
+                                    * dh_ov
+                                    * (2.0 * dlon / (r_lon * r_lon));
+                            }
+                        }
 
                         // Approximate geostrophic height balance for banded jets
                         let dh_bands = -(2.0 * omega * r / g)
-                            * 55.0
-                            * (lat.sin() * (10.0 * lat).sin() / 10.0)
+                            * 90.0
+                            * (lat.sin() * (14.0 * lat).sin() / 14.0)
                             * clat;
-                        h[idx] = (h0 + dh_bands + dh_eddy + dh_grs).max(500.0);
+                        h[idx] = (h0 + dh_bands + dh_eddy + dh_ovals).max(800.0);
 
-                        // Geostrophic swirl around GRS oval
-                        let f_loc = (2.0 * omega * lat.sin()).abs().max(2e-5) * lat.sin().signum();
-                        let u_grs = if lat.abs() > 0.08 {
-                            (g / (f_loc * r)) * dh_grs * (2.0 * dlat_grs / (0.11 * 0.11))
-                        } else {
-                            0.0
-                        };
-                        let v_grs = if lat.abs() > 0.08 {
-                            -(g / (f_loc * r * clat.max(0.1)))
-                                * dh_grs
-                                * (2.0 * dlon_grs / (0.22 * 0.22))
-                        } else {
-                            0.0
-                        };
-
-                        let (c1, c2_cov) =
-                            grid.geo_to_cov(idx, u_bands + u_grs, v_grs);
+                        let (c1, c2_cov) = grid.geo_to_cov(
+                            idx,
+                            u_bands + u_ovals + u_eddy,
+                            v_ovals + v_eddy,
+                        );
                         u1[idx] = c1;
                         u2[idx] = c2_cov;
-                        q[idx] = (6.0 * lat).sin();
+                        q[idx] = (7.0 * lat).sin() + grs_tracer;
                     }
                 }
             }
