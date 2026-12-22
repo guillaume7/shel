@@ -644,8 +644,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       const targetW = Math.max(1, Math.round(W * dpr));
       const targetH = Math.max(1, Math.round(H * dpr));
 
-      const drawVectorEarthOutline = isEarthPlanetary && !isEarthOceanOnly;
-      if (!drawVectorEarthOutline && coastlineSegments.length === 0) {
+      if (!isEarthPlanetary && coastlineSegments.length === 0) {
         coastCacheCanvasRef.current = null;
         return;
       }
@@ -662,8 +661,26 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       octx.scale(dpr, dpr);
       octx.clearRect(0, 0, W, H);
 
-      if (drawVectorEarthOutline) {
-        drawEarthLandPolygons2D(octx, W, H, { fillLand: false });
+      if (isEarthPlanetary) {
+        // Real Natural Earth 110m cartographic coastlines & landmass overlay
+        if (isEarthOceanOnly && coastlineLandPolys.length > 0 && activeField !== 'd') {
+          // Subtle translucent shading of submerged abyssal shelves/ridges at deeper 3D layers (L2..L6)
+          const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
+          const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
+          octx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+          octx.beginPath();
+          for (const poly of coastlineLandPolys) {
+            octx.moveTo(toPxX(poly[0][0]), toPxY(poly[0][1]));
+            for (let k = 1; k < poly.length; k += 1) {
+              octx.lineTo(toPxX(poly[k][0]), toPxY(poly[k][1]));
+            }
+            octx.closePath();
+          }
+          octx.fill();
+        }
+        drawEarthLandPolygons2D(octx, W, H, {
+          fillLand: isEarthOceanOnly && activeField !== 'd',
+        });
       } else if (coastlineSegments.length > 0) {
         const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
         const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
