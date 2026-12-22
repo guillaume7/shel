@@ -14,6 +14,11 @@ import {
 } from '../telemetry/colormaps';
 import { formatScientific } from '../telemetry/fieldMetadata';
 import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from '../telemetry/gpuBadgeHelper';
+import {
+  buildEarthCoastlineGeometry3D,
+  drawEarthCoastlinesCanvas2D,
+  isEarthPlanetaryScenario,
+} from './earthCoastlines';
 
 export interface Globe3DViewportProps {
   planetary: PlanetaryConfigV4;
@@ -558,6 +563,7 @@ export function Globe3DViewport({
     lutTex: THREE.DataTexture;
     seamLines: THREE.LineSegments;
     graticule: THREE.Group;
+    coastlines: THREE.LineSegments;
     streamlines: THREE.LineSegments;
     nc: number;
   } | null>(null);
@@ -657,6 +663,16 @@ export function Globe3DViewport({
     graticule.visible = showGraticule;
     globeGroup.add(graticule);
 
+    const coastGeom = buildEarthCoastlineGeometry3D(1.005);
+    const coastMat = new THREE.LineBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const coastlines = new THREE.LineSegments(coastGeom, coastMat);
+    coastlines.visible = isEarthPlanetaryScenario(planetary);
+    globeGroup.add(coastlines);
+
     const maxSegs = SPHERE_PARTICLE_COUNT * (SPHERE_TRAIL_LEN - 1);
     const streamPosBuf = new Float32Array(maxSegs * 2 * 3);
     const streamColBuf = new Float32Array(maxSegs * 2 * 3);
@@ -687,6 +703,7 @@ export function Globe3DViewport({
       lutTex,
       seamLines,
       graticule,
+      coastlines,
       streamlines,
       nc,
     };
@@ -761,6 +778,8 @@ export function Globe3DViewport({
       controls.dispose();
       geometry.dispose();
       material.dispose();
+      coastGeom.dispose();
+      coastMat.dispose();
       lutTex.dispose();
       renderer.dispose();
       sceneRef.current = null;
@@ -1021,6 +1040,9 @@ export function Globe3DViewport({
         }
         baseCtx.stroke();
       }
+      if (isEarthPlanetaryScenario(planetary)) {
+        drawEarthCoastlinesCanvas2D(baseCtx, cx, cy, rad, lon0, lat0);
+      }
       ctx2d.drawImage(baseCanvas, 0, 0);
     } else {
       ctx2d.putImageData(img, 0, 0);
@@ -1116,8 +1138,9 @@ export function Globe3DViewport({
     ctx.material.uniforms.uRimColor.value.copy(rimColor);
     ctx.seamLines.visible = showGridSeams;
     ctx.graticule.visible = showGraticule;
+    ctx.coastlines.visible = isEarthPlanetaryScenario(planetary);
     ctx.streamlines.visible = showStreamlines;
-  }, [colormap, dayNight, rimColor, showGridSeams, showGraticule, showStreamlines]);
+  }, [colormap, dayNight, planetary, rimColor, showGridSeams, showGraticule, showStreamlines]);
 
   // Update cubed-sphere scalar colors, radial relief, and spherical streamlines every frame
   useEffect(() => {

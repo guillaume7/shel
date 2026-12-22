@@ -31,6 +31,10 @@ import type {
   SideBoundaryConfig,
 } from '../../contracts';
 import {
+  drawEarthLandPolygons2D,
+  isEarthPlanetaryScenario,
+} from '../planetary/earthCoastlines';
+import {
   COLORMAP_NAMES,
   computeFieldRange,
   getColormapLUT,
@@ -769,6 +773,17 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             ctx.stroke();
             ctx.restore();
           }
+        }
+
+        // 2b. Earth Planetary Continental Land Polygons (2D Equirectangular Map)
+        if (isEarthPlanetaryScenario(scenario.planetary)) {
+          const isOceanOnly =
+            scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
+            scenario.planetary?.preset === 'earth_m2_tides' ||
+            Boolean(scenario.planetary?.useEarthContinents);
+          drawEarthLandPolygons2D(ctx, W, H, {
+            fillLand: isOceanOnly && activeField !== 'd',
+          });
         }
 
         // 3. Animated Advected Streamline Particles
