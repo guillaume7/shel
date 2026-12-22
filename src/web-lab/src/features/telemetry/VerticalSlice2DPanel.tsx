@@ -335,11 +335,19 @@ export function VerticalSlice2DPanel({
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fbbf24';
     ctx.fillText(slice.totalLengthMeters < 1000 ? 'A (0 m)' : 'A (0 km)', padL, H - 6);
+    const dxSlice = slice.endpoints.x1 - slice.endpoints.x0;
+    const dySlice = slice.endpoints.y1 - slice.endpoints.y0;
+    const axisLabel =
+      Math.abs(dySlice) > Math.abs(dxSlice) * 1.5
+        ? 'Y–Z Vertical Section'
+        : Math.abs(dxSlice) > Math.abs(dySlice) * 1.5
+          ? 'X–Z Vertical Section'
+          : 'A→B Vertical Section';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#38bdf8';
     ctx.fillText(
       expanded
-        ? `X–Z Vertical Section · ${ns} × ${nz}L · click to jump horizontal layer`
+        ? `${axisLabel} · ${ns} × ${nz}L · click to jump horizontal layer`
         : `Layer ${activeLayerK + 1}/${nz} (click slice to jump layer)`,
       padL + plotW * 0.5,
       H - 6,
@@ -590,7 +598,13 @@ export function VerticalSlice2DPanel({
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-amber-300">
-            {expanded ? '2DV X–Z Vertical Section' : '2D Vertical Slice A→B'} · {meta.shortLabel} (
+            {expanded
+              ? Math.abs(slice.endpoints.y1 - slice.endpoints.y0) >
+                Math.abs(slice.endpoints.x1 - slice.endpoints.x0) * 1.5
+                ? '2DV Y–Z Vertical Section'
+                : '2DV X–Z Vertical Section'
+              : '2D Vertical Slice A→B'}{' '}
+            · {meta.shortLabel} (
             {formatSliceLength(slice.totalLengthMeters)} × {slice.nz}L)
           </span>
           <span className="font-mono text-[10px] text-slate-400">
