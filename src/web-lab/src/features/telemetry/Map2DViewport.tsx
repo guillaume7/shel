@@ -597,6 +597,79 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return extractCoastlineLandPolygons(bathymetry, staticMask, nx, ny);
     }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
 
+    // Pre-render static filled landmass & coastline polygon into an offscreen bitmap so 60 FPS
+    // streamlines only pay a single fast `drawImage` (< 0.1 ms) instead of refilling thousands of quads per frame.
+    const coastCacheCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    useEffect(() => {
+      const W = canvasSize.w;
+      const H = canvasSize.h;
+      if (W < 2 || H < 2) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.max(1, Math.round(W * dpr));
+      const targetH = Math.max(1, Math.round(H * dpr));
+
+      const isEarth = isEarthPlanetaryScenario(scenario.planetary);
+      if (!isEarth && coastlineSegments.length === 0) {
+        coastCacheCanvasRef.current = null;
+        return;
+      }
+
+      const off = coastCacheCanvasRef.current ?? document.createElement('canvas');
+      if (off.width !== targetW || off.height !== targetH) {
+        off.width = targetW;
+        off.height = targetH;
+      }
+      const octx = off.getContext('2d');
+      if (!octx) return;
+
+      octx.save();
+      octx.scale(dpr, dpr);
+      octx.clearRect(0, 0, W, H);
+
+      if (isEarth) {
+        const isOceanOnly =
+          scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
+          scenario.planetary?.preset === 'earth_m2_tides' ||
+          Boolean(scenario.planetary?.useEarthContinents);
+        drawEarthLandPolygons2D(octx, W, H, {
+          fillLand: isOceanOnly && activeField !== 'd',
+        });
+      } else if (coastlineSegments.length > 0) {
+        const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
+        const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
+        if (coastlineLandPolys.length > 0) {
+          octx.fillStyle =
+            activeField === 'd'
+              ? 'rgba(42, 62, 50, 0.32)'
+              : 'rgba(42, 62, 50, 0.94)';
+          octx.beginPath();
+          for (const poly of coastlineLandPolys) {
+            octx.moveTo(toPxX(poly[0][0]), toPxY(poly[0][1]));
+            for (let k = 1; k < poly.length; k += 1) {
+              octx.lineTo(toPxX(poly[k][0]), toPxY(poly[k][1]));
+            }
+            octx.closePath();
+          }
+          octx.fill();
+        }
+        octx.lineCap = 'round';
+        octx.lineJoin = 'round';
+        octx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+        octx.lineWidth = 3.2;
+        octx.beginPath();
+        for (const seg of coastlineSegments) {
+          octx.moveTo(toPxX(seg.x0), toPxY(seg.y0));
+          octx.lineTo(toPxX(seg.x1), toPxY(seg.y1));
+        }
+        octx.stroke();
+        octx.strokeStyle = 'rgba(253, 224, 71, 0.96)';
+        octx.lineWidth = 1.65;
+        octx.stroke();
+      }
+      octx.restore();
+      coastCacheCanvasRef.current = off;
+    }, [activeField, canvasSize, coastlineLandPolys, coastlineSegments, nx, ny, scenario.planetary]);
+
     // Render base scalar field via WebGL2 / Canvas2D
     useEffect(() => {
       const canvas = baseCanvasRef.current;
@@ -790,49 +863,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           }
         }
 
-        // 2b. Earth Planetary Continental Land Polygons OR Regional Coastline Polygon
-        if (isEarthPlanetaryScenario(scenario.planetary)) {
-          const isOceanOnly =
-            scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
-            scenario.planetary?.preset === 'earth_m2_tides' ||
-            Boolean(scenario.planetary?.useEarthContinents);
-          drawEarthLandPolygons2D(ctx, W, H, {
-            fillLand: isOceanOnly && activeField !== 'd',
-          });
-        } else if (coastlineSegments.length > 0) {
-          ctx.save();
-          // Smooth sub-cell filled landmass polygon matching the marching-squares shoreline
-          if (coastlineLandPolys.length > 0) {
-            ctx.fillStyle =
-              activeField === 'd'
-                ? 'rgba(42, 62, 50, 0.32)'
-                : 'rgba(42, 62, 50, 0.94)';
-            ctx.beginPath();
-            for (const poly of coastlineLandPolys) {
-              ctx.moveTo(toPxX(poly[0][0]), toPxY(poly[0][1]));
-              for (let k = 1; k < poly.length; k += 1) {
-                ctx.lineTo(toPxX(poly[k][0]), toPxY(poly[k][1]));
-              }
-              ctx.closePath();
-            }
-            ctx.fill();
-          }
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          // Subtle dark halo for contrast over any colormap
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-          ctx.lineWidth = 3.2;
-          ctx.beginPath();
-          for (const seg of coastlineSegments) {
-            ctx.moveTo(toPxX(seg.x0), toPxY(seg.y0));
-            ctx.lineTo(toPxX(seg.x1), toPxY(seg.y1));
-          }
-          ctx.stroke();
-          // Crisp golden shoreline coastline polygon
-          ctx.strokeStyle = 'rgba(253, 224, 71, 0.96)';
-          ctx.lineWidth = 1.65;
-          ctx.stroke();
-          ctx.restore();
+        // 2b. Cached Earth Planetary Land Polygons OR Filled Regional Coastline Polygon (O(1) drawImage!)
+        if (coastCacheCanvasRef.current) {
+          ctx.drawImage(coastCacheCanvasRef.current, 0, 0, W, H);
         }
 
         // 3. Animated Advected Streamline Particles
