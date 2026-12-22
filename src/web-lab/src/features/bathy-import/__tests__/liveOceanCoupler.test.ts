@@ -1,0 +1,75 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { initSync, ShelEngine } from '../../../wasm-pkg/shel_wasm_engine.js';
+import { buildLiveRealOceanScenario, LIVE_OCEAN_SITES } from '../liveOceanCoupler';
+
+interface NodeFsMinimal {
+  readFileSync(path: URL): Uint8Array;
+  readFileSync(path: URL, encoding: 'utf8'): string;
+}
+
+async function loadNodeFs(): Promise<NodeFsMinimal> {
+  const modName = 'node:fs';
+  return (await import(/* @vite-ignore */ modName)) as NodeFsMinimal;
+}
+
+describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré)', () => {
+  it(
+    'runs all 3 real-world coastal scenarios stably for 600 steps in compiled Rust WASM',
+    async () => {
+      const fs = await loadNodeFs();
+      const wasmUrl = new URL('../../../wasm-pkg/shel_wasm_engine_bg.wasm', import.meta.url);
+      const wasmBytes = fs.readFileSync(wasmUrl);
+      initSync({ module: wasmBytes });
+
+      const localFetch = async (url: string) => {
+        if (url.includes('samples/bathymetry/')) {
+          const clean = url.replace(/^\/+/, '');
+          const fileUrl = new URL(`../../../../public/${clean}`, import.meta.url);
+          const text = fs.readFileSync(fileUrl, 'utf8');
+          return { ok: true, status: 200, statusText: 'OK', text: async () => text } as Response;
+        }
+        throw new Error('offline in test');
+      };
+
+      const failures: string[] = [];
+      for (const site of LIVE_OCEAN_SITES) {
+        const { scenario } = await buildLiveRealOceanScenario(site, localFetch as typeof fetch);
+        const depths = scenario.bathymetry.customDepth ?? [];
+        const wetDepths = depths.filter((d) => d > 0);
+        const maxD = Math.max(...wetDepths);
+        const minPosD = Math.min(...wetDepths);
+        const cMax = Math.sqrt(9.81 * maxD);
+        const cfl = (cMax * scenario.time.dt) / Math.min(scenario.grid.dx, scenario.grid.dy);
+
+        const eng = new ShelEngine(JSON.stringify(scenario));
+        let blewAt = -1;
+        let lastTel: Record<string, number> = {};
+        for (let s = 1; s <= 600; s += 1) {
+          const ok = eng.step_n(1);
+          if (!ok) {
+            blewAt = s;
+            break;
+          }
+          if (s % 200 === 0 || s === 600) {
+            lastTel = JSON.parse(eng.telemetry_json());
+            const te = lastTel.totalEnergy ?? lastTel.total_energy ?? 0;
+            const me = lastTel.maxEta ?? lastTel.max_eta ?? 0;
+            const ms = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
+            if (!Number.isFinite(te) || me > 10 || ms > 10) {
+              blewAt = s;
+              break;
+            }
+          }
+        }
+        console.log(
+          `[${site.name}] integrator=${scenario.time.integrator} dx=${scenario.grid.dx.toFixed(0)}m dt=${scenario.time.dt}s maxD=${maxD.toFixed(0)}m minD=${minPosD.toFixed(2)}m CFL=${cfl.toFixed(3)} -> blewAt=${blewAt}`,
+        );
+        eng.free();
+        if (blewAt !== -1) failures.push(`${site.name}@${blewAt}`);
+      }
+      expect(failures).toEqual([]);
+    },
+    25000,
+  );
+});

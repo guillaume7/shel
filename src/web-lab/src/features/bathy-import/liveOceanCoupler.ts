@@ -156,11 +156,19 @@ export async function buildLiveRealOceanScenario(
   const conditioned = conditionBathymetry(parsed, {
     targetNx: 96,
     targetNy: 96,
-    smoothingPasses: 1,
+    smoothingPasses: 2,
     verticalOffsetM: 0,
-    landThresholdM: 0.5,
+    landThresholdM: 2.5,
     wettingDryingMode: true,
   });
+
+  // Enforce a smooth coastal minimum wet depth (>= 3.0 m) on active ocean cells to prevent
+  // 1/H wind-stress and bottom-drag stiffness on steep shelf/canyon shorelines while preserving land (<0).
+  for (let k = 0; k < conditioned.depth.length; k += 1) {
+    if (conditioned.depth[k] > 0 && conditioned.depth[k] < 3.0) {
+      conditioned.depth[k] = 3.0;
+    }
+  }
 
   const base = createDefaultScenario();
   const withBathy = applyBathymetryToScenario(base, conditioned, {
@@ -168,14 +176,23 @@ export async function buildLiveRealOceanScenario(
     applySafeDt: true,
   });
 
+  // Conservative CFL (~0.24) for nonlinear shoaling, wind forcing, and steep canyon topography
+  const safeDt = Math.max(0.25, Number((withBathy.time.dt * 0.6).toFixed(2)));
+  const sponge = { enabled: true, widthCells: 6, gamma: 0.08 };
+
   const openTideSide = {
     ...createDefaultSide('flather'),
+    sponge,
     tidalForcing: {
       enabled: true,
       amplitude: site.m2TideAmpM,
       periodSec: 44714,
       phaseRad: 0,
     },
+  };
+  const openPassiveSide = {
+    ...createDefaultSide('flather'),
+    sponge,
   };
 
   const scenario: ScenarioConfig = {
@@ -185,8 +202,9 @@ export async function buildLiveRealOceanScenario(
     description: `Live coupled coastal scenario (${conditions.source === 'open-meteo-live' ? 'Open-Meteo live' : 'climatology'}) — 10m wind ${conditions.windSpeedMs} m/s (${conditions.uWind}, ${conditions.vWind}), Hs=${conditions.waveHeightM} m, SST=${conditions.sstC}°C, M2 tide ${site.m2TideAmpM} m.`,
     time: {
       ...withBathy.time,
+      dt: safeDt,
       numSteps: 1800,
-      integrator: 'rk2_heun',
+      integrator: 'fv_hll',
     },
     physics: {
       ...withBathy.physics,
@@ -197,6 +215,11 @@ export async function buildLiveRealOceanScenario(
         beta: 0,
         latitudeDeg: site.lat,
       },
+      viscosity: {
+        ...withBathy.physics.viscosity,
+        enabled: true,
+        nu: 35,
+      },
       wind: {
         ...withBathy.physics.wind,
         enabled: true,
@@ -205,7 +228,8 @@ export async function buildLiveRealOceanScenario(
       },
       bottomFriction: {
         ...withBathy.physics.bottomFriction,
-        scheme: 'loglaw_matlab',
+        scheme: 'linear',
+        linearDragR: 6e-4,
       },
     },
     boundaryConditions: {
@@ -213,13 +237,16 @@ export async function buildLiveRealOceanScenario(
       sides: {
         west: openTideSide,
         south: openTideSide,
-        north: createDefaultSide('flather'),
-        east: createDefaultSide('flather'),
+        north: openPassiveSide,
+        east: openPassiveSide,
       },
     },
     wettingDrying: {
       ...withBathy.wettingDrying,
       enabled: true,
+      hDry: 0.15,
+      hMin: 0.05,
+      dragRampDepth: 1.5,
     },
     initialElevation: {
       preset: 'flat',
