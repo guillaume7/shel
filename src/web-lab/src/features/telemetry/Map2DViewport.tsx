@@ -40,7 +40,7 @@ import {
   getColormapLUT,
   type ColormapName,
 } from './colormaps';
-import { extractBathymetryContours } from './contours';
+import { extractBathymetryContours, extractCoastlineSegments } from './contours';
 import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from './gpuBadgeHelper';
 import {
   ALL_FIELD_KEYS,
@@ -582,6 +582,12 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return extractBathymetryContours(bathymetry, nx, ny, 7);
     }, [bathymetry, layers.contours, nx, ny]);
 
+    // Always-on crisp regional coastline polygon (extracted from bathymetry & static land mask)
+    const coastlineSegments = useMemo(() => {
+      if (isEarthPlanetaryScenario(scenario.planetary) || bathymetry.length !== nx * ny) return [];
+      return extractCoastlineSegments(bathymetry, staticMask, nx, ny);
+    }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
+
     // Render base scalar field via WebGL2 / Canvas2D
     useEffect(() => {
       const canvas = baseCanvasRef.current;
@@ -775,7 +781,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           }
         }
 
-        // 2b. Earth Planetary Continental Land Polygons (2D Equirectangular Map)
+        // 2b. Earth Planetary Continental Land Polygons OR Regional Coastline Polygon
         if (isEarthPlanetaryScenario(scenario.planetary)) {
           const isOceanOnly =
             scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
@@ -784,6 +790,24 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           drawEarthLandPolygons2D(ctx, W, H, {
             fillLand: isOceanOnly && activeField !== 'd',
           });
+        } else if (coastlineSegments.length > 0) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          // Subtle dark halo for contrast over any colormap
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          for (const seg of coastlineSegments) {
+            ctx.moveTo(toPxX(seg.x0), toPxY(seg.y0));
+            ctx.lineTo(toPxX(seg.x1), toPxY(seg.y1));
+          }
+          ctx.stroke();
+          // Crisp golden shoreline coastline polygon
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.96)';
+          ctx.lineWidth = 1.65;
+          ctx.stroke();
+          ctx.restore();
         }
 
         // 3. Animated Advected Streamline Particles

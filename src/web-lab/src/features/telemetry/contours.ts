@@ -53,9 +53,14 @@ export function extractBathymetryContours(
 
   let minD = Infinity;
   let maxD = -Infinity;
+  let hasSentinelLand = false;
   for (let i = 0; i < bathymetry.length; i++) {
     const v = bathymetry[i];
-    if (!Number.isFinite(v) || v <= -90) continue; // skip -99 static land sentinel
+    if (!Number.isFinite(v)) continue;
+    if (v <= -90) {
+      hasSentinelLand = true;
+      continue; // skip -99 static land sentinel for interior range
+    }
     if (v < minD) minD = v;
     if (v > maxD) maxD = v;
   }
@@ -69,7 +74,7 @@ export function extractBathymetryContours(
   for (let k = 1; k <= numLevels; k++) {
     levels.push(minD + k * step);
   }
-  if (minD < 0 && maxD > 0 && !levels.some((lv) => Math.abs(lv) < step * 0.25)) {
+  if ((minD < 0 || hasSentinelLand) && maxD > 0 && !levels.some((lv) => Math.abs(lv) < step * 0.25)) {
     levels.push(0);
   }
   levels.sort((a, b) => a - b);
@@ -125,4 +130,75 @@ export function extractBathymetryContours(
   }
 
   return results;
+}
+
+/**
+ * Extract crisp regional coastline / land-water boundary segments via marching squares at `0`
+ * from both bathymetry (`d <= 0` / `-99` sentinel) and `staticMask` (`0 = land, 1 = water`).
+ * Always works regardless of whether land cells use `-99` sentinels or physical elevations.
+ */
+export function extractCoastlineSegments(
+  bathymetry: Float32Array,
+  staticMask: Uint8Array,
+  nx: number,
+  ny: number,
+): ContourSegment[] {
+  if (nx < 2 || ny < 2 || bathymetry.length < nx * ny) return [];
+  const hasMask = staticMask.length >= nx * ny;
+
+  let hasLand = false;
+  let hasWater = false;
+  const field = new Float32Array(nx * ny);
+  for (let k = 0; k < nx * ny; k += 1) {
+    const d = bathymetry[k];
+    const isLand = (hasMask && staticMask[k] === 0) || !Number.isFinite(d) || d <= 0;
+    if (isLand) {
+      hasLand = true;
+      field[k] = d <= -90 || !Number.isFinite(d) ? -1.0 : Math.max(d, -5.0);
+      if (field[k] >= 0) field[k] = -1.0;
+    } else {
+      hasWater = true;
+      field[k] = Math.min(d, 5.0);
+    }
+  }
+  if (!hasLand || !hasWater) return [];
+
+  const segments: ContourSegment[] = [];
+  for (let j = 0; j < ny - 1; j += 1) {
+    for (let i = 0; i < nx - 1; i += 1) {
+      const v0 = field[j * nx + i];
+      const v1 = field[j * nx + (i + 1)];
+      const v2 = field[(j + 1) * nx + (i + 1)];
+      const v3 = field[(j + 1) * nx + i];
+
+      let code = 0;
+      if (v0 >= 0) code |= 1;
+      if (v1 >= 0) code |= 2;
+      if (v2 >= 0) code |= 4;
+      if (v3 >= 0) code |= 8;
+
+      const pairs = MS_TABLE[code];
+      if (pairs.length === 0) continue;
+
+      const edgePoint = (edge: number): [number, number] => {
+        switch (edge) {
+          case 0:
+            return [i + interpEdge(v0, v1, 0), j];
+          case 1:
+            return [i + 1, j + interpEdge(v1, v2, 0)];
+          case 2:
+            return [i + 1 - interpEdge(v2, v3, 0), j + 1];
+          default:
+            return [i, j + 1 - interpEdge(v3, v0, 0)];
+        }
+      };
+
+      for (const [eA, eB] of pairs) {
+        const [x0, y0] = edgePoint(eA);
+        const [x1, y1] = edgePoint(eB);
+        segments.push({ x0, y0, x1, y1 });
+      }
+    }
+  }
+  return segments;
 }

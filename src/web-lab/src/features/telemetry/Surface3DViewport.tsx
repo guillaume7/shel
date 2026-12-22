@@ -10,6 +10,7 @@ import {
   sampleColormap,
   type ColormapName,
 } from './colormaps';
+import { extractCoastlineSegments } from './contours';
 import {
   FIELD_DESCRIPTORS,
   formatScientific,
@@ -218,6 +219,7 @@ interface SceneHandles {
   hydro3dIsoMaterial: THREE.ShaderMaterial | null;
   hydro3dSliceMesh: THREE.Mesh | null;
   hydro3dSliceMaterial: THREE.ShaderMaterial | null;
+  coastlineLines: THREE.LineSegments | null;
   quiversL1: THREE.LineSegments | null;
   streamlinesL1: THREE.LineSegments | null;
   quiversL2: THREE.LineSegments | null;
@@ -557,6 +559,7 @@ export function Surface3DViewport({
       hydro3dIsoMaterial: null,
       hydro3dSliceMesh: null,
       hydro3dSliceMaterial: null,
+      coastlineLines: null,
       quiversL1,
       streamlinesL1,
       quiversL2,
@@ -618,6 +621,10 @@ export function Surface3DViewport({
         handles.hydro3dSliceMesh.geometry.dispose();
       }
       handles.hydro3dSliceMaterial?.dispose();
+      if (handles.coastlineLines) {
+        handles.coastlineLines.geometry.dispose();
+        (handles.coastlineLines.material as THREE.Material).dispose();
+      }
       for (const ls of [
         handles.quiversL1,
         handles.streamlinesL1,
@@ -698,6 +705,12 @@ export function Surface3DViewport({
     if (h.hydro3dSliceMaterial) {
       h.hydro3dSliceMaterial.dispose();
       h.hydro3dSliceMaterial = null;
+    }
+    if (h.coastlineLines) {
+      h.scene.remove(h.coastlineLines);
+      h.coastlineLines.geometry.dispose();
+      (h.coastlineLines.material as THREE.Material).dispose();
+      h.coastlineLines = null;
     }
 
     const { widthX, depthZ, minD, maxD, bedScale } = domainGeomInfo;
@@ -881,6 +894,37 @@ export function Surface3DViewport({
     h.scene.add(sliceMesh);
     h.hydro3dSliceMesh = sliceMesh;
     h.hydro3dSliceMaterial = sliceMat;
+
+    // 7. Crisp 3D Regional Coastline Polygon Outline at z = 0
+    const coastSegs = extractCoastlineSegments(bathymetry, staticMask, nx, ny);
+    if (coastSegs.length > 0) {
+      const coastPos = new Float32Array(coastSegs.length * 6);
+      for (let s = 0; s < coastSegs.length; s += 1) {
+        const seg = coastSegs[s];
+        const x0 = (seg.x0 / (nx - 1) - 0.5) * widthX;
+        const z0 = (0.5 - seg.y0 / (ny - 1)) * depthZ;
+        const x1 = (seg.x1 / (nx - 1) - 0.5) * widthX;
+        const z1 = (0.5 - seg.y1 / (ny - 1)) * depthZ;
+        const o = s * 6;
+        coastPos[o] = x0;
+        coastPos[o + 1] = 0.015;
+        coastPos[o + 2] = z0;
+        coastPos[o + 3] = x1;
+        coastPos[o + 4] = 0.015;
+        coastPos[o + 5] = z1;
+      }
+      const coastGeom = new THREE.BufferGeometry();
+      coastGeom.setAttribute('position', new THREE.BufferAttribute(coastPos, 3));
+      const coastMat = new THREE.LineBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.94,
+      });
+      const coastLines = new THREE.LineSegments(coastGeom, coastMat);
+      coastLines.renderOrder = 5;
+      h.scene.add(coastLines);
+      h.coastlineLines = coastLines;
+    }
   }, [bathymetry, domainGeomInfo, nx, ny, staticMask]); // colormap/opacity/wireframe updated without rebuilding geometry
 
   // Update LUT texture when colormap changes
