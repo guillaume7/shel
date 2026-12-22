@@ -586,16 +586,47 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return extractBathymetryContours(bathymetry, nx, ny, 7);
     }, [bathymetry, layers.contours, nx, ny]);
 
-    // Always-on crisp regional coastline polygon & filled landmass (extracted from bathymetry & static land mask)
+    const isEarthPlanetary = isEarthPlanetaryScenario(scenario.planetary);
+    const isEarthOceanOnly =
+      isEarthPlanetary &&
+      (scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
+        scenario.planetary?.preset === 'earth_m2_tides' ||
+        Boolean(scenario.planetary?.useEarthContinents));
+
+    // For Earth Ocean planetary models, derive the exact NOAA ETOPO1 land mask from the solver's
+    // projected `wet_mask` once so the 2D map shows ONE solver-exact filled coastline (no double coastline!).
+    const earthMaskKey = isEarthOceanOnly && wetMask && wetMask.length === nx * ny ? 1 : 0;
+    const effectiveCoastMask = useMemo(() => {
+      if (isEarthOceanOnly && wetMask && wetMask.length === nx * ny) {
+        const m = new Uint8Array(nx * ny);
+        for (let k = 0; k < nx * ny; k += 1) {
+          m[k] = wetMask[k] >= 0.5 ? 1 : 0;
+        }
+        return m;
+      }
+      return staticMask;
+      // Only recompute on grid/scenario change or first arrival of planetary wetMask
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [earthMaskKey, isEarthOceanOnly, nx, ny, scenario.id, staticMask]);
+
+    // Always-on crisp coastline polygon & filled landmass (exact model ETOPO1 mask on Earth Ocean,
+    // bathymetry/staticMask on regional coastal domains; atmospheric Earth uses vector outlines below)
+    const useModelCoastline = !isEarthPlanetary || isEarthOceanOnly;
     const coastlineSegments = useMemo(() => {
-      if (isEarthPlanetaryScenario(scenario.planetary) || bathymetry.length !== nx * ny) return [];
-      return extractCoastlineSegments(bathymetry, staticMask, nx, ny);
-    }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
+      if (!useModelCoastline || bathymetry.length !== nx * ny) return [];
+      const bField = isEarthOceanOnly
+        ? Float32Array.from(effectiveCoastMask, (v) => (v ? 1 : -1))
+        : bathymetry;
+      return extractCoastlineSegments(bField, effectiveCoastMask, nx, ny);
+    }, [bathymetry, effectiveCoastMask, isEarthOceanOnly, nx, ny, useModelCoastline]);
 
     const coastlineLandPolys = useMemo(() => {
-      if (isEarthPlanetaryScenario(scenario.planetary) || bathymetry.length !== nx * ny) return [];
-      return extractCoastlineLandPolygons(bathymetry, staticMask, nx, ny);
-    }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
+      if (!useModelCoastline || bathymetry.length !== nx * ny) return [];
+      const bField = isEarthOceanOnly
+        ? Float32Array.from(effectiveCoastMask, (v) => (v ? 1 : -1))
+        : bathymetry;
+      return extractCoastlineLandPolygons(bField, effectiveCoastMask, nx, ny);
+    }, [bathymetry, effectiveCoastMask, isEarthOceanOnly, nx, ny, useModelCoastline]);
 
     // Pre-render static filled landmass & coastline polygon into an offscreen bitmap so 60 FPS
     // streamlines only pay a single fast `drawImage` (< 0.1 ms) instead of refilling thousands of quads per frame.
@@ -608,8 +639,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       const targetW = Math.max(1, Math.round(W * dpr));
       const targetH = Math.max(1, Math.round(H * dpr));
 
-      const isEarth = isEarthPlanetaryScenario(scenario.planetary);
-      if (!isEarth && coastlineSegments.length === 0) {
+      const drawVectorEarthOutline = isEarthPlanetary && !isEarthOceanOnly;
+      if (!drawVectorEarthOutline && coastlineSegments.length === 0) {
         coastCacheCanvasRef.current = null;
         return;
       }
@@ -626,21 +657,15 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       octx.scale(dpr, dpr);
       octx.clearRect(0, 0, W, H);
 
-      if (isEarth) {
-        const isOceanOnly =
-          scenario.planetary?.baroclinicMode === 'ocean_boussinesq' ||
-          scenario.planetary?.preset === 'earth_m2_tides' ||
-          Boolean(scenario.planetary?.useEarthContinents);
-        drawEarthLandPolygons2D(octx, W, H, {
-          fillLand: isOceanOnly && activeField !== 'd',
-        });
+      if (drawVectorEarthOutline) {
+        drawEarthLandPolygons2D(octx, W, H, { fillLand: false });
       } else if (coastlineSegments.length > 0) {
         const toPxX = (gx: number) => ((gx + 0.5) / nx) * W;
         const toPxY = (gy: number) => (1 - (gy + 0.5) / ny) * H;
         if (coastlineLandPolys.length > 0) {
           octx.fillStyle =
             activeField === 'd'
-              ? 'rgba(42, 62, 50, 0.32)'
+              ? 'rgba(42, 62, 50, 0.25)'
               : 'rgba(42, 62, 50, 0.94)';
           octx.beginPath();
           for (const poly of coastlineLandPolys) {
@@ -655,20 +680,31 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         octx.lineCap = 'round';
         octx.lineJoin = 'round';
         octx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-        octx.lineWidth = 3.2;
+        octx.lineWidth = isEarthOceanOnly ? 2.4 : 3.2;
         octx.beginPath();
         for (const seg of coastlineSegments) {
           octx.moveTo(toPxX(seg.x0), toPxY(seg.y0));
           octx.lineTo(toPxX(seg.x1), toPxY(seg.y1));
         }
         octx.stroke();
-        octx.strokeStyle = 'rgba(253, 224, 71, 0.96)';
-        octx.lineWidth = 1.65;
+        octx.strokeStyle = isEarthOceanOnly
+          ? 'rgba(241, 245, 249, 0.88)'
+          : 'rgba(253, 224, 71, 0.96)';
+        octx.lineWidth = isEarthOceanOnly ? 1.25 : 1.65;
         octx.stroke();
       }
       octx.restore();
       coastCacheCanvasRef.current = off;
-    }, [activeField, canvasSize, coastlineLandPolys, coastlineSegments, nx, ny, scenario.planetary]);
+    }, [
+      activeField,
+      canvasSize,
+      coastlineLandPolys,
+      coastlineSegments,
+      isEarthOceanOnly,
+      isEarthPlanetary,
+      nx,
+      ny,
+    ]);
 
     // Render base scalar field via WebGL2 / Canvas2D
     useEffect(() => {
