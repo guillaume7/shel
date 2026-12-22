@@ -334,33 +334,36 @@ impl Planetary3DState {
             grid.exchange_scalar_halo(&mut topo_m);
             grid.exchange_scalar_halo(&mut depth_m);
 
-            // One gentle ocean-interior Laplacian pass on `depth_m` so 4th-order stencils stay
-            // noise-free across continental slopes while preserving ridges, basins & trenches.
-            let mut sm = depth_m.clone();
+            // Two ocean-interior Laplacian passes on `depth_m` (with 800 m shelf floor for coarse
+            // ~300-500 km planetary cells) so isolated 1-cell seamounts (e.g. Hawaii) do not excite
+            // 2*dx collocated checkerboard modes while preserving all basins, ridges & trenches.
             let ns = grid.ns;
-            for p in 0..NUM_PANELS {
-                let base = p * ns * ns;
-                for j in 0..nc {
-                    let row = base + (j + NG) * ns;
-                    for i in 0..nc {
-                        let idx = row + i + NG;
-                        if mask[idx] == 0 {
-                            continue;
-                        }
-                        let mut sum = 4.0 * depth_m[idx];
-                        let mut w = 4.0;
-                        for nb in [idx - 1, idx + 1, idx - ns, idx + ns] {
-                            if mask[nb] != 0 {
-                                sum += depth_m[nb];
-                                w += 1.0;
+            for _pass in 0..2 {
+                let mut sm = depth_m.clone();
+                for p in 0..NUM_PANELS {
+                    let base = p * ns * ns;
+                    for j in 0..nc {
+                        let row = base + (j + NG) * ns;
+                        for i in 0..nc {
+                            let idx = row + i + NG;
+                            if mask[idx] == 0 {
+                                continue;
                             }
+                            let mut sum = 4.0 * depth_m[idx];
+                            let mut w = 4.0;
+                            for nb in [idx - 1, idx + 1, idx - ns, idx + ns] {
+                                if mask[nb] != 0 {
+                                    sum += depth_m[nb];
+                                    w += 1.0;
+                                }
+                            }
+                            sm[idx] = (sum / w).clamp(800.0, 6000.0);
                         }
-                        sm[idx] = (sum / w).clamp(400.0, 6000.0);
                     }
                 }
+                depth_m = sm;
+                grid.exchange_scalar_halo(&mut depth_m);
             }
-            depth_m = sm;
-            grid.exchange_scalar_halo(&mut depth_m);
             max_depth_m = depth_m.iter().copied().fold(ref_scale, f64::max);
         }
 
@@ -1279,8 +1282,9 @@ impl Planetary3DState {
     }
 
     /// Compute exact finite-volume depth-integrated transport divergence `div(U)` on the cubed-sphere
-    /// with 12-edge pairwise flux matching for machine-precision global volume conservation.
-    fn compute_barotropic_div(&mut self, out_div: &mut [f64]) {
+    /// with 12-edge pairwise flux matching and optional Rhie-Chow 4th-order free-surface stabilization
+    /// to eliminate collocated A-grid 2*dx checkerboard modes over steep ETOPO1 bathymetry.
+    fn compute_barotropic_div(&mut self, rhie_chow_c: f64, out_div: &mut [f64]) {
         let nc = self.grid.nc;
         let ns = self.grid.ns;
         let n2 = self.grid.total_padded;
@@ -1317,13 +1321,29 @@ impl Planetary3DState {
                         }
                         let fl = self.grid.sqrt_g[idx_l] * (self.depth_m[idx_l] * inv_ref) * self.ws.u_con1[off + idx_l];
                         let fr = self.grid.sqrt_g[idx_r] * (self.depth_m[idx_r] * inv_ref) * self.ws.u_con1[off + idx_r];
-                        self.ws.fx_m[fidx] = 0.5 * (fl + fr);
+                        let mut f_mass = 0.5 * (fl + fr);
+                        if rhie_chow_c > 0.0 {
+                            let sg_f = self.grid.sqrt_g_xface[fidx];
+                            let lam = rhie_chow_c * self.grid.g_inv11_xface[fidx].sqrt();
+                            let idx_ll = idx_l - 1;
+                            let idx_rr = idx_r + 1;
+                            if self.mask[idx_ll] != 0 && self.mask[idx_rr] != 0 {
+                                let d3 = self.ps[idx_rr] - 3.0 * self.ps[idx_r] + 3.0 * self.ps[idx_l] - self.ps[idx_ll];
+                                f_mass += (0.12 / 12.0) * lam * sg_f * inv_ref * d3;
+                            } else {
+                                let d1 = self.ps[idx_r] - self.ps[idx_l];
+                                f_mass -= 0.15 * lam * sg_f * inv_ref * d1;
+                            }
+                        }
+                        self.ws.fx_m[fidx] = f_mass;
                     }
                 }
                 for j_face in 0..=nc {
                     let jj = j_face + NG;
                     let row_n = base + jj * ns;
                     let row_s = base + (jj - 1) * ns;
+                    let row_ss = base + (jj - 2) * ns;
+                    let row_nn = base + (jj + 1) * ns;
                     for i in 0..nc {
                         let ii = i + NG;
                         let idx_s = row_s + ii;
@@ -1335,7 +1355,21 @@ impl Planetary3DState {
                         }
                         let fs = self.grid.sqrt_g[idx_s] * (self.depth_m[idx_s] * inv_ref) * self.ws.u_con2[off + idx_s];
                         let fn_ = self.grid.sqrt_g[idx_n] * (self.depth_m[idx_n] * inv_ref) * self.ws.u_con2[off + idx_n];
-                        self.ws.fy_m[fidx] = 0.5 * (fs + fn_);
+                        let mut f_mass = 0.5 * (fs + fn_);
+                        if rhie_chow_c > 0.0 {
+                            let sg_f = self.grid.sqrt_g_yface[fidx];
+                            let lam = rhie_chow_c * self.grid.g_inv22_yface[fidx].sqrt();
+                            let idx_ss = row_ss + ii;
+                            let idx_nn = row_nn + ii;
+                            if self.mask[idx_ss] != 0 && self.mask[idx_nn] != 0 {
+                                let d3 = self.ps[idx_nn] - 3.0 * self.ps[idx_n] + 3.0 * self.ps[idx_s] - self.ps[idx_ss];
+                                f_mass += (0.12 / 12.0) * lam * sg_f * inv_ref * d3;
+                            } else {
+                                let d1 = self.ps[idx_n] - self.ps[idx_s];
+                                f_mass -= 0.15 * lam * sg_f * inv_ref * d1;
+                            }
+                        }
+                        self.ws.fy_m[fidx] = f_mass;
                     }
                 }
             }
@@ -1460,10 +1494,12 @@ impl Planetary3DState {
         //    (Coriolis is applied via exact analytical 2x2 rotation below so |G| == 1 for any f*dt!)
         self.evaluate_rhs_opts(1.0 - THETA, false, dt);
 
-        // Save eta^n and compute div(U^n)
+        // Save eta^n and compute div(U^n) with Rhie-Chow checkerboard stabilization
+        let dx_ref = self.grid.radius * self.grid.dxi;
+        let rc_c = (g * self.max_depth_m).sqrt().min(0.4 * dx_ref / dt);
         let eta_n = self.ps.clone();
         let mut div_n = vec![0.0; n2];
-        self.compute_barotropic_div(&mut div_n);
+        self.compute_barotropic_div(rc_c, &mut div_n);
 
         // 2. Provisional velocity u* with exact energy-conserving rotational Coriolis + explicit slow RHS
         for p in 0..NUM_PANELS {
@@ -1492,9 +1528,9 @@ impl Planetary3DState {
         }
         self.exchange_all_halos();
 
-        // Compute div(U*)
+        // Compute div(U*) with Rhie-Chow stabilization
         let mut div_star = vec![0.0; n2];
-        self.compute_barotropic_div(&mut div_star);
+        self.compute_barotropic_div(rc_c, &mut div_star);
 
         // Build Helmholtz RHS: rhs = eta^n - dt * ((1 - theta)*div(U^n) + theta*div(U*))
         let mut rhs = vec![0.0; n2];
@@ -1686,6 +1722,56 @@ impl Planetary3DState {
                         let o = k * n2 + idx;
                         self.u1[o] -= coeff * deta_dxi;
                         self.u2[o] -= coeff * deta_deta;
+                    }
+                }
+            }
+        }
+
+        // 5. Mild post-projection 4th-order Shapiro/biharmonic filter on (u1, u2) to suppress
+        //    any collocated 2*dx checkerboard mode excited by steep ETOPO1 slopes over long runs.
+        self.exchange_all_halos();
+        let filt = 0.025;
+        let u1_tmp = self.u1.clone();
+        let u2_tmp = self.u2.clone();
+        for k in 0..nz {
+            let off = k * n2;
+            let u1_s = &u1_tmp[off..off + n2];
+            let u2_s = &u2_tmp[off..off + n2];
+            for p in 0..NUM_PANELS {
+                let base = p * ns * ns;
+                for j in 0..nc {
+                    let jj = j + NG;
+                    let row = base + jj * ns;
+                    let row_m1 = base + (jj - 1) * ns;
+                    let row_m2 = base + (jj - 2) * ns;
+                    let row_p1 = base + (jj + 1) * ns;
+                    let row_p2 = base + (jj + 2) * ns;
+                    for i in 0..nc {
+                        let ii = i + NG;
+                        let idx = row + ii;
+                        if self.mask[idx] == 0 {
+                            continue;
+                        }
+                        let iw1 = idx - 1;
+                        let iw2 = idx - 2;
+                        let ie1 = idx + 1;
+                        let ie2 = idx + 2;
+                        let is1 = row_m1 + ii;
+                        let is2 = row_m2 + ii;
+                        let in1 = row_p1 + ii;
+                        let in2 = row_p2 + ii;
+                        let mw1 = self.mask[iw1] != 0;
+                        let mw2 = self.mask[iw2] != 0;
+                        let me1 = self.mask[ie1] != 0;
+                        let me2 = self.mask[ie2] != 0;
+                        let ms1 = self.mask[is1] != 0;
+                        let ms2 = self.mask[is2] != 0;
+                        let mn1 = self.mask[in1] != 0;
+                        let mn2 = self.mask[in2] != 0;
+                        let b1 = biharm4(u1_s, idx, iw2, iw1, ie1, ie2, is2, is1, in1, in2, mw2, mw1, me1, me2, ms2, ms1, mn1, mn2);
+                        let b2 = biharm4(u2_s, idx, iw2, iw1, ie1, ie2, is2, is1, in1, in2, mw2, mw1, me1, me2, ms2, ms1, mn1, mn2);
+                        self.u1[off + idx] = u1_s[idx] - (filt / 16.0) * b1;
+                        self.u2[off + idx] = u2_s[idx] - (filt / 16.0) * b2;
                     }
                 }
             }

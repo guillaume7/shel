@@ -494,6 +494,24 @@ fn test_earth_3d_global_ocean_ogcm_semi_implicit_large_dt() {
     );
     assert!(t.cfl > 1.0, "Expected barotropic CFL > 1.0 to prove unconditional stability, got {}", t.cfl);
     assert!(t.rel_mass_drift < 1e-12, "Semi-implicit OGCM mass drift: {}", t.rel_mass_drift);
-    assert!(t.max_speed > 0.02 && t.max_speed < 5.0, "Semi-implicit OGCM max_speed={}", t.max_speed);
+    assert!(t.max_speed > 0.02 && t.max_speed < 2.0, "Semi-implicit OGCM max_speed={}", t.max_speed);
     assert!(t.min_temp > -3.0 && t.max_temp < 34.0, "Semi-implicit OGCM T=[{}, {}]", t.min_temp, t.max_temp);
+
+    // Long 40-day C24x6 stress test (2880 steps @ dt=1200s) verifying zero Pacific/Hawaii 2*dx checkerboard blowup!
+    let mut cfg24 = cfg.clone();
+    cfg24.nc = 24;
+    let mut ogcm24 = Planetary3DState::new(&cfg24, 1200.0).expect("Earth 3D OGCM C24 init");
+    ogcm24.step_n(2880, 1200.0);
+    let t24 = &ogcm24.telemetry;
+    println!(
+        "[Earth 3D OGCM C24x6 40d @ dt=1200s] mass_drift={:.3e}, max_spd={:.3} m/s, T=[{:.1}, {:.1}] C, max_MOC={:.1} Sv, CFL={:.2}",
+        t24.rel_mass_drift,
+        t24.max_speed,
+        t24.min_temp,
+        t24.max_temp,
+        t24.max_overturning_psi,
+        t24.cfl
+    );
+    assert!(t24.rel_mass_drift < 1e-11, "C24 40d mass drift: {}", t24.rel_mass_drift);
+    assert!(t24.max_speed > 0.05 && t24.max_speed < 1.3, "C24 40d max_speed={} (checkerboard check)", t24.max_speed);
 }

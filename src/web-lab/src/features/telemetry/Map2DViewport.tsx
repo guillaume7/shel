@@ -792,8 +792,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         const wet = currentFrame?.fields.wet_mask ?? null;
         const warmVectorTint = isLayer2 || is3DLowerLayer;
 
-        // 1. Sponge Zone Shading & OBC Edge Highlight Strips
-        if (layers.obc) {
+        // 1. Sponge Zone Shading & OBC Edge Highlight Strips (regional Cartesian only — hidden on periodic planetary sphere)
+        if (layers.obc && !scenario.planetary?.enabled) {
           const sides = scenario.boundaryConditions.sides;
           const cellW = W / nx;
           const cellH = H / ny;
