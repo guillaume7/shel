@@ -202,3 +202,82 @@ export function extractCoastlineSegments(
   }
   return segments;
 }
+
+/**
+ * Extract sub-cell clipped land polygons (`v < 0` region) per grid quad, matching
+ * `extractCoastlineSegments` identically along every coastline edge so 2D maps can
+ * render a smooth, filled landmass right up to the marching-squares shoreline.
+ */
+export function extractCoastlineLandPolygons(
+  bathymetry: Float32Array,
+  staticMask: Uint8Array,
+  nx: number,
+  ny: number,
+): Array<Array<[number, number]>> {
+  if (nx < 2 || ny < 2 || bathymetry.length < nx * ny) return [];
+  const hasMask = staticMask.length >= nx * ny;
+
+  let hasLand = false;
+  let hasWater = false;
+  const field = new Float32Array(nx * ny);
+  for (let k = 0; k < nx * ny; k += 1) {
+    const d = bathymetry[k];
+    const isLand = (hasMask && staticMask[k] === 0) || !Number.isFinite(d) || d <= 0;
+    if (isLand) {
+      hasLand = true;
+      field[k] = d <= -90 || !Number.isFinite(d) ? -1.0 : Math.max(d, -5.0);
+      if (field[k] >= 0) field[k] = -1.0;
+    } else {
+      hasWater = true;
+      field[k] = Math.min(d, 5.0);
+    }
+  }
+  if (!hasLand || !hasWater) return [];
+
+  const polys: Array<Array<[number, number]>> = [];
+  for (let j = 0; j < ny - 1; j += 1) {
+    for (let i = 0; i < nx - 1; i += 1) {
+      const v0 = field[j * nx + i];
+      const v1 = field[j * nx + (i + 1)];
+      const v2 = field[(j + 1) * nx + (i + 1)];
+      const v3 = field[(j + 1) * nx + i];
+
+      const l0 = v0 < 0;
+      const l1 = v1 < 0;
+      const l2 = v2 < 0;
+      const l3 = v3 < 0;
+      if (!l0 && !l1 && !l2 && !l3) continue;
+      if (l0 && l1 && l2 && l3) {
+        polys.push([
+          [i, j],
+          [i + 1, j],
+          [i + 1, j + 1],
+          [i, j + 1],
+        ]);
+        continue;
+      }
+
+      // Walk the 4 quad edges CCW and clip to the land half-space (v < 0)
+      const pts: Array<[number, number]> = [];
+      const corners: Array<[number, number, number, boolean]> = [
+        [i, j, v0, l0],
+        [i + 1, j, v1, l1],
+        [i + 1, j + 1, v2, l2],
+        [i, j + 1, v3, l3],
+      ];
+      for (let e = 0; e < 4; e += 1) {
+        const [xA, yA, vA, inA] = corners[e];
+        const [xB, yB, vB, inB] = corners[(e + 1) % 4];
+        if (inA) pts.push([xA, yA]);
+        if (inA !== inB) {
+          const t = interpEdge(vA, vB, 0);
+          pts.push([xA + (xB - xA) * t, yA + (yB - yA) * t]);
+        }
+      }
+      if (pts.length >= 3) {
+        polys.push(pts);
+      }
+    }
+  }
+  return polys;
+}

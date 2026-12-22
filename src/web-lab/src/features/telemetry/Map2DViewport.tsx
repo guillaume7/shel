@@ -40,7 +40,11 @@ import {
   getColormapLUT,
   type ColormapName,
 } from './colormaps';
-import { extractBathymetryContours, extractCoastlineSegments } from './contours';
+import {
+  extractBathymetryContours,
+  extractCoastlineLandPolygons,
+  extractCoastlineSegments,
+} from './contours';
 import { inspectWebGlGpuBadge, type RenderGpuBadgeInfo } from './gpuBadgeHelper';
 import {
   ALL_FIELD_KEYS,
@@ -582,10 +586,15 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       return extractBathymetryContours(bathymetry, nx, ny, 7);
     }, [bathymetry, layers.contours, nx, ny]);
 
-    // Always-on crisp regional coastline polygon (extracted from bathymetry & static land mask)
+    // Always-on crisp regional coastline polygon & filled landmass (extracted from bathymetry & static land mask)
     const coastlineSegments = useMemo(() => {
       if (isEarthPlanetaryScenario(scenario.planetary) || bathymetry.length !== nx * ny) return [];
       return extractCoastlineSegments(bathymetry, staticMask, nx, ny);
+    }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
+
+    const coastlineLandPolys = useMemo(() => {
+      if (isEarthPlanetaryScenario(scenario.planetary) || bathymetry.length !== nx * ny) return [];
+      return extractCoastlineLandPolygons(bathymetry, staticMask, nx, ny);
     }, [bathymetry, nx, ny, scenario.planetary, staticMask]);
 
     // Render base scalar field via WebGL2 / Canvas2D
@@ -792,6 +801,22 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
           });
         } else if (coastlineSegments.length > 0) {
           ctx.save();
+          // Smooth sub-cell filled landmass polygon matching the marching-squares shoreline
+          if (coastlineLandPolys.length > 0) {
+            ctx.fillStyle =
+              activeField === 'd'
+                ? 'rgba(42, 62, 50, 0.32)'
+                : 'rgba(42, 62, 50, 0.94)';
+            ctx.beginPath();
+            for (const poly of coastlineLandPolys) {
+              ctx.moveTo(toPxX(poly[0][0]), toPxY(poly[0][1]));
+              for (let k = 1; k < poly.length; k += 1) {
+                ctx.lineTo(toPxX(poly[k][0]), toPxY(poly[k][1]));
+              }
+              ctx.closePath();
+            }
+            ctx.fill();
+          }
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           // Subtle dark halo for contrast over any colormap
@@ -1051,7 +1076,10 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         ctx.restore();
       },
       [
+        activeField,
         canvasSize,
+        coastlineLandPolys,
+        coastlineSegments,
         compact,
         contours,
         dx,
