@@ -315,10 +315,12 @@ export function drawCanvasWindCompass(
     ctx.closePath();
     ctx.fill();
   } else if (sliceUnitVec) {
-    // 2DV projection: show along-slice arrow or cross-plane symbol
+    // 2DV projection: right-hand rule (e_right = s, e_up = +z => e_out_of_page = s x z = (s_y, -s_x, 0))
+    // - X-Z slice (s = [1, 0], West->East): southward wind (v < 0, from North) => uOut > 0 => DOT (out of page)
+    // - Y-Z slice (s = [0, 1], South->North): eastward wind (u > 0, from West) => uOut > 0 => DOT (out of page)
     const uAlong = wind.uWindMs * sliceUnitVec[0] + wind.vWindMs * sliceUnitVec[1];
-    const uCross = -wind.uWindMs * sliceUnitVec[1] + wind.vWindMs * sliceUnitVec[0];
-    if (Math.abs(uAlong) >= Math.abs(uCross) * 0.4) {
+    const uOutOfPage = wind.uWindMs * sliceUnitVec[1] - wind.vWindMs * sliceUnitVec[0];
+    if (Math.abs(uAlong) >= Math.abs(uOutOfPage) * 0.4) {
       const sign = uAlong >= 0 ? 1 : -1;
       ctx.strokeStyle = '#38bdf8';
       ctx.fillStyle = '#38bdf8';
@@ -334,14 +336,14 @@ export function drawCanvasWindCompass(
       ctx.closePath();
       ctx.fill();
     } else {
-      // Pure out-of-plane cross-wind (dot = out of page, X = into page)
+      // Pure out-of-plane cross-wind (dot = out of page toward viewer, X = into page)
       ctx.strokeStyle = '#38bdf8';
       ctx.fillStyle = '#38bdf8';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(cx, cy + 1, 6, 0, Math.PI * 2);
       ctx.stroke();
-      if (uCross > 0) {
+      if (uOutOfPage > 0) {
         ctx.beginPath();
         ctx.arc(cx, cy + 1, 2.2, 0, Math.PI * 2);
         ctx.fill();
