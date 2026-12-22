@@ -309,12 +309,12 @@ pub fn step_once_with_cyclone(
 
     if cfg.time.integrator.eq_ignore_ascii_case("fv_hll") {
         let fv_ws = ws.fv_ws.get_or_insert_with(|| FvWorkspace::new(grid));
-        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Hll) {
+        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Hll, *sim_time) {
             return false;
         }
     } else if cfg.time.integrator.eq_ignore_ascii_case("fv_rusanov") {
         let fv_ws = ws.fv_ws.get_or_insert_with(|| FvWorkspace::new(grid));
-        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Rusanov) {
+        if !step_fv_riemann(eta, h, u, v, d, grid, cfg, fv_ws, FvFluxScheme::Rusanov, *sim_time) {
             return false;
         }
     } else if cfg.time.integrator.eq_ignore_ascii_case("semi_implicit_adi") {

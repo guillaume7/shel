@@ -52,18 +52,24 @@ describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré
             break;
           }
           if (s % 200 === 0 || s === 600) {
+            eng.compute_diagnostics();
             lastTel = JSON.parse(eng.telemetry_json());
             const te = lastTel.totalEnergy ?? lastTel.total_energy ?? 0;
-            const me = lastTel.maxEta ?? lastTel.max_eta ?? 0;
+            const me = Math.max(
+              Math.abs(lastTel.maxEta ?? lastTel.max_eta ?? 0),
+              Math.abs(lastTel.minEta ?? lastTel.min_eta ?? 0),
+            );
             const ms = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
-            if (!Number.isFinite(te) || me > 10 || ms > 10) {
+            if (!Number.isFinite(te) || me > 2.5 || ms > 2.0) {
               blewAt = s;
               break;
             }
           }
         }
+        const finalEta = lastTel.maxEta ?? lastTel.max_eta ?? 0;
+        const finalSpd = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
         console.log(
-          `[${site.name}] integrator=${scenario.time.integrator} dx=${scenario.grid.dx.toFixed(0)}m dt=${scenario.time.dt}s maxD=${maxD.toFixed(0)}m minD=${minPosD.toFixed(2)}m CFL=${cfl.toFixed(3)} -> blewAt=${blewAt}`,
+          `[${site.name}] integrator=${scenario.time.integrator} dx=${scenario.grid.dx.toFixed(0)}m dt=${scenario.time.dt}s maxD=${maxD.toFixed(0)}m minD=${minPosD.toFixed(2)}m CFL=${cfl.toFixed(3)} maxEta=${finalEta.toFixed(3)}m maxSpd=${finalSpd.toFixed(3)}m/s -> blewAt=${blewAt}`,
         );
         eng.free();
         if (blewAt !== -1) failures.push(`${site.name}@${blewAt}`);

@@ -289,6 +289,7 @@ fn boundary_ghost_state(
     ut_in: f64,
     outward_sign: f64,
     u_ext: f64,
+    eta_ext: f64,
     g: f64,
     dry_tol: f64,
 ) -> (f64, f64, f64, f64, f64) {
@@ -298,7 +299,6 @@ fn boundary_ghost_state(
         BoundaryMode::Neumann => (h_in, eta_in, zb_in, un_in, ut_in),
         BoundaryMode::Flather => {
             let d_in = -zb_in;
-            let eta_ext = 0.0;
             let h_g = (d_in + eta_ext).max(0.0);
             let eta_g = h_g + zb_in;
             let un_g = if h_in > dry_tol {
@@ -324,6 +324,7 @@ fn compute_fv_rhs(
     cfg: &ScenarioConfig,
     fv_cfg: &FiniteVolumeConfig,
     flux_scheme: FvFluxScheme,
+    sim_time: f64,
     eta_c: &mut [f64],
     zb_c: &mut [f64],
     u_c: &mut [f64],
@@ -525,16 +526,18 @@ fn compute_fv_rhs(
                     (None, Some(kr), false, true) => {
                         // West domain boundary (i == 0, non-periodic)
                         let (hr, er, zr, ur, vr) = recon_x(kr, -0.5);
+                        let (has_ext, eta_ext) = crate::tidal_forcing::resolve_side_external_eta(cfg, "west", sim_time);
                         let (hl, el, zl, ul, vl) = boundary_ghost_state(
-                            bc_w, hr, er, zr, ur, vr, -1.0, u_ext, g, dry_tol,
+                            bc_w, hr, er, zr, ur, vr, -1.0, u_ext, if has_ext { eta_ext } else { 0.0 }, g, dry_tol,
                         );
                         (hl, el, zl, ul, vl, hr, er, zr, ur, vr)
                     }
                     (Some(kl), None, true, false) => {
                         // East domain boundary (i == nx, non-periodic)
                         let (hl, el, zl, ul, vl) = recon_x(kl, 0.5);
+                        let (has_ext, eta_ext) = crate::tidal_forcing::resolve_side_external_eta(cfg, "east", sim_time);
                         let (hr, er, zr, ur, vr) = boundary_ghost_state(
-                            bc_e, hl, el, zl, ul, vl, 1.0, u_ext, g, dry_tol,
+                            bc_e, hl, el, zl, ul, vl, 1.0, u_ext, if has_ext { eta_ext } else { 0.0 }, g, dry_tol,
                         );
                         (hl, el, zl, ul, vl, hr, er, zr, ur, vr)
                     }
@@ -622,16 +625,18 @@ fn compute_fv_rhs(
                     (None, Some(kn), false, true) => {
                         // South domain boundary (j == 0, non-periodic): normal is v, tangential is u
                         let (hn, en, zn, un, vn) = recon_y(kn, -0.5);
+                        let (has_ext, eta_ext) = crate::tidal_forcing::resolve_side_external_eta(cfg, "south", sim_time);
                         let (hs, es, zs, vs, us) = boundary_ghost_state(
-                            bc_s, hn, en, zn, vn, un, -1.0, v_ext, g, dry_tol,
+                            bc_s, hn, en, zn, vn, un, -1.0, v_ext, if has_ext { eta_ext } else { 0.0 }, g, dry_tol,
                         );
                         (hs, es, zs, us, vs, hn, en, zn, un, vn)
                     }
                     (Some(ks), None, true, false) => {
                         // North domain boundary (j == ny, non-periodic)
                         let (hs, es, zs, us, vs) = recon_y(ks, 0.5);
+                        let (has_ext, eta_ext) = crate::tidal_forcing::resolve_side_external_eta(cfg, "north", sim_time);
                         let (hn, en, zn, vn, un) = boundary_ghost_state(
-                            bc_n, hs, es, zs, vs, us, 1.0, v_ext, g, dry_tol,
+                            bc_n, hs, es, zs, vs, us, 1.0, v_ext, if has_ext { eta_ext } else { 0.0 }, g, dry_tol,
                         );
                         (hs, es, zs, us, vs, hn, en, zn, un, vn)
                     }
@@ -734,7 +739,7 @@ fn compute_fv_rhs(
         }
     }
 
-    // 7. Surface wind stress source term: tau_w / rho0
+    // 7. Surface wind stress source term: tau_w / rho0 (smoothly ramped to 0 on thin/drying coastal cells)
     if cfg.physics.wind.enabled {
         let (tx, ty) = compute_wind_stress(
             cfg.physics.wind.u_wind,
@@ -744,20 +749,31 @@ fn compute_fv_rhs(
             &cfg.physics.wind.scheme,
         );
         if tx != 0.0 || ty != 0.0 {
+            let wd_on = cfg.wetting_drying.enabled;
+            let h_dry = if wd_on { cfg.wetting_drying.h_dry.max(dry_tol) } else { dry_tol };
+            let ramp_d = if wd_on { cfg.wetting_drying.drag_ramp_depth.max(0.5) } else { 0.0 };
             for k in 0..nt {
-                if grid.mask_t[k] != 0 && h_in[k] > dry_tol {
-                    rhs_qx[k] += tx;
-                    rhs_qy[k] += ty;
+                if grid.mask_t[k] != 0 && h_in[k] > h_dry {
+                    let w_ramp = if wd_on {
+                        ((h_in[k] - h_dry) / ramp_d).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    rhs_qx[k] += w_ramp * tx;
+                    rhs_qy[k] += w_ramp * ty;
                 }
             }
         }
     }
 
     // 8. Horizontal Laplacian viscosity source term: nu * H * (d2u/dx2 + d2u/dy2)
+    //    Uses no-slip reflection (-u0, -v0) at land walls when `noslip_wall_stress` is enabled
+    //    to damp spurious staircase-coastline shear jets.
     if cfg.physics.viscosity.enabled && cfg.physics.viscosity.nu > 0.0 {
         let nu = cfg.physics.viscosity.nu;
         let inv_dx2 = inv_dx * inv_dx;
         let inv_dy2 = inv_dy * inv_dy;
+        let wall_sign = if cfg.physics.viscosity.noslip_wall_stress { -1.0 } else { 1.0 };
         for j in 0..ny {
             for i in 0..nx {
                 let k = grid.idx_t(j, i);
@@ -772,7 +788,7 @@ fn compute_fv_rhs(
                     if grid.mask_t[km] != 0 && h_in[km] > dry_tol {
                         (u_c[km], v_c[km])
                     } else {
-                        (u0, v0)
+                        (wall_sign * u0, wall_sign * v0)
                     }
                 } else {
                     (u0, v0)
@@ -782,7 +798,7 @@ fn compute_fv_rhs(
                     if grid.mask_t[kp] != 0 && h_in[kp] > dry_tol {
                         (u_c[kp], v_c[kp])
                     } else {
-                        (u0, v0)
+                        (wall_sign * u0, wall_sign * v0)
                     }
                 } else {
                     (u0, v0)
@@ -792,7 +808,7 @@ fn compute_fv_rhs(
                     if grid.mask_t[km] != 0 && h_in[km] > dry_tol {
                         (u_c[km], v_c[km])
                     } else {
-                        (u0, v0)
+                        (wall_sign * u0, wall_sign * v0)
                     }
                 } else {
                     (u0, v0)
@@ -802,7 +818,7 @@ fn compute_fv_rhs(
                     if grid.mask_t[kp] != 0 && h_in[kp] > dry_tol {
                         (u_c[kp], v_c[kp])
                     } else {
-                        (u0, v0)
+                        (wall_sign * u0, wall_sign * v0)
                     }
                 } else {
                     (u0, v0)
@@ -892,6 +908,7 @@ pub fn step_fv_riemann(
     cfg: &ScenarioConfig,
     ws: &mut FvWorkspace,
     flux_scheme: FvFluxScheme,
+    sim_time: f64,
 ) -> bool {
     ws.ensure_size(grid);
 
@@ -939,6 +956,7 @@ pub fn step_fv_riemann(
         cfg,
         &fv_cfg,
         flux_scheme,
+        sim_time,
         &mut ws.eta_c,
         &mut ws.zb_c,
         &mut ws.u_c,
@@ -993,6 +1011,7 @@ pub fn step_fv_riemann(
         cfg,
         &fv_cfg,
         flux_scheme,
+        sim_time + dt,
         &mut ws.eta_c,
         &mut ws.zb_c,
         &mut ws.u_c,
@@ -1139,6 +1158,32 @@ pub fn step_fv_riemann(
         } else {
             ws.v_c[kn]
         };
+    }
+
+    // 6. Optional open-boundary sponge layers (smoothly absorb oblique reflections & resync FV state)
+    let any_sponge = cfg.boundary_conditions.sides.west.sponge.enabled
+        || cfg.boundary_conditions.sides.east.sponge.enabled
+        || cfg.boundary_conditions.sides.south.sponge.enabled
+        || cfg.boundary_conditions.sides.north.sponge.enabled;
+    if any_sponge {
+        crate::obc::apply_sponge_layers_for_cfg(eta, u, v, grid, cfg, sim_time + dt);
+        for j in 0..ny {
+            for i in 0..nx {
+                let k = grid.idx_t(j, i);
+                if grid.mask_t[k] == 0 {
+                    continue;
+                }
+                let hk = (eta[k] + d[k]).max(0.0);
+                h[k] = hk;
+                ws.h0[k] = hk;
+                let ut = 0.5 * (u[grid.idx_u(j, i)] + u[grid.idx_u(j, i + 1)]);
+                let vt = 0.5 * (v[grid.idx_v(j, i)] + v[grid.idx_v(j + 1, i)]);
+                ws.u_c[k] = ut;
+                ws.v_c[k] = vt;
+                ws.qx0[k] = hk * ut;
+                ws.qy0[k] = hk * vt;
+            }
+        }
     }
 
     h.iter().all(|x| x.is_finite())

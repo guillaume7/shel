@@ -156,17 +156,17 @@ export async function buildLiveRealOceanScenario(
   const conditioned = conditionBathymetry(parsed, {
     targetNx: 96,
     targetNy: 96,
-    smoothingPasses: 2,
+    smoothingPasses: 3,
     verticalOffsetM: 0,
     landThresholdM: 2.5,
-    wettingDryingMode: true,
+    wettingDryingMode: false,
   });
 
-  // Enforce a smooth coastal minimum wet depth (>= 3.0 m) on active ocean cells to prevent
-  // 1/H wind-stress and bottom-drag stiffness on steep shelf/canyon shorelines while preserving land (<0).
+  // Enforce a smooth regional coastal minimum wet depth (>= 5.0 m) on active ocean cells
+  // (standard at dx ~ 600-1260 m) while keeping all land cells strictly masked (d <= 0).
   for (let k = 0; k < conditioned.depth.length; k += 1) {
-    if (conditioned.depth[k] > 0 && conditioned.depth[k] < 3.0) {
-      conditioned.depth[k] = 3.0;
+    if (conditioned.depth[k] > 0 && conditioned.depth[k] < 5.0) {
+      conditioned.depth[k] = 5.0;
     }
   }
 
@@ -183,7 +183,7 @@ export async function buildLiveRealOceanScenario(
   const openTideSide = {
     ...createDefaultSide('flather'),
     sponge,
-    tidalForcing: {
+    externalEta: {
       enabled: true,
       amplitude: site.m2TideAmpM,
       periodSec: 44714,
@@ -218,7 +218,8 @@ export async function buildLiveRealOceanScenario(
       viscosity: {
         ...withBathy.physics.viscosity,
         enabled: true,
-        nu: 35,
+        nu: 60,
+        noslipWallStress: true,
       },
       wind: {
         ...withBathy.physics.wind,
@@ -228,8 +229,7 @@ export async function buildLiveRealOceanScenario(
       },
       bottomFriction: {
         ...withBathy.physics.bottomFriction,
-        scheme: 'linear',
-        linearDragR: 6e-4,
+        scheme: 'loglaw_matlab',
       },
     },
     boundaryConditions: {
@@ -243,10 +243,7 @@ export async function buildLiveRealOceanScenario(
     },
     wettingDrying: {
       ...withBathy.wettingDrying,
-      enabled: true,
-      hDry: 0.15,
-      hMin: 0.05,
-      dragRampDepth: 1.5,
+      enabled: false,
     },
     initialElevation: {
       preset: 'flat',

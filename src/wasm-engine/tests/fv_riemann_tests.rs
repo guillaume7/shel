@@ -209,7 +209,7 @@ fn test_lake_at_rest_well_balancing() {
 
             for step in 0..200 {
                 let ok = step_fv_riemann(
-                    &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme,
+                    &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme, 0.0,
                 );
                 assert!(ok, "NaN/Inf at step {step} for {scheme:?}/{recon}");
             }
@@ -280,7 +280,7 @@ fn test_mass_conservation_closed_basin_dambreak() {
 
         for step in 0..150 {
             let ok = step_fv_riemann(
-                &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme,
+                &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme, 0.0,
             );
             assert!(ok, "NaN/Inf at step {step} for {scheme:?}");
         }
@@ -340,6 +340,7 @@ fn test_positivity_dry_bed_ritter_dambreak() {
             &cfg,
             &mut ws,
             FvFluxScheme::Hll,
+            0.0,
         );
         assert!(ok, "NaN/Inf at step {step}");
         for &hk in &h {
@@ -421,7 +422,7 @@ fn test_hll_sharper_than_rusanov_on_dambreak() {
 
         for _ in 0..n_steps {
             let ok = step_fv_riemann(
-                &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme,
+                &mut eta, &mut h, &mut u, &mut v, &d, &grid, &cfg, &mut ws, scheme, 0.0,
             );
             assert!(ok);
         }
