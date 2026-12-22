@@ -282,11 +282,11 @@ export const PLANETARY_FLAGSHIP_PRESETS: ScenarioConfig[] = [
     id: 'p5-earth-3d-ocean',
     name: 'Earth 3D Global Baroclinic Ocean OGCM (Gyres, ACC & MOC)',
     description:
-      '3D hydrostatic Boussinesq global ocean model on real Earth continents (C16×6, 4000 m depth) forced by global Trade Winds, mid-latitude Westerlies, Southern Ocean Roaring 50s, and equator-to-pole Haney temperature restoring with convective adjustment.',
+      '3D hydrostatic Boussinesq global ocean model with real NOAA ETOPO1 bathymetry & coastlines (C24×6), semi-implicit free-surface barotropic Helmholtz PCG (4× timestep), exact rotational Coriolis, global wind stress curl (Trades, Westerlies, Roaring 50s ACC), and Haney thermal restoring.',
     teaches:
-      'Global ocean circulation: wind stress curl spins up subtropical gyres and the Antarctic Circumpolar Current through Drake Passage while high-latitude cooling triggers polar convection and global Meridional Overturning Circulation (MOC).',
-    dt: 300,
-    numSteps: 5760, // 20 Earth days
+      'Global ocean circulation over real Earth topography: semi-implicit barotropic gravity-wave stepping, f/H topographic steering over the Mid-Atlantic Ridge and Drake Passage, wind-driven subtropical gyres, ACC, and Meridional Overturning Circulation (MOC).',
+    dt: 1200,
+    numSteps: 1440, // 20 Earth days at 4x semi-implicit timestep
     planetary: {
       enabled: true,
       nc: 24,
@@ -301,6 +301,7 @@ export const PLANETARY_FLAGSHIP_PRESETS: ScenarioConfig[] = [
       windStressPa: 0.14,
       hyperdiffCoeff: 0.04,
       useEarthContinents: true,
+      semiImplicitBarotropic: true,
     },
   }),
 

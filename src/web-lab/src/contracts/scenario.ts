@@ -432,6 +432,8 @@ export interface Stage2ConfigV3 {
   coriolisOrder3d?: 2 | 4;
   /** Opt-in Full 3D/2DV Non-Hydrostatic Fractional-Step Solver (prognostic w* + Line-PCG 3D Poisson q) */
   nonHydrostatic?: boolean;
+  /** Shchepetkin & McWilliams (2003) 4th-order Hermite cubic-spline Density-Jacobian baroclinic PG (default true). */
+  cubicSplinePg?: boolean;
 }
 
 /** v5.0/v5.1 (CONTRACTS_V4): Planetary Spherical Cubed-Sphere GFD preset kinds. */
@@ -494,6 +496,8 @@ export interface PlanetaryConfigV4 {
   enableMoisture?: boolean;
   enableSeaIce?: boolean;
   solarMultiplier?: number;
+  /** Semi-implicit barotropic free-surface Helmholtz solver for 3D Ocean OGCM (default true). */
+  semiImplicitBarotropic?: boolean;
 }
 
 export interface ScenarioConfigV4Extensions {

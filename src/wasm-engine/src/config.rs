@@ -1440,6 +1440,11 @@ pub struct Stage2Config {
     /// 3D incompressibility `div_3d(u) = 0`). Zero overhead when `false` (default).
     #[serde(default)]
     pub non_hydrostatic: bool,
+    /// Shchepetkin & McWilliams (2003) 4th-order monotone harmonic-mean Hermite cubic-spline
+    /// Density-Jacobian baroclinic pressure gradient (`true` by default; eliminates quadratic/cubic
+    /// Haney sigma-slope hydrostatic consistency errors).
+    #[serde(default = "default_true_flag")]
+    pub cubic_spline_pg: bool,
 }
 
 impl Default for Stage2Config {
@@ -1457,6 +1462,7 @@ impl Default for Stage2Config {
             advection_order_3d: default_advection_order_3d(),
             coriolis_order_3d: default_coriolis_order_3d(),
             non_hydrostatic: false,
+            cubic_spline_pg: true,
         }
     }
 }
@@ -1556,6 +1562,12 @@ pub struct PlanetaryConfig {
     /// Relative solar constant multiplier `S / S_earth` (default `1.0`; `< 0.90` triggers Snowball Earth).
     #[serde(default = "default_solar_multiplier")]
     pub solar_multiplier: f64,
+    /// Semi-implicit free-surface barotropic Helmholtz solver for 3D Ocean Boussinesq OGCM
+    /// (MITgcm / Marshall et al. 1997 off-centered Crank-Nicolson `theta = 0.6` solved via
+    /// cubed-sphere PCG). Unconditionally stable for external gravity waves, enabling 4x-8x
+    /// larger timesteps (`true` by default for `ocean_boussinesq`).
+    #[serde(default = "default_true_flag")]
+    pub semi_implicit_barotropic: bool,
 }
 
 impl Default for PlanetaryConfig {
@@ -1587,6 +1599,7 @@ impl Default for PlanetaryConfig {
             enable_moisture: false,
             enable_sea_ice: false,
             solar_multiplier: default_solar_multiplier(),
+            semi_implicit_barotropic: true,
         }
     }
 }

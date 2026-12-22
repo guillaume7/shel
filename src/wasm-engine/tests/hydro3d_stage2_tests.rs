@@ -1415,3 +1415,54 @@ fn stage2_beckers_nth_order_vandermonde_and_cor4_outperforms_upwind() {
         "Beckers n=5 MP5 core S_min ({smin_5:.4}) must stay ~33.75 psu and sharper than n=1 ({smin_1:.4})"
     );
 }
+
+#[test]
+fn shchepetkin_mcwilliams_cubic_spline_pg_reduces_seamount_haney_error() {
+    let run_seamount_rest = |cubic_spline_pg: bool| -> f64 {
+        let mut cfg = minimal_basin_config(24, 16, 1500.0, 1500.0, 20.0, 40, 400.0, "rk2_heun");
+        cfg.bathymetry.preset = "seamount".to_string();
+        cfg.bathymetry.params.insert("depth0".to_string(), 400.0);
+        cfg.bathymetry.params.insert("height".to_string(), 280.0);
+        cfg.bathymetry.params.insert("sigma".to_string(), 4500.0);
+        cfg.physics.coriolis.enabled = false;
+        cfg.physics.wind.enabled = false;
+        let mut s2 = Stage2Config::default();
+        s2.enabled = true;
+        s2.precision_mode = "strict_f64".to_string();
+        s2.vertical_grid.kind = "sigma".to_string();
+        s2.vertical_grid.nz = 10;
+        s2.vertical_mixing.scheme = "constant".to_string();
+        s2.vertical_mixing.nu_v0 = 0.0;
+        s2.vertical_mixing.kv_bg = 0.0;
+        s2.barotropic_coupling = false;
+        s2.cubic_spline_pg = cubic_spline_pg;
+        s2.baroclinic_3d = Some(Baroclinic3DConfig {
+            enabled: true,
+            eos: "linear".to_string(),
+            initial_3d_preset: "ows_papa".to_string(),
+            initial_temp_c: 14.0,
+            initial_salt_psu: 35.0,
+            temp_strat_delta_c: 10.0,
+            pycnocline_depth_m: 120.0,
+            pycnocline_width_m: 50.0,
+            advection_enabled: false,
+            horizontal_diffusivity_k: 0.0,
+            ..Baroclinic3DConfig::default()
+        });
+        cfg.stage2 = Some(s2);
+        let mut eng = ShelEngine::from_config(cfg);
+        assert!(eng.step_n(20));
+        eng.hydro3d_telemetry().unwrap().max_speed_3d_ms
+    };
+
+    let u_trap = run_seamount_rest(false);
+    let u_sm03 = run_seamount_rest(true);
+    let reduction = u_trap / u_sm03.max(1e-18);
+    println!(
+        "[Seamount Haney PG Benchmark] 2nd-order Blumberg-Mellor max|u|={u_trap:.3e} m/s vs SM03 Cubic-Spline max|u|={u_sm03:.3e} m/s ({reduction:.1}x reduction)"
+    );
+    assert!(
+        u_sm03 < u_trap * 0.5,
+        "Expected SM03 cubic-spline PG ({u_sm03:.3e}) to cut seamount Haney error by >2x vs trapezoidal ({u_trap:.3e})"
+    );
+}

@@ -457,3 +457,43 @@ fn test_snowball_earth_ice_albedo_bifurcation_and_hysteresis() {
     println!("[Snowball Hysteresis S=1.00] ice={:.1}%, T_mean={:.1} K", ice_hyst * 100.0, t_hyst);
     assert!(ice_hyst > 0.65, "Expected Snowball hysteresis lock-in, got ice={ice_hyst}");
 }
+
+#[test]
+fn test_earth_3d_global_ocean_ogcm_semi_implicit_large_dt() {
+    use crate::planetary::baroclinic3d::Planetary3DState;
+    let cfg = PlanetaryConfig {
+        enabled: true,
+        nc: 16,
+        nz: 6,
+        baroclinic_mode: "ocean_boussinesq".to_string(),
+        preset: "earth_3d_ocean".to_string(),
+        radius_m: 6.371_22e6,
+        omega_rad_s: 7.292_12e-5,
+        gravity_ms2: 9.806_16,
+        mean_depth_m: 4000.0,
+        delta_temp_y_k: 28.0,
+        wind_stress_pa: 0.14,
+        hyperdiff_coeff: 0.04,
+        use_earth_continents: true,
+        semi_implicit_barotropic: true,
+        ..PlanetaryConfig::default()
+    };
+    // 4x larger timestep (dt = 1800 s => barotropic gravity-wave CFL > 1.2, where explicit RK3 blows up!)
+    let dt = 1800.0;
+    let mut ogcm = Planetary3DState::new(&cfg, dt).expect("Earth 3D OGCM semi-implicit init");
+    ogcm.step_n(240, dt); // 5 full simulated days in only 240 steps!
+    let t = &ogcm.telemetry;
+    println!(
+        "[Earth 3D OGCM Semi-Implicit dt=1800s (4x) 5d] mass_drift={:.3e}, ocean={:.1}%, max_spd={:.3} m/s, T=[{:.1}, {:.1}] C, barotropic_CFL={:.2}",
+        t.rel_mass_drift,
+        t.ocean_fraction * 100.0,
+        t.max_speed,
+        t.min_temp,
+        t.max_temp,
+        t.cfl
+    );
+    assert!(t.cfl > 1.0, "Expected barotropic CFL > 1.0 to prove unconditional stability, got {}", t.cfl);
+    assert!(t.rel_mass_drift < 1e-12, "Semi-implicit OGCM mass drift: {}", t.rel_mass_drift);
+    assert!(t.max_speed > 0.02 && t.max_speed < 5.0, "Semi-implicit OGCM max_speed={}", t.max_speed);
+    assert!(t.min_temp > -3.0 && t.max_temp < 34.0, "Semi-implicit OGCM T=[{}, {}]", t.min_temp, t.max_temp);
+}

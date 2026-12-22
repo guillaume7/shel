@@ -57,6 +57,8 @@ pub(super) struct ColumnScratch {
     pub(super) p_right: Vec<f64>,
     pub(super) z_mid_l: Vec<f64>,
     pub(super) z_mid_r: Vec<f64>,
+    pub(super) rho_slope_l: Vec<f64>,
+    pub(super) rho_slope_r: Vec<f64>,
 }
 
 impl ColumnScratch {
@@ -82,6 +84,8 @@ impl ColumnScratch {
             p_right: vec![0.0; n],
             z_mid_l: vec![0.0; n],
             z_mid_r: vec![0.0; n],
+            rho_slope_l: vec![0.0; n],
+            rho_slope_r: vec![0.0; n],
         }
     }
 

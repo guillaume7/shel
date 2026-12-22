@@ -622,6 +622,13 @@ impl Planetary3DState {
 
     /// Evaluate 3D baroclinic RHS into `self.ws.{dps, du1, du2, dth}`.
     fn evaluate_rhs(&mut self) {
+        self.evaluate_rhs_opts(1.0, true, 0.0);
+    }
+
+    /// Evaluate 3D baroclinic RHS with explicit barotropic PG weight `bt_pg_weight`,
+    /// optional explicit Coriolis (`false` when semi-implicit step applies exact analytical rotation),
+    /// and optional timestep `dt_cap` to keep explicit hyperdiffusion/coastal drag strictly bounded.
+    fn evaluate_rhs_opts(&mut self, bt_pg_weight: f64, include_coriolis: bool, dt_cap: f64) {
         self.exchange_all_halos();
 
         let nc = self.grid.nc;
@@ -712,7 +719,7 @@ impl Planetary3DState {
                         }
                         continue;
                     }
-                    let mut p_bc = g * self.ps[idx]; // barotropic g * eta
+                    let mut p_bc = bt_pg_weight * g * self.ps[idx]; // explicit fraction of barotropic g * eta
                     for k in 0..nz {
                         let off = k * n2;
                         let rho_rel = -ALPHA_T * (self.theta[off + idx] - T_REF);
@@ -944,10 +951,16 @@ impl Planetary3DState {
         }
 
         // 4. Horizontal momentum RHS, vertical advection, forcing & hyperdiffusion per layer
+        let dx_ref = self.grid.radius * self.grid.dxi;
+        let c_diss = if dt_cap > 0.0 {
+            c_ext.min(0.35 * dx_ref / dt_cap)
+        } else {
+            c_ext
+        };
         let hd_rate = self.cfg.hyperdiff_coeff.clamp(0.0, 0.25)
-            * (c_ext / (self.grid.radius * self.grid.dxi))
+            * (c_diss / dx_ref)
             / 16.0;
-        let coast_visc = 0.08 * (c_ext / (self.grid.radius * self.grid.dxi));
+        let coast_visc = 0.08 * (c_diss / dx_ref);
         let is_exo = self.cfg.preset.eq_ignore_ascii_case("tidally_locked_3d");
         let dty = if self.cfg.delta_temp_y_k > 0.0 {
             self.cfg.delta_temp_y_k
@@ -1206,7 +1219,11 @@ impl Planetary3DState {
                             0.0
                         };
 
-                        let abs_vort = self.grid.coriolis[idx] + zeta;
+                        let abs_vort = if include_coriolis {
+                            self.grid.coriolis[idx] + zeta
+                        } else {
+                            zeta
+                        };
                         let sg = self.grid.sqrt_g[idx];
                         self.ws.du1[off + idx] = -de_dxi
                             + pg_ps1
@@ -1261,13 +1278,438 @@ impl Planetary3DState {
         }
     }
 
-    /// Advance 3D baroclinic GCM by `n_steps` of size `dt` [s] using 3-stage SSP-RK3.
+    /// Compute exact finite-volume depth-integrated transport divergence `div(U)` on the cubed-sphere
+    /// with 12-edge pairwise flux matching for machine-precision global volume conservation.
+    fn compute_barotropic_div(&mut self, out_div: &mut [f64]) {
+        let nc = self.grid.nc;
+        let ns = self.grid.ns;
+        let n2 = self.grid.total_padded;
+        let nz = self.nz;
+        let inv_dxi = 1.0 / self.grid.dxi;
+        let inv_ref = 1.0 / self.ref_scale.max(1.0);
+
+        out_div.fill(0.0);
+        for k in 0..nz {
+            let off = k * n2;
+            let weight_k = self.d_lev[k];
+            for idx in 0..n2 {
+                if self.mask[idx] == 0 {
+                    self.ws.u_con1[off + idx] = 0.0;
+                    self.ws.u_con2[off + idx] = 0.0;
+                    continue;
+                }
+                let (uc1, uc2) = self.grid.cov_to_con(idx, self.u1[off + idx], self.u2[off + idx]);
+                self.ws.u_con1[off + idx] = uc1;
+                self.ws.u_con2[off + idx] = uc2;
+            }
+            for p in 0..NUM_PANELS {
+                let base = p * ns * ns;
+                for j in 0..nc {
+                    let row = base + (j + NG) * ns;
+                    for i_face in 0..=nc {
+                        let ii = i_face + NG;
+                        let idx_r = row + ii;
+                        let idx_l = idx_r - 1;
+                        let fidx = self.grid.xface_idx(p, i_face, j);
+                        if self.mask[idx_l] == 0 || self.mask[idx_r] == 0 {
+                            self.ws.fx_m[fidx] = 0.0;
+                            continue;
+                        }
+                        let fl = self.grid.sqrt_g[idx_l] * (self.depth_m[idx_l] * inv_ref) * self.ws.u_con1[off + idx_l];
+                        let fr = self.grid.sqrt_g[idx_r] * (self.depth_m[idx_r] * inv_ref) * self.ws.u_con1[off + idx_r];
+                        self.ws.fx_m[fidx] = 0.5 * (fl + fr);
+                    }
+                }
+                for j_face in 0..=nc {
+                    let jj = j_face + NG;
+                    let row_n = base + jj * ns;
+                    let row_s = base + (jj - 1) * ns;
+                    for i in 0..nc {
+                        let ii = i + NG;
+                        let idx_s = row_s + ii;
+                        let idx_n = row_n + ii;
+                        let fidx = self.grid.yface_idx(p, i, j_face);
+                        if self.mask[idx_s] == 0 || self.mask[idx_n] == 0 {
+                            self.ws.fy_m[fidx] = 0.0;
+                            continue;
+                        }
+                        let fs = self.grid.sqrt_g[idx_s] * (self.depth_m[idx_s] * inv_ref) * self.ws.u_con2[off + idx_s];
+                        let fn_ = self.grid.sqrt_g[idx_n] * (self.depth_m[idx_n] * inv_ref) * self.ws.u_con2[off + idx_n];
+                        self.ws.fy_m[fidx] = 0.5 * (fs + fn_);
+                    }
+                }
+            }
+            for pair in &self.grid.edge_pairs {
+                let fa = get_ef(&self.grid, &self.ws.fx_m, &self.ws.fy_m, pair.panel_a, pair.edge_a, pair.idx_a);
+                let fb = get_ef(&self.grid, &self.ws.fx_m, &self.ws.fy_m, pair.panel_b, pair.edge_b, pair.idx_b);
+                let avg_a = 0.5 * (fa + pair.sign_b_to_a * fb);
+                set_ef(&self.grid, &mut self.ws.fx_m, &mut self.ws.fy_m, pair.panel_a, pair.edge_a, pair.idx_a, avg_a);
+                set_ef(&self.grid, &mut self.ws.fx_m, &mut self.ws.fy_m, pair.panel_b, pair.edge_b, pair.idx_b, pair.sign_b_to_a * avg_a);
+            }
+            for p in 0..NUM_PANELS {
+                for j in 0..nc {
+                    for i in 0..nc {
+                        let idx = self.grid.idx(p, i, j);
+                        if self.mask[idx] == 0 {
+                            continue;
+                        }
+                        let fx_w = self.ws.fx_m[self.grid.xface_idx(p, i, j)];
+                        let fx_e = self.ws.fx_m[self.grid.xface_idx(p, i + 1, j)];
+                        let fy_s = self.ws.fy_m[self.grid.yface_idx(p, i, j)];
+                        let fy_n = self.ws.fy_m[self.grid.yface_idx(p, i, j + 1)];
+                        let div_k = ((fx_e - fx_w) + (fy_n - fy_s)) * inv_dxi * self.grid.inv_sqrt_g[idx];
+                        out_div[idx] += weight_k * div_k;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Apply the SPD finite-volume cubed-sphere Helmholtz operator:
+    /// `out = x - alpha * div(H * grad(x))` with exact 12-edge pairwise flux matching.
+    fn apply_barotropic_helmholtz(&mut self, x: &mut [f64], alpha: f64, out: &mut [f64]) {
+        self.grid.exchange_scalar_halo(x);
+        let nc = self.grid.nc;
+        let ns = self.grid.ns;
+        let inv_dxi = 1.0 / self.grid.dxi;
+
+        for p in 0..NUM_PANELS {
+            let base = p * ns * ns;
+            for j in 0..nc {
+                let row = base + (j + NG) * ns;
+                for i_face in 0..=nc {
+                    let ii = i_face + NG;
+                    let idx_r = row + ii;
+                    let idx_l = idx_r - 1;
+                    let fidx = self.grid.xface_idx(p, i_face, j);
+                    if self.mask[idx_l] == 0 || self.mask[idx_r] == 0 {
+                        self.ws.fx_m[fidx] = 0.0;
+                        continue;
+                    }
+                    let h_f = 0.5 * (self.depth_m[idx_l] + self.depth_m[idx_r]);
+                    let sg_f = self.grid.sqrt_g_xface[fidx];
+                    let g11_f = self.grid.g_inv11_xface[fidx];
+                    self.ws.fx_m[fidx] = h_f * sg_f * g11_f * (x[idx_r] - x[idx_l]) * inv_dxi;
+                }
+            }
+            for j_face in 0..=nc {
+                let jj = j_face + NG;
+                let row_n = base + jj * ns;
+                let row_s = base + (jj - 1) * ns;
+                for i in 0..nc {
+                    let ii = i + NG;
+                    let idx_s = row_s + ii;
+                    let idx_n = row_n + ii;
+                    let fidx = self.grid.yface_idx(p, i, j_face);
+                    if self.mask[idx_s] == 0 || self.mask[idx_n] == 0 {
+                        self.ws.fy_m[fidx] = 0.0;
+                        continue;
+                    }
+                    let h_f = 0.5 * (self.depth_m[idx_s] + self.depth_m[idx_n]);
+                    let sg_f = self.grid.sqrt_g_yface[fidx];
+                    let g22_f = self.grid.g_inv22_yface[fidx];
+                    self.ws.fy_m[fidx] = h_f * sg_f * g22_f * (x[idx_n] - x[idx_s]) * inv_dxi;
+                }
+            }
+        }
+        for pair in &self.grid.edge_pairs {
+            let fa = get_ef(&self.grid, &self.ws.fx_m, &self.ws.fy_m, pair.panel_a, pair.edge_a, pair.idx_a);
+            let fb = get_ef(&self.grid, &self.ws.fx_m, &self.ws.fy_m, pair.panel_b, pair.edge_b, pair.idx_b);
+            let avg_a = 0.5 * (fa + pair.sign_b_to_a * fb);
+            set_ef(&self.grid, &mut self.ws.fx_m, &mut self.ws.fy_m, pair.panel_a, pair.edge_a, pair.idx_a, avg_a);
+            set_ef(&self.grid, &mut self.ws.fx_m, &mut self.ws.fy_m, pair.panel_b, pair.edge_b, pair.idx_b, pair.sign_b_to_a * avg_a);
+        }
+
+        out.fill(0.0);
+        for p in 0..NUM_PANELS {
+            for j in 0..nc {
+                for i in 0..nc {
+                    let idx = self.grid.idx(p, i, j);
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    let fx_w = self.ws.fx_m[self.grid.xface_idx(p, i, j)];
+                    let fx_e = self.ws.fx_m[self.grid.xface_idx(p, i + 1, j)];
+                    let fy_s = self.ws.fy_m[self.grid.yface_idx(p, i, j)];
+                    let fy_n = self.ws.fy_m[self.grid.yface_idx(p, i, j + 1)];
+                    let lap = ((fx_e - fx_w) + (fy_n - fy_s)) * inv_dxi * self.grid.inv_sqrt_g[idx];
+                    out[idx] = x[idx] - alpha * lap;
+                }
+            }
+        }
+    }
+
+    /// Semi-Implicit Free-Surface Helmholtz Step for 3D Ocean Boussinesq OGCM
+    /// (MITgcm / Marshall et al. 1997 off-centered Crank-Nicolson `theta = 0.6`).
+    ///
+    /// Unconditionally stable for external barotropic gravity waves (`c_ext = sqrt(g H_max)`),
+    /// enabling 4x-8x larger timesteps while conserving global ocean volume to machine precision.
+    fn step_ocean_semi_implicit(&mut self, dt: f64) {
+        const THETA: f64 = 0.60;
+        let nc = self.grid.nc;
+        let ns = self.grid.ns;
+        let n2 = self.grid.total_padded;
+        let nz = self.nz;
+        let g = self.cfg.gravity_ms2.max(0.1);
+        let alpha = THETA * THETA * dt * dt * g;
+        let inv_dxi = 1.0 / self.grid.dxi;
+        let inv_2dxi = 0.5 / self.grid.dxi;
+        let inv_12dxi = 1.0 / (12.0 * self.grid.dxi);
+
+        // 1. Evaluate explicit slow + (1 - theta) barotropic PG tendencies at t^n
+        //    (Coriolis is applied via exact analytical 2x2 rotation below so |G| == 1 for any f*dt!)
+        self.evaluate_rhs_opts(1.0 - THETA, false, dt);
+
+        // Save eta^n and compute div(U^n)
+        let eta_n = self.ps.clone();
+        let mut div_n = vec![0.0; n2];
+        self.compute_barotropic_div(&mut div_n);
+
+        // 2. Provisional velocity u* with exact energy-conserving rotational Coriolis + explicit slow RHS
+        for p in 0..NUM_PANELS {
+            for j in 0..nc {
+                for i in 0..nc {
+                    let idx = self.grid.idx(p, i, j);
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    let f_dt = self.grid.coriolis[idx] * dt;
+                    let (sin_f, cos_f) = f_dt.sin_cos();
+                    for k in 0..nz {
+                        let o = k * n2 + idx;
+                        let u1_pre = self.u1[o] + dt * self.ws.du1[o];
+                        let u2_pre = self.u2[o] + dt * self.ws.du2[o];
+                        let (ue, vn) = self.grid.cov_to_geo(idx, u1_pre, u2_pre);
+                        let ue_rot = cos_f * ue + sin_f * vn;
+                        let vn_rot = -sin_f * ue + cos_f * vn;
+                        let (c1, c2) = self.grid.geo_to_cov(idx, ue_rot, vn_rot);
+                        self.u1[o] = c1;
+                        self.u2[o] = c2;
+                        self.theta[o] += dt * self.ws.dth[o];
+                    }
+                }
+            }
+        }
+        self.exchange_all_halos();
+
+        // Compute div(U*)
+        let mut div_star = vec![0.0; n2];
+        self.compute_barotropic_div(&mut div_star);
+
+        // Build Helmholtz RHS: rhs = eta^n - dt * ((1 - theta)*div(U^n) + theta*div(U*))
+        let mut rhs = vec![0.0; n2];
+        for p in 0..NUM_PANELS {
+            for j in 0..nc {
+                for i in 0..nc {
+                    let idx = self.grid.idx(p, i, j);
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    rhs[idx] = eta_n[idx] - dt * ((1.0 - THETA) * div_n[idx] + THETA * div_star[idx]);
+                }
+            }
+        }
+
+        // 3. Solve [I - alpha * div(H grad)] eta^{n+1} = rhs via area-weighted Jacobi-PCG
+        let mut diag_inv = vec![1.0; n2];
+        let inv_dxi2 = inv_dxi * inv_dxi;
+        for p in 0..NUM_PANELS {
+            let base = p * ns * ns;
+            for j in 0..nc {
+                let row = base + (j + NG) * ns;
+                for i in 0..nc {
+                    let ii = i + NG;
+                    let idx = row + ii;
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    let mut sum_c = 0.0;
+                    if self.mask[idx - 1] != 0 {
+                        let f = self.grid.xface_idx(p, i, j);
+                        sum_c += 0.5 * (self.depth_m[idx] + self.depth_m[idx - 1])
+                            * self.grid.sqrt_g_xface[f]
+                            * self.grid.g_inv11_xface[f];
+                    }
+                    if self.mask[idx + 1] != 0 {
+                        let f = self.grid.xface_idx(p, i + 1, j);
+                        sum_c += 0.5 * (self.depth_m[idx] + self.depth_m[idx + 1])
+                            * self.grid.sqrt_g_xface[f]
+                            * self.grid.g_inv11_xface[f];
+                    }
+                    if self.mask[idx - ns] != 0 {
+                        let f = self.grid.yface_idx(p, i, j);
+                        sum_c += 0.5 * (self.depth_m[idx] + self.depth_m[idx - ns])
+                            * self.grid.sqrt_g_yface[f]
+                            * self.grid.g_inv22_yface[f];
+                    }
+                    if self.mask[idx + ns] != 0 {
+                        let f = self.grid.yface_idx(p, i, j + 1);
+                        sum_c += 0.5 * (self.depth_m[idx] + self.depth_m[idx + ns])
+                            * self.grid.sqrt_g_yface[f]
+                            * self.grid.g_inv22_yface[f];
+                    }
+                    let d_ii = 1.0 + alpha * sum_c * inv_dxi2 * self.grid.inv_sqrt_g[idx];
+                    diag_inv[idx] = 1.0 / d_ii.max(1.0);
+                }
+            }
+        }
+
+        let mut x = eta_n;
+        let mut ax = vec![0.0; n2];
+        self.apply_barotropic_helmholtz(&mut x, alpha, &mut ax);
+
+        let mut r = vec![0.0; n2];
+        let mut z = vec![0.0; n2];
+        let mut p_dir = vec![0.0; n2];
+        let mut ap = vec![0.0; n2];
+
+        let mut rz = 0.0;
+        let mut b_norm2 = 0.0;
+        let mut r_norm2 = 0.0;
+        for p in 0..NUM_PANELS {
+            for j in 0..nc {
+                for i in 0..nc {
+                    let idx = self.grid.idx(p, i, j);
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    let w = self.grid.cell_area[idx];
+                    let ri = rhs[idx] - ax[idx];
+                    r[idx] = ri;
+                    z[idx] = diag_inv[idx] * ri;
+                    p_dir[idx] = z[idx];
+                    rz += w * ri * z[idx];
+                    r_norm2 += w * ri * ri;
+                    b_norm2 += w * rhs[idx] * rhs[idx];
+                }
+            }
+        }
+
+        let tol2 = (1e-10_f64).powi(2) * b_norm2.max(1e-24);
+        if r_norm2 > tol2 {
+            for _iter in 0..80 {
+                self.apply_barotropic_helmholtz(&mut p_dir, alpha, &mut ap);
+                let mut pap = 0.0;
+                for p in 0..NUM_PANELS {
+                    for j in 0..nc {
+                        for i in 0..nc {
+                            let idx = self.grid.idx(p, i, j);
+                            if self.mask[idx] == 0 {
+                                continue;
+                            }
+                            pap += self.grid.cell_area[idx] * p_dir[idx] * ap[idx];
+                        }
+                    }
+                }
+                if pap <= 1e-30 {
+                    break;
+                }
+                let step_a = rz / pap;
+                let mut rz_new = 0.0;
+                r_norm2 = 0.0;
+                for p in 0..NUM_PANELS {
+                    for j in 0..nc {
+                        for i in 0..nc {
+                            let idx = self.grid.idx(p, i, j);
+                            if self.mask[idx] == 0 {
+                                continue;
+                            }
+                            x[idx] += step_a * p_dir[idx];
+                            let ri = r[idx] - step_a * ap[idx];
+                            r[idx] = ri;
+                            let zi = diag_inv[idx] * ri;
+                            z[idx] = zi;
+                            let w = self.grid.cell_area[idx];
+                            rz_new += w * ri * zi;
+                            r_norm2 += w * ri * ri;
+                        }
+                    }
+                }
+                if r_norm2 <= tol2 {
+                    break;
+                }
+                let beta = rz_new / rz.max(1e-30);
+                for p in 0..NUM_PANELS {
+                    for j in 0..nc {
+                        for i in 0..nc {
+                            let idx = self.grid.idx(p, i, j);
+                            if self.mask[idx] == 0 {
+                                continue;
+                            }
+                            p_dir[idx] = z[idx] + beta * p_dir[idx];
+                        }
+                    }
+                }
+                rz = rz_new;
+            }
+        }
+
+        // 4. Commit eta^{n+1} and apply implicit barotropic pressure-gradient correction to every layer
+        self.ps.copy_from_slice(&x);
+        self.grid.exchange_scalar_halo(&mut self.ps);
+        let coeff = THETA * dt * g;
+        for p in 0..NUM_PANELS {
+            let base = p * ns * ns;
+            for j in 0..nc {
+                let jj = j + NG;
+                let row = base + jj * ns;
+                let row_m1 = base + (jj - 1) * ns;
+                let row_m2 = base + (jj - 2) * ns;
+                let row_p1 = base + (jj + 1) * ns;
+                let row_p2 = base + (jj + 2) * ns;
+                for i in 0..nc {
+                    let ii = i + NG;
+                    let idx = row + ii;
+                    if self.mask[idx] == 0 {
+                        continue;
+                    }
+                    let iw1 = idx - 1;
+                    let iw2 = idx - 2;
+                    let ie1 = idx + 1;
+                    let ie2 = idx + 2;
+                    let is1 = row_m1 + ii;
+                    let is2 = row_m2 + ii;
+                    let in1 = row_p1 + ii;
+                    let in2 = row_p2 + ii;
+                    let mw1 = self.mask[iw1] != 0;
+                    let mw2 = self.mask[iw2] != 0;
+                    let me1 = self.mask[ie1] != 0;
+                    let me2 = self.mask[ie2] != 0;
+                    let ms1 = self.mask[is1] != 0;
+                    let ms2 = self.mask[is2] != 0;
+                    let mn1 = self.mask[in1] != 0;
+                    let mn2 = self.mask[in2] != 0;
+
+                    let deta_dxi = mderiv(&self.ps, idx, iw2, iw1, ie1, ie2, mw2, mw1, me1, me2, inv_12dxi, inv_2dxi, inv_dxi);
+                    let deta_deta = mderiv(&self.ps, idx, is2, is1, in1, in2, ms2, ms1, mn1, mn2, inv_12dxi, inv_2dxi, inv_dxi);
+                    for k in 0..nz {
+                        let o = k * n2 + idx;
+                        self.u1[o] -= coeff * deta_dxi;
+                        self.u2[o] -= coeff * deta_deta;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Advance 3D baroclinic GCM by `n_steps` of size `dt` [s] using 3-stage SSP-RK3
+    /// (or Semi-Implicit Free-Surface Helmholtz for `OceanBoussinesq` when `semi_implicit_barotropic` is enabled).
     pub fn step_n(&mut self, n_steps: usize, dt: f64) {
         let nc = self.grid.nc;
         let n2 = self.grid.total_padded;
         let nz = self.nz;
+        let use_si_bt =
+            self.mode == Baroclinic3DMode::OceanBoussinesq && self.cfg.semi_implicit_barotropic;
 
         for _ in 0..n_steps {
+            if use_si_bt {
+                self.step_ocean_semi_implicit(dt);
+                self.apply_convective_adjustment();
+                self.step_moisture_and_sea_ice(dt);
+                self.step_count += 1;
+                self.sim_time = (self.step_count as f64) * dt;
+                continue;
+            }
             self.ws.ps0.copy_from_slice(&self.ps);
             self.ws.u1_0.copy_from_slice(&self.u1);
             self.ws.u2_0.copy_from_slice(&self.u2);
