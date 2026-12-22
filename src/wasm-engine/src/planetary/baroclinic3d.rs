@@ -2327,19 +2327,35 @@ impl Planetary3DState {
         }
     }
 
+    /// Returns `true` if cell `(layer_k, idx)` is wet ocean water (not continental land AND,
+    /// in 3D `OceanBoussinesq` mode, the real NOAA ETOPO1 seabed lies deeper than `lev_mid[k]`).
+    #[inline]
+    pub fn is_layer_wet(&self, layer_k: usize, idx: usize) -> bool {
+        if self.mask[idx] == 0 {
+            return false;
+        }
+        if self.mode == Baroclinic3DMode::OceanBoussinesq {
+            let k = layer_k.min(self.nz - 1);
+            // `topo_m` is signed ETOPO1 elevation (< 0 in ocean), so `-topo_m` is actual seafloor depth [m].
+            return (-self.topo_m[idx]) >= self.lev_mid[k];
+        }
+        true
+    }
+
     /// Sample field at layer `k` (`0..nz`) and padded cell `idx`.
     /// Field IDs: `0=h/ps`, `1=eta/ps_anom`, `2=u_east`, `3=v_north`, `4=speed`, `5=vorticity`,
-    /// `6=pv/temp_anom`, `7=topo`, `8=temp`, `9=mask`.
+    /// `6=pv/temp_anom`, `7=topo/bathymetry`, `8=temp`, `9=mask`.
     #[inline]
     pub fn sample_layer_field(&self, field_id: u32, layer_k: usize, idx: usize) -> f64 {
         let k = layer_k.min(self.nz - 1);
         let o = k * self.grid.total_padded + idx;
         if field_id == 9 {
-            return self.mask[idx] as f64;
+            return if self.is_layer_wet(k, idx) { 1.0 } else { 0.0 };
         }
         if field_id == 7 {
             return match self.mode {
-                Baroclinic3DMode::OceanBoussinesq => self.topo_m[idx],
+                // Depth-positive convention (`d > 0` deep ocean blue, `d <= 0` land green/brown) matching SHEL `TopoBathy`
+                Baroclinic3DMode::OceanBoussinesq => -self.topo_m[idx],
                 Baroclinic3DMode::AtmosphereSigma => {
                     if self.enable_sea_ice {
                         self.ice_frac[idx]
@@ -2351,7 +2367,13 @@ impl Planetary3DState {
                 }
             };
         }
-        if self.mask[idx] == 0 {
+        // Surface barotropic fields (`0=h/ps`, `1=eta`) use surface coastline mask; 3D interior fields use depth-aware mask!
+        let is_barotropic_surface = field_id == 0 || field_id == 1;
+        if is_barotropic_surface {
+            if self.mask[idx] == 0 {
+                return f64::NAN;
+            }
+        } else if !self.is_layer_wet(k, idx) {
             return f64::NAN;
         }
         match field_id {
@@ -2430,7 +2452,7 @@ impl Planetary3DState {
                 let nj = fy.round().clamp(0.0, (nc - 1) as f64) as usize;
                 let near_idx = self.grid.idx(p, ni, nj);
                 if p_id == 9 {
-                    out[row + ix] = self.mask[near_idx] as f32;
+                    out[row + ix] = if self.is_layer_wet(layer_k, near_idx) { 1.0 } else { 0.0 };
                     continue;
                 }
                 if self.mask[near_idx] == 0 {

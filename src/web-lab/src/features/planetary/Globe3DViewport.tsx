@@ -965,13 +965,27 @@ export function Globe3DViewport({
           cb = lb * (1 - oceanBlend) + ob * oceanBlend;
         }
 
-        // Day/night terminator (substellar at planetary +X)
+        // Day/night terminator (substellar at planetary +X) + 3D relief hill-shading controlled by Relief slider
         let dayFactor = 1.0;
         if (dayNight) {
           const tDay = Math.max(0, Math.min(1, (gx + 0.18) / 0.43));
           dayFactor = 0.28 + 0.84 * tDay * tDay * (3 - 2 * tDay);
         }
-        const shade = (0.48 + 0.55 * Math.max(0, 0.35 * nx + 0.35 * ny + 0.86 * nz)) * dayFactor;
+        let reliefBump = 0;
+        if (exag > 0.002) {
+          const src = topoCells ?? scalarCells;
+          const h00 = Number.isFinite(src[c00]) ? src[c00] : 0;
+          const h10 = Number.isFinite(src[c10]) ? src[c10] : h00;
+          const h01 = Number.isFinite(src[c01]) ? src[c01] : h00;
+          const h11 = Number.isFinite(src[c11]) ? src[c11] : h00;
+          const dhdXi = (1 - ty) * (h10 - h00) + ty * (h11 - h01);
+          const dhdEta = (1 - tx) * (h01 - h00) + tx * (h11 - h10);
+          const normScale = topoCells ? 1 / 1800 : 1 / Math.max(1e-6, span);
+          reliefBump = Math.max(-0.55, Math.min(0.55, (dhdXi + dhdEta) * normScale * exag * 18));
+        }
+        const shade =
+          (0.48 + 0.55 * Math.max(0, Math.min(1.25, 0.35 * nx + 0.35 * ny + 0.86 * nz + reliefBump))) *
+          dayFactor;
         const rim = Math.pow(1 - nz, 3) * 0.38;
 
         // Optional cubed-sphere 12-edge seam highlight
@@ -1053,6 +1067,7 @@ export function Globe3DViewport({
     activeField,
     colormap,
     dayNight,
+    exag,
     showGridSeams,
     showGraticule,
     fallbackAngles,
@@ -1569,7 +1584,10 @@ export function Globe3DViewport({
             <div className="h-2.5 w-28 rounded-sm border border-slate-700" style={{ background: lutCss }} />
             <span className="font-mono text-slate-400">{formatScientific(rangeReadout.max)}</span>
           </div>
-          <label className="flex items-center gap-1.5 text-slate-400">
+          <label
+            title="3D vertical topographic relief & hill-shading exaggeration"
+            className="flex items-center gap-1.5 text-slate-400"
+          >
             Relief
             <input
               type="range"

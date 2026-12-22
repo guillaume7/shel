@@ -593,9 +593,14 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         scenario.planetary?.preset === 'earth_m2_tides' ||
         Boolean(scenario.planetary?.useEarthContinents));
 
-    // For Earth Ocean planetary models, derive the exact NOAA ETOPO1 land mask from the solver's
-    // projected `wet_mask` once so the 2D map shows ONE solver-exact filled coastline (no double coastline!).
-    const earthMaskKey = isEarthOceanOnly && wetMask && wetMask.length === nx * ny ? 1 : 0;
+    // For Earth Ocean planetary models, derive the exact depth-aware NOAA ETOPO1 land/seabed mask
+    // from the solver's projected `wet_mask` so descending from L1 -> L6 reveals submerged shelves & ridges!
+    let wetMaskChecksum = 0;
+    if (isEarthOceanOnly && wetMask && wetMask.length === nx * ny) {
+      for (let k = 0; k < wetMask.length; k += 7) {
+        wetMaskChecksum += wetMask[k] >= 0.5 ? 1 : 0;
+      }
+    }
     const effectiveCoastMask = useMemo(() => {
       if (isEarthOceanOnly && wetMask && wetMask.length === nx * ny) {
         const m = new Uint8Array(nx * ny);
@@ -605,9 +610,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         return m;
       }
       return staticMask;
-      // Only recompute on grid/scenario change or first arrival of planetary wetMask
+      // Recompute only when depth layer mask actually changes
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [earthMaskKey, isEarthOceanOnly, nx, ny, scenario.id, staticMask]);
+    }, [wetMaskChecksum, isEarthOceanOnly, nx, ny, scenario.id, staticMask]);
 
     // Always-on crisp coastline polygon & filled landmass (exact model ETOPO1 mask on Earth Ocean,
     // bathymetry/staticMask on regional coastal domains; atmospheric Earth uses vector outlines below)
