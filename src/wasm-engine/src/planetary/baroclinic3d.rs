@@ -21,6 +21,7 @@ use std::f64::consts::PI;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{PlanetaryConfig, ScalarTelemetry};
+use crate::hydro3d::eos_density_anomaly_kg_m3;
 use crate::planetary::earth::{earth_ocean_depth_m, earth_relief_m, is_earth_land};
 use crate::planetary::grid::{xyz_to_panel_xi_eta, CubedSphereGrid, NG, NUM_PANELS};
 
@@ -89,11 +90,13 @@ struct Workspace3D {
     u1_0: Vec<f64>,
     u2_0: Vec<f64>,
     th0: Vec<f64>,
+    sal0: Vec<f64>,
 
     dps: Vec<f64>,
     du1: Vec<f64>,
     du2: Vec<f64>,
     dth: Vec<f64>,
+    dsal: Vec<f64>,
 
     u_con1: Vec<f64>,
     u_con2: Vec<f64>,
@@ -114,6 +117,8 @@ struct Workspace3D {
     fy_m: Vec<f64>,
     fx_t: Vec<f64>,
     fy_t: Vec<f64>,
+    fx_s: Vec<f64>,
+    fy_s: Vec<f64>,
 }
 
 impl Workspace3D {
@@ -127,10 +132,12 @@ impl Workspace3D {
             u1_0: vec![0.0; n3],
             u2_0: vec![0.0; n3],
             th0: vec![0.0; n3],
+            sal0: vec![0.0; n3],
             dps: vec![0.0; n2],
             du1: vec![0.0; n3],
             du2: vec![0.0; n3],
             dth: vec![0.0; n3],
+            dsal: vec![0.0; n3],
             u_con1: vec![0.0; n3],
             u_con2: vec![0.0; n3],
             phi: vec![0.0; n3],
@@ -147,6 +154,8 @@ impl Workspace3D {
             fy_m: vec![0.0; ny],
             fx_t: vec![0.0; nx],
             fy_t: vec![0.0; ny],
+            fx_s: vec![0.0; nx],
+            fy_s: vec![0.0; ny],
         }
     }
 
@@ -207,8 +216,14 @@ pub struct Planetary3DState {
     /// 3D covariant velocity `[nz * total_padded]` (`k=0` top .. `nz-1` bottom).
     pub u1: Vec<f64>,
     pub u2: Vec<f64>,
-    /// 3D thermodynamic scalar `[nz * total_padded]`: potential temp `theta` [K] (atm) or `T` [°C] (ocean).
+    /// 3D thermodynamic scalar `[nz * total_padded]`: potential temp `theta` [K] (atm) or `theta` [°C] (ocean).
     pub theta: Vec<f64>,
+    /// 3D prognostic salinity `S` [psu] (`len = nz * total_padded` for `OceanBoussinesq`, else empty).
+    pub salinity: Vec<f64>,
+    /// 3D UNESCO-1983 potential density anomaly `sigma_theta = rho(theta, S) - 1025` [kg/m³] (ocean).
+    pub rho_anom: Vec<f64>,
+    /// 3D Brunt-Väisälä buoyancy frequency squared `N² = -(g/rho0) d(sigma_theta)/dz` [s⁻²] (ocean).
+    pub n2_bv: Vec<f64>,
     // ---- Phase 3 (v5.2): Prognostic Moisture & Sea Ice ----
     pub enable_moisture: bool,
     pub enable_sea_ice: bool,
@@ -371,6 +386,21 @@ impl Planetary3DState {
         let u1 = vec![0.0; n3];
         let u2 = vec![0.0; n3];
         let mut theta = vec![0.0; n3];
+        let mut salinity = if mode == Baroclinic3DMode::OceanBoussinesq {
+            vec![34.7; n3]
+        } else {
+            Vec::new()
+        };
+        let rho_anom = if mode == Baroclinic3DMode::OceanBoussinesq {
+            vec![0.0; n3]
+        } else {
+            Vec::new()
+        };
+        let n2_bv = if mode == Baroclinic3DMode::OceanBoussinesq {
+            vec![0.0; n3]
+        } else {
+            Vec::new()
+        };
 
         // Initialize 3D temperature / potential temperature & surface pressure / elevation
         let rd = if cfg.gas_constant_rd > 0.0 {
@@ -438,16 +468,19 @@ impl Planetary3DState {
                 };
                 for k in 0..nz {
                     let z_frac = lev_mid[k] / ref_scale;
-                    // Exponential thermocline stratification: warm surface tropics, cold 2°C abyss
+                    // Exponential thermocline & halocline stratification
                     let vert_decay = (-z_frac / 0.25).exp();
                     for idx in 0..n2 {
-                        if mask[idx] == 0 {
-                            theta[k * n2 + idx] = 0.0;
-                            continue;
-                        }
-                        let clat = grid.lat[idx].cos();
+                        let lat = grid.lat[idx];
+                        let lon = grid.lon[idx];
+                        let clat = lat.cos();
                         let t_surf = -1.0 + dty * clat * clat;
+                        let s_surf = global_ocean_surface_salinity_clim(lon, lat);
+                        // Initialize even land cells with the smooth background climatology so
+                        // cubed-sphere panel-edge ghost interpolation near coastlines never
+                        // introduces artificial 0 psu freshwater spikes into adjacent wet halos.
                         theta[k * n2 + idx] = 2.0 + (t_surf - 2.0) * vert_decay;
+                        salinity[k * n2 + idx] = 34.7 + (s_surf - 34.7) * vert_decay;
                     }
                 }
             }
@@ -512,6 +545,9 @@ impl Planetary3DState {
             u1,
             u2,
             theta,
+            salinity,
+            rho_anom,
+            n2_bv,
             enable_moisture,
             enable_sea_ice,
             solar_multiplier,
@@ -607,6 +643,10 @@ impl Planetary3DState {
             let off = k * n2;
             self.grid
                 .exchange_scalar_halo(&mut self.theta[off..off + n2]);
+            if !self.salinity.is_empty() {
+                self.grid
+                    .exchange_scalar_halo(&mut self.salinity[off..off + n2]);
+            }
             self.grid.exchange_vector_halo(
                 &mut self.u1[off..off + n2],
                 &mut self.u2[off..off + n2],
@@ -700,8 +740,8 @@ impl Planetary3DState {
                 }
             }
             Baroclinic3DMode::OceanBoussinesq => {
-                const ALPHA_T: f64 = 2.0e-4; // thermal expansion [1/K]
-                const T_REF: f64 = 10.0;
+                const RHO0: f64 = 1025.0;
+                let has_sal = !self.salinity.is_empty();
                 for k in 0..nz {
                     let off = k * n2;
                     for idx in 0..n2 {
@@ -713,19 +753,34 @@ impl Planetary3DState {
                         self.ws.temp[off + idx] = self.theta[off + idx];
                     }
                 }
-                // Hydrostatic baroclinic pressure anomaly integrated top-to-bottom (k = 0 .. nz-1)
+                // Full nonlinear UNESCO-1983 (Millero & Poisson 1981) EOS rho'(theta, S) strictly in f64
+                // + downward hydrostatic baroclinic pressure integral + Brunt-Väisälä frequency N²
                 for idx in 0..n2 {
                     if self.mask[idx] == 0 {
                         for k in 0..nz {
                             self.ws.phi[k * n2 + idx] = 0.0;
                             self.ws.bernoulli[k * n2 + idx] = 0.0;
+                            if has_sal {
+                                self.rho_anom[k * n2 + idx] = 0.0;
+                                self.n2_bv[k * n2 + idx] = 0.0;
+                            }
                         }
                         continue;
                     }
                     let mut p_bc = bt_pg_weight * g * self.ps[idx]; // explicit fraction of barotropic g * eta
                     for k in 0..nz {
                         let off = k * n2;
-                        let rho_rel = -ALPHA_T * (self.theta[off + idx] - T_REF);
+                        let sal_k = if has_sal { self.salinity[off + idx] } else { 34.7 };
+                        let rho_p = eos_density_anomaly_kg_m3(
+                            self.theta[off + idx],
+                            sal_k,
+                            RHO0,
+                            "unesco_1983",
+                        );
+                        if has_sal {
+                            self.rho_anom[off + idx] = rho_p;
+                        }
+                        let rho_rel = rho_p / RHO0;
                         let p_mid = p_bc + 0.5 * g * rho_rel * self.d_lev[k];
                         p_bc += g * rho_rel * self.d_lev[k];
                         self.ws.phi[off + idx] = p_mid;
@@ -734,13 +789,25 @@ impl Planetary3DState {
                                 + self.u2[off + idx] * self.ws.u_con2[off + idx]);
                         self.ws.bernoulli[off + idx] = p_mid + ke;
                     }
+                    // Brunt-Väisälä buoyancy frequency squared N² = (g / rho0) * d(sigma_theta)/dz_down [s⁻²]
+                    if has_sal {
+                        for k in 0..nz {
+                            let k_up = k.saturating_sub(1);
+                            let k_dn = (k + 1).min(nz - 1);
+                            let dz_span = (self.lev_mid[k_dn] - self.lev_mid[k_up]).max(1.0);
+                            let drho = self.rho_anom[k_dn * n2 + idx] - self.rho_anom[k_up * n2 + idx];
+                            self.n2_bv[k * n2 + idx] = (g / RHO0) * drho / dz_span;
+                        }
+                    }
                 }
             }
         }
 
-        // 2. Per-layer horizontal mass & temperature fluxes + exact 12-edge matching
+        // 2. Per-layer horizontal mass, temperature & salinity fluxes + exact 12-edge matching
         self.ws.dps.fill(0.0);
         self.ws.dth.fill(0.0);
+        self.ws.dsal.fill(0.0);
+        let has_sal = self.mode == Baroclinic3DMode::OceanBoussinesq && !self.salinity.is_empty();
 
         let c_ext = match self.mode {
             Baroclinic3DMode::AtmosphereSigma => 310.0,
@@ -769,6 +836,9 @@ impl Planetary3DState {
                         if self.mask[idx_l] == 0 || self.mask[idx_r] == 0 {
                             self.ws.fx_m[fidx] = 0.0;
                             self.ws.fx_t[fidx] = 0.0;
+                            if has_sal {
+                                self.ws.fx_s[fidx] = 0.0;
+                            }
                             continue;
                         }
                         let m_l = match self.mode {
@@ -807,6 +877,14 @@ impl Planetary3DState {
                             self.theta[off + idx_r]
                         };
                         self.ws.fx_t[fidx] = f_mass * th_up;
+                        if has_sal {
+                            let s_up = if f_mass >= 0.0 {
+                                self.salinity[off + idx_l]
+                            } else {
+                                self.salinity[off + idx_r]
+                            };
+                            self.ws.fx_s[fidx] = f_mass * s_up;
+                        }
                     }
                 }
 
@@ -825,6 +903,9 @@ impl Planetary3DState {
                         if self.mask[idx_s] == 0 || self.mask[idx_n] == 0 {
                             self.ws.fy_m[fidx] = 0.0;
                             self.ws.fy_t[fidx] = 0.0;
+                            if has_sal {
+                                self.ws.fy_s[fidx] = 0.0;
+                            }
                             continue;
                         }
                         let m_s = match self.mode {
@@ -863,6 +944,14 @@ impl Planetary3DState {
                             self.theta[off + idx_n]
                         };
                         self.ws.fy_t[fidx] = f_mass * th_up;
+                        if has_sal {
+                            let s_up = if f_mass >= 0.0 {
+                                self.salinity[off + idx_s]
+                            } else {
+                                self.salinity[off + idx_n]
+                            };
+                            self.ws.fy_s[fidx] = f_mass * s_up;
+                        }
                     }
                 }
             }
@@ -880,6 +969,14 @@ impl Planetary3DState {
                 let tavg_a = 0.5 * (ta + pair.sign_b_to_a * tb);
                 set_ef(&self.grid, &mut self.ws.fx_t, &mut self.ws.fy_t, pair.panel_a, pair.edge_a, pair.idx_a, tavg_a);
                 set_ef(&self.grid, &mut self.ws.fx_t, &mut self.ws.fy_t, pair.panel_b, pair.edge_b, pair.idx_b, pair.sign_b_to_a * tavg_a);
+
+                if has_sal {
+                    let sa = get_ef(&self.grid, &self.ws.fx_s, &self.ws.fy_s, pair.panel_a, pair.edge_a, pair.idx_a);
+                    let sb = get_ef(&self.grid, &self.ws.fx_s, &self.ws.fy_s, pair.panel_b, pair.edge_b, pair.idx_b);
+                    let savg_a = 0.5 * (sa + pair.sign_b_to_a * sb);
+                    set_ef(&self.grid, &mut self.ws.fx_s, &mut self.ws.fy_s, pair.panel_a, pair.edge_a, pair.idx_a, savg_a);
+                    set_ef(&self.grid, &mut self.ws.fx_s, &mut self.ws.fy_s, pair.panel_b, pair.edge_b, pair.idx_b, pair.sign_b_to_a * savg_a);
+                }
             }
 
             // Accumulate horizontal mass divergence per layer and vertically integrated dps/dt
@@ -910,6 +1007,14 @@ impl Planetary3DState {
                             Baroclinic3DMode::OceanBoussinesq => (self.depth_m[idx] * inv_ref_scale).max(0.05),
                         };
                         self.ws.dth[off + idx] = (-div_t + self.theta[off + idx] * div_m) / denom;
+                        if has_sal {
+                            let sx_w = self.ws.fx_s[self.grid.xface_idx(p, i, j)];
+                            let sx_e = self.ws.fx_s[self.grid.xface_idx(p, i + 1, j)];
+                            let sy_s = self.ws.fy_s[self.grid.yface_idx(p, i, j)];
+                            let sy_n = self.ws.fy_s[self.grid.yface_idx(p, i, j + 1)];
+                            let div_s = ((sx_e - sx_w) + (sy_n - sy_s)) * inv_dxi * self.grid.inv_sqrt_g[idx];
+                            self.ws.dsal[off + idx] = (-div_s + self.salinity[off + idx] * div_m) / denom;
+                        }
                     }
                 }
             }
@@ -1121,11 +1226,12 @@ impl Planetary3DState {
                             0.0
                         };
 
-                        // Physical forcings: radiative relaxation / wind stress / drag / vertical diffusion
+                        // Physical forcings: radiative relaxation / wind stress / drag / solar SW / E-P / vertical diffusion
                         let mut drag = kv_atm + self.cfg.rayleigh_drag_s1;
                         let mut f_ext1 = 0.0;
                         let mut f_ext2 = 0.0;
                         let mut q_diab = 0.0;
+                        let mut s_diab = 0.0;
 
                         match self.mode {
                             Baroclinic3DMode::AtmosphereSigma => {
@@ -1173,19 +1279,39 @@ impl Planetary3DState {
                                 }
                             }
                             Baroclinic3DMode::OceanBoussinesq => {
-                                // Surface wind stress on top layer k = 0 (Trades + NH Westerlies + Roaring 50s ACC)
+                                let lat = self.grid.lat[idx];
+                                let lon = self.grid.lon[idx];
+                                let (slat, clat) = lat.sin_cos();
+                                const RHO0_CP: f64 = 1025.0 * 3990.0;
+                                // Shortwave solar insolation Q_sw(lat) [W/m²] with Jerlov optical penetration (k=0, 1)
+                                let q_sw_tot = 235.0 * self.solar_multiplier * (1.241 - 0.723 * slat * slat);
+                                // Surface wind stress + air-sea heat & (E - P) freshwater/salt exchange on top layer k = 0
                                 if k == 0 {
-                                    let lat = self.grid.lat[idx];
                                     let tau_x = global_ocean_wind_stress(lat, tau_wind_amp);
                                     let acc_e = tau_x / (1025.0 * dlev_k);
                                     let (fc1, fc2) = self.grid.geo_to_cov(idx, acc_e, 0.0);
                                     f_ext1 = fc1;
                                     f_ext2 = fc2;
 
-                                    // Haney surface temperature restoring (15-day timescale)
-                                    let clat = lat.cos();
+                                    // Air-sea interface heat exchange: 85% solar SW absorption + Haney/COARE LW+SH+LH bulk damping
+                                    let q_sw_0 = 0.85 * q_sw_tot / (RHO0_CP * dlev_k);
                                     let t_star = -1.0 + dty * clat * clat;
-                                    q_diab = -(self.theta[off + idx] - t_star) / (15.0 * 86_400.0);
+                                    let q_lw_turb = -(self.theta[off + idx] - t_star) / (15.0 * 86_400.0);
+                                    // Subtract climatological mean SW so equilibrium SST stays aligned with t_star while responding to solar_multiplier!
+                                    let q_sw_eq = 0.85 * 235.0 * (1.241 - 0.723 * slat * slat) / (RHO0_CP * dlev_k);
+                                    q_diab = (q_sw_0 - q_sw_eq) + q_lw_turb;
+
+                                    // Air-sea freshwater exchange: (E - P) virtual salt flux + gentle 45-day SSS restoring
+                                    if has_sal {
+                                        let ep_m_s = global_ocean_ep_m_s(lat);
+                                        let s_clim = global_ocean_surface_salinity_clim(lon, lat);
+                                        s_diab = (34.7 * ep_m_s / dlev_k)
+                                            - (self.salinity[off + idx] - s_clim) / (45.0 * 86_400.0);
+                                    }
+                                } else if k == 1 {
+                                    // 15% Jerlov Type I penetrating shortwave solar radiation into subsurface layer k = 1
+                                    let q_sw_1 = 0.15 * (q_sw_tot - 235.0 * (1.241 - 0.723 * slat * slat)) / (RHO0_CP * dlev_k);
+                                    q_diab += q_sw_1;
                                 }
                                 // Bottom drag on abyssal layer k = nz - 1 (stronger over shallow shelves) + interior Rayleigh friction
                                 if k == nz - 1 {
@@ -1194,7 +1320,7 @@ impl Planetary3DState {
                                 } else {
                                     drag += 1.0 / (40.0 * 86_400.0);
                                 }
-                                // Mild vertical mixing between adjacent ocean layers
+                                // Vertical mixing & upwind vertical advection of (u, v, theta, salinity)
                                 let nu_v = 2.0e-3;
                                 let kv_t = 5.0e-4;
                                 if k > 0 {
@@ -1204,6 +1330,9 @@ impl Planetary3DState {
                                     f_ext1 += fac_u * (self.u1[(k - 1) * n2 + idx] - self.u1[off + idx]);
                                     f_ext2 += fac_u * (self.u2[(k - 1) * n2 + idx] - self.u2[off + idx]);
                                     q_diab += fac_t * (self.theta[(k - 1) * n2 + idx] - self.theta[off + idx]);
+                                    if has_sal {
+                                        s_diab += fac_t * (self.salinity[(k - 1) * n2 + idx] - self.salinity[off + idx]);
+                                    }
                                 }
                                 if k + 1 < nz {
                                     let dz_dn = self.lev_mid[k + 1] - self.lev_mid[k];
@@ -1212,6 +1341,28 @@ impl Planetary3DState {
                                     f_ext1 += fac_u * (self.u1[(k + 1) * n2 + idx] - self.u1[off + idx]);
                                     f_ext2 += fac_u * (self.u2[(k + 1) * n2 + idx] - self.u2[off + idx]);
                                     q_diab += fac_t * (self.theta[(k + 1) * n2 + idx] - self.theta[off + idx]);
+                                    if has_sal {
+                                        s_diab += fac_t * (self.salinity[(k + 1) * n2 + idx] - self.salinity[off + idx]);
+                                    }
+                                }
+                                if has_sal {
+                                    // Vertical upwind advection of salinity (-w * dS/dz) + 4th-order hyperdiffusion
+                                    let vadv_s = if w_mid > 0.0 && k + 1 < nz {
+                                        w_mid * (self.salinity[(k + 1) * n2 + idx] - self.salinity[off + idx])
+                                            / (self.lev_mid[k + 1] - self.lev_mid[k])
+                                    } else if w_mid < 0.0 && k > 0 {
+                                        w_mid * (self.salinity[off + idx] - self.salinity[(k - 1) * n2 + idx])
+                                            / (self.lev_mid[k] - self.lev_mid[k - 1])
+                                    } else {
+                                        0.0
+                                    };
+                                    let sal_s = &self.salinity[off..off + n2];
+                                    let hd_s = if hd_rate > 0.0 {
+                                        -0.5 * hd_rate * biharm4(sal_s, idx, iw2, iw1, ie1, ie2, is2, is1, in1, in2, mw2, mw1, me1, me2, ms2, ms1, mn1, mn2)
+                                    } else {
+                                        0.0
+                                    };
+                                    s_diab += vadv_s + hd_s;
                                 }
                             }
                         }
@@ -1243,17 +1394,24 @@ impl Planetary3DState {
                             + f_ext2
                             + hd_u2;
                         self.ws.dth[off + idx] += vadv_th + q_diab + hd_th;
+                        if has_sal {
+                            self.ws.dsal[off + idx] += s_diab;
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Conservative convective adjustment (eliminates static instability: `theta[k] < theta[k+1]`).
+    /// Conservative convective adjustment:
+    /// - `AtmosphereSigma`: eliminates superadiabatic inversions (`theta[k] < theta[k+1]`).
+    /// - `OceanBoussinesq`: eliminates potential-density inversions (`sigma_theta[k] > sigma_theta[k+1]`
+    ///   from UNESCO-1983 EOS), conservatively mixing BOTH potential temperature `theta` and `salinity`!
     fn apply_convective_adjustment(&mut self) {
         let nc = self.grid.nc;
         let n2 = self.grid.total_padded;
         let nz = self.nz;
+        let has_sal = self.mode == Baroclinic3DMode::OceanBoussinesq && !self.salinity.is_empty();
         for p in 0..NUM_PANELS {
             for j in 0..nc {
                 for i in 0..nc {
@@ -1261,18 +1419,31 @@ impl Planetary3DState {
                     if self.mask[idx] == 0 {
                         continue;
                     }
-                    // Two passes are sufficient for 6-10 layers to remove superadiabatic / heavy-over-light inversions
                     for _pass in 0..2 {
                         for k in 0..(nz - 1) {
-                            let th_top = self.theta[k * n2 + idx];
-                            let th_bot = self.theta[(k + 1) * n2 + idx];
-                            // Stable stratification requires warmer/higher-theta fluid above (`th_top >= th_bot`)
-                            if th_top < th_bot {
+                            let o_top = k * n2 + idx;
+                            let o_bot = (k + 1) * n2 + idx;
+                            let th_top = self.theta[o_top];
+                            let th_bot = self.theta[o_bot];
+                            let unstable = if has_sal {
+                                let r_top = eos_density_anomaly_kg_m3(th_top, self.salinity[o_top], 1025.0, "unesco_1983");
+                                let r_bot = eos_density_anomaly_kg_m3(th_bot, self.salinity[o_bot], 1025.0, "unesco_1983");
+                                r_top > r_bot
+                            } else {
+                                th_top < th_bot
+                            };
+                            if unstable {
                                 let w_top = self.d_lev[k];
                                 let w_bot = self.d_lev[k + 1];
-                                let th_mix = (w_top * th_top + w_bot * th_bot) / (w_top + w_bot);
-                                self.theta[k * n2 + idx] = th_mix;
-                                self.theta[(k + 1) * n2 + idx] = th_mix;
+                                let inv_w = 1.0 / (w_top + w_bot);
+                                let th_mix = (w_top * th_top + w_bot * th_bot) * inv_w;
+                                self.theta[o_top] = th_mix;
+                                self.theta[o_bot] = th_mix;
+                                if has_sal {
+                                    let s_mix = (w_top * self.salinity[o_top] + w_bot * self.salinity[o_bot]) * inv_w;
+                                    self.salinity[o_top] = s_mix;
+                                    self.salinity[o_bot] = s_mix;
+                                }
                             }
                         }
                     }
@@ -1522,6 +1693,9 @@ impl Planetary3DState {
                         self.u1[o] = c1;
                         self.u2[o] = c2;
                         self.theta[o] += dt * self.ws.dth[o];
+                        if !self.salinity.is_empty() {
+                            self.salinity[o] = (self.salinity[o] + dt * self.ws.dsal[o]).clamp(28.0, 42.0);
+                        }
                     }
                 }
             }
@@ -1800,6 +1974,11 @@ impl Planetary3DState {
             self.ws.u1_0.copy_from_slice(&self.u1);
             self.ws.u2_0.copy_from_slice(&self.u2);
             self.ws.th0.copy_from_slice(&self.theta);
+            let step_sal =
+                self.mode == Baroclinic3DMode::OceanBoussinesq && !self.salinity.is_empty();
+            if step_sal {
+                self.ws.sal0.copy_from_slice(&self.salinity);
+            }
 
             // Stage 1
             self.evaluate_rhs();
@@ -1819,6 +1998,10 @@ impl Planetary3DState {
                             self.u1[o] = self.ws.u1_0[o] + dt * self.ws.du1[o];
                             self.u2[o] = self.ws.u2_0[o] + dt * self.ws.du2[o];
                             self.theta[o] = self.ws.th0[o] + dt * self.ws.dth[o];
+                            if step_sal {
+                                self.salinity[o] =
+                                    (self.ws.sal0[o] + dt * self.ws.dsal[o]).clamp(28.0, 42.0);
+                            }
                         }
                     }
                 }
@@ -1842,6 +2025,11 @@ impl Planetary3DState {
                             self.u1[o] = 0.75 * self.ws.u1_0[o] + 0.25 * (self.u1[o] + dt * self.ws.du1[o]);
                             self.u2[o] = 0.75 * self.ws.u2_0[o] + 0.25 * (self.u2[o] + dt * self.ws.du2[o]);
                             self.theta[o] = 0.75 * self.ws.th0[o] + 0.25 * (self.theta[o] + dt * self.ws.dth[o]);
+                            if step_sal {
+                                self.salinity[o] = (0.75 * self.ws.sal0[o]
+                                    + 0.25 * (self.salinity[o] + dt * self.ws.dsal[o]))
+                                    .clamp(28.0, 42.0);
+                            }
                         }
                     }
                 }
@@ -1867,6 +2055,11 @@ impl Planetary3DState {
                             self.u1[o] = c0 * self.ws.u1_0[o] + c1 * (self.u1[o] + dt * self.ws.du1[o]);
                             self.u2[o] = c0 * self.ws.u2_0[o] + c1 * (self.u2[o] + dt * self.ws.du2[o]);
                             self.theta[o] = c0 * self.ws.th0[o] + c1 * (self.theta[o] + dt * self.ws.dth[o]);
+                            if step_sal {
+                                self.salinity[o] = (c0 * self.ws.sal0[o]
+                                    + c1 * (self.salinity[o] + dt * self.ws.dsal[o]))
+                                    .clamp(28.0, 42.0);
+                            }
                         }
                     }
                 }
@@ -2389,10 +2582,19 @@ impl Planetary3DState {
                 (ue * ue + vn * vn).sqrt()
             }
             5 => self.ws.vort[o],
-            6 => self.theta[o],
+            6 => match self.mode {
+                Baroclinic3DMode::OceanBoussinesq if !self.salinity.is_empty() => self.salinity[o],
+                _ => self.theta[o],
+            },
             8 => self.ws.temp[o],
-            10 => self.precip_mm_day[idx],
-            11 => self.ice_frac[idx],
+            10 => match self.mode {
+                Baroclinic3DMode::OceanBoussinesq if !self.rho_anom.is_empty() => self.rho_anom[o],
+                _ => self.precip_mm_day[idx],
+            },
+            11 => match self.mode {
+                Baroclinic3DMode::OceanBoussinesq if !self.n2_bv.is_empty() => self.n2_bv[o] * 1.0e5,
+                _ => self.ice_frac[idx],
+            },
             _ => self.ws.temp[o],
         }
     }
@@ -2587,6 +2789,40 @@ fn get_ef(grid: &CubedSphereGrid, fx: &[f64], fy: &[f64], p: usize, edge: u8, id
         3 => fy[grid.yface_idx(p, idx, grid.nc)],
         _ => unreachable!(),
     }
+}
+
+/// Realistic global ocean surface salinity climatology `S*(lon, lat)` [psu]:
+/// subtropical evaporation maxima (~36.5 psu, saltier in Atlantic), fresher ITCZ & subpolar/polar seas.
+#[inline]
+fn global_ocean_surface_salinity_clim(lon_rad: f64, lat_rad: f64) -> f64 {
+    let lat_deg = lat_rad.to_degrees();
+    let lon_deg = lon_rad.to_degrees();
+    let abs_lat = lat_deg.abs();
+    // Subtropical evaporation maxima around ±26°
+    let subtrop = 1.6 * (-((abs_lat - 26.0) / 14.0).powi(2)).exp();
+    // Equatorial ITCZ rain freshening
+    let itcz = -0.55 * (-(lat_deg / 7.5).powi(2)).exp();
+    // High-latitude subpolar/polar freshening
+    let polar = -1.75 * ((abs_lat - 50.0) / 35.0).clamp(0.0, 1.0).powi(2);
+    // Atlantic basin salinity excess (+0.55 psu, key driver of NADW / AMOC)
+    let atlantic = if (-70.0..=20.0).contains(&lon_deg) && (-40.0..=65.0).contains(&lat_deg) {
+        0.55
+    } else {
+        0.0
+    };
+    (34.7 + subtrop + itcz + polar + atlantic).clamp(31.5, 37.5)
+}
+
+/// Idealized global air-sea Evaporation minus Precipitation `(E - P)(lat)` [m/s]:
+/// positive (evaporative) in the subtropics (±25°), negative (freshening) in the ITCZ & subpolar belts.
+#[inline]
+fn global_ocean_ep_m_s(lat_rad: f64) -> f64 {
+    let abs_lat = lat_rad.to_degrees().abs();
+    let subtrop_evap = 1.15 * (-((abs_lat - 26.0) / 13.0).powi(2)).exp();
+    let itcz_rain = -0.95 * (-(abs_lat / 8.0).powi(2)).exp();
+    let subpolar_rain = -0.85 * (-((abs_lat - 60.0) / 16.0).powi(2)).exp();
+    let m_per_yr = subtrop_evap + itcz_rain + subpolar_rain;
+    m_per_yr / (365.25 * 86_400.0)
 }
 
 #[inline]

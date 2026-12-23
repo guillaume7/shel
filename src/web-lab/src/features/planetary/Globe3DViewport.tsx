@@ -1321,9 +1321,13 @@ export function Globe3DViewport({
   const meta = PLANETARY_FIELD_META[activeField];
   const displayLabel =
     is3dBaroclinic && activeField === 'tracer'
-      ? 'Temperature T'
-      : is3dBaroclinic && activeField === 'pv'
+      ? planetary.baroclinicMode === 'ocean_boussinesq'
         ? 'Potential Temp θ'
+        : 'Temperature T'
+      : is3dBaroclinic && activeField === 'pv'
+        ? planetary.baroclinicMode === 'ocean_boussinesq'
+          ? 'Salinity S (UNESCO-1983)'
+          : 'Potential Temp θ'
         : is3dBaroclinic && activeField === 'topo' && planetary.baroclinicMode === 'ocean_boussinesq'
           ? 'Earth Bathymetry & Relief (ETOPO1)'
           : is3dBaroclinic && activeField === 'topo' && planetary.enableSeaIce
@@ -1336,10 +1340,12 @@ export function Globe3DViewport({
                 : 'Surface Pressure Δp_s'
               : meta.label;
   const displayUnit =
-    is3dBaroclinic && (activeField === 'tracer' || activeField === 'pv')
-      ? planetary.baroclinicMode === 'ocean_boussinesq'
-        ? '°C'
-        : 'K'
+    is3dBaroclinic && activeField === 'pv' && planetary.baroclinicMode === 'ocean_boussinesq'
+      ? 'psu'
+      : is3dBaroclinic && (activeField === 'tracer' || activeField === 'pv')
+        ? planetary.baroclinicMode === 'ocean_boussinesq'
+          ? '°C'
+          : 'K'
       : is3dBaroclinic && activeField === 'topo' && planetary.enableSeaIce
         ? '0–1'
         : is3dBaroclinic && activeField === 'topo' && planetary.enableMoisture
@@ -1383,7 +1389,9 @@ export function Globe3DViewport({
                           ? 'Temperature T (°C)'
                           : 'Temperature T (K)'
                         : k === 'pv'
-                          ? 'Potential Temp θ'
+                          ? planetary.baroclinicMode === 'ocean_boussinesq'
+                            ? 'Salinity S (psu)'
+                            : 'Potential Temp θ'
                           : PLANETARY_FIELD_META[k].label;
                     return (
                       <option key={k} value={k}>
