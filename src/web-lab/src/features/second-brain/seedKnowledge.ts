@@ -1391,6 +1391,57 @@ Beyond 2D SWE, SHEL's 3D planetary engine (\`baroclinic3d.rs\`, \`6 × nc × nc 
 
 See also [[science/geostrophic-adjustment-rossby-radius]], [[science/potential-vorticity-conservation]], and [[science/dimensional-analysis-similitude-and-gfd-numbers]].`,
   },
+  {
+    id: 'science/vertical-coordinates-sigma-vs-zlevel',
+    title: '3D Vertical Coordinates: Terrain-Following σ vs. Geopotential z-Level & Hybrid',
+    category: 'science',
+    tags: [
+      'vertical-coordinates',
+      'sigma',
+      'z-level',
+      'hybrid',
+      'hpge',
+      'baroclinic',
+      '3d-ocean',
+      'roms',
+      'mitgcm',
+      'mohid',
+    ],
+    source: 'seed',
+    pinned: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+    bodyMarkdown: `# 3D Vertical Coordinates: $\\sigma$ vs. $z$-Level vs. Hybrid
+
+Choosing a vertical coordinate system is one of the classic trade-offs in 3D baroclinic ocean modeling — dividing the community between the **terrain-following $\\sigma$ school** (ROMS, POM, FVCOM) and the **geopotential $z$-level school** (MITgcm, NEMO, MOM), with modern models converging on **hybrid** (\`sigma_top\` / MOHID) and **ALE** (HYCOM, MOM6) coordinates.
+
+## 1. Terrain-Following ($\\sigma$) Coordinates
+$$\\sigma = \\frac{z - \\eta(x,y,t)}{H(x,y) + \\eta(x,y,t)} \\in [-1, 0]$$
+- **Pros:** Smooth bottom boundary layers (BBL) everywhere without staircase steps; ideal for dense cascading overflows (DOME), sediment resuspension, and idealized shallow estuaries where every column keeps all $n_z$ layers.
+- **Cons:**
+  - **Hydrostatic Pressure-Gradient Error (HPGE):** $\\nabla_z p = \\nabla_\\sigma p - \\frac{\\partial p}{\\partial \\sigma}\\nabla_\\sigma z$ requires cancelling two large terms over steep slopes (Haney 1991). SHEL's **Shchepetkin & McWilliams (2003) 4th-order cubic-spline PG** (\`cubicSplinePg: true\`) cuts HPGE by 3–10×, but never to exact zero.
+  - **Thin-layer wind & CFL amplification:** Over a 50–250× depth ratio (e.g., 6 m Tagus tidal flats next to a 340 m shelf break), an 8-layer $\\sigma$-grid collapses $\\Delta z_{\\text{top}}$ to 0.75 m in the estuary, amplifying wind acceleration $\\tau_w / (\\rho_0 \\Delta z)$ by ~8×.
+  - **No depth-adaptive 2D land mask:** Every wet column has all $n_z$ layers, so slicing deeper $\\sigma$-layers does not mask shallow shelves as seabed.
+
+## 2. Geopotential ($z$-Level / \`cartesian\`) Coordinates
+- **Pros:**
+  - **Exact zero horizontal PG error:** Density gradients lie along strictly horizontal surfaces, so a resting stratified ocean over a 1,500 m cliff (**Nazaré Canyon**, **Camarinal Sill**) stays machine-precision at rest.
+  - **Uniform surface mixed layer:** Wind stress and Jerlov shortwave solar penetration act on a consistent top-layer thickness everywhere.
+  - **True 3D depth masking:** Deeper layers terminate against the seabed (\`NaN\` rock mask), so sliding down through layers reveals real 3D bathymetric contours.
+- **Cons:**
+  - **Bottom staircases & shaved cells:** Naive $z$-levels create Lego staircases on slopes. SHEL's \`csr3d.rs\` mitigates this with **MITgcm \`hFacMin = 0.25\` lopped partial bottom cells** (\`removeLandBottomLayers: true\`), tracking true bathymetry without unstable bottom slivers.
+  - **Shallow-water resolution:** Requires **stretched $z$-levels** (thin near surface, thick at depth) to resolve both shallow estuaries and abyssal slopes.
+
+## 3. Hybrid (\`sigma_top\`) & Isopycnal / ALE Coordinates
+- **MOHID \`sigma_top\` (supported in SHEL):** $\\sigma$-layers in the upper ocean / shallow estuary overlying $z$-levels in the deep interior below a transition depth.
+- **HYCOM / MOM6 ALE:** $z$-levels in the mixed layer, **isopycnal** layers in the stratified interior (zero spurious diapycnal mixing), and $\\sigma$-layers on shallow shelves.
+
+## 4. SHEL Rule of Thumb
+- **Use \`sigma\` + \`cubicSplinePg\`** for idealized salt wedges, coastal river plumes, and dense overflows with moderate depth ratios ($H_{\\max}/H_{\\min} < 10$).
+- **Use stretched \`cartesian\` ($z$-level)** (or \`sigma_top\`) for real shelf-to-abyssal topography (**Tagus Estuary → Lisbon Shelf**, **Strait of Gibraltar**, **Nazaré Submarine Canyon**, **Global OGCM**) where depth jumps 50–250× across steep slopes.
+
+See also [[science/hydrostatic-3d-papa-verzicco-mahdinia]], [[science/rpe-ape-baroclinic-energetics]], and [[science/dimensional-analysis-similitude-and-gfd-numbers]].`,
+  },
 ];
 
 /**

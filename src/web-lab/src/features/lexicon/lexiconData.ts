@@ -2295,6 +2295,33 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-enkf-assimilation', 'eq-continuity', 'eq-momentum-u', 'algo-flux-advection'],
   },
+  {
+    id: 'grid-vertical-coordinates-3d',
+    title: '3D Vertical Coordinates: σ (Terrain-Following) vs. z-Level & Hybrid',
+    category: 'algorithm',
+    symbolLatex: String.raw`\sigma = \frac{z - \eta}{H + \eta} \in [-1, 0], \qquad \nabla_z p = \nabla_\sigma p - \frac{\partial p}{\partial \sigma}\nabla_\sigma z`,
+    units: 'dimensionless σ or m (z)',
+    staggerLocation: 'T',
+    summary:
+      'Trade-off between terrain-following σ-coordinates (smooth bottom boundary layers, prone to steep-slope pressure-gradient error & thin-layer shallow wind amplification) and geopotential z-level coordinates (exact zero PG error, uniform surface layer, true 3D seabed masking with MITgcm hFacMin = 0.25 partial bottom cells), plus MOHID-style sigma_top hybrid & ALE coordinates.',
+    equationsLatex: [
+      String.raw`\sigma = \frac{z - \eta(x,y,t)}{H(x,y) + \eta(x,y,t)}, \qquad \text{Haney slope parameter } r = \frac{|\Delta H|}{2\bar{H}}`,
+      String.raw`\nabla_z p = \nabla_\sigma p - \frac{\partial p}{\partial \sigma}\nabla_\sigma z \quad (\text{zero cancellation error on horizontal } z\text{-levels})`,
+      String.raw`\Delta z_{k_{\mathrm{bot}}} \ge h_{\mathrm{FacMin}}\,\Delta z_{\mathrm{nom}} \quad (h_{\mathrm{FacMin}} = 0.25 \text{ MITgcm lopped bottom cell})`,
+    ],
+    numericalNotes: [
+      'σ-coordinates shine on shallow shelves, idealized salt wedges, and smooth bottom overflows (H_max/H_min < 10), especially paired with Shchepetkin & McWilliams (2003) 4th-order cubic-spline PG.',
+      'Stretched z-levels (cartesian) have exact zero horizontal PG error, uniform top-layer thickness for wind stress τ/(ρ₀ Δz), and natural 3D seabed masking — making them superior for steep shelf-to-abyssal domains (Tagus → Lisbon Shelf, Strait of Gibraltar, Nazaré Canyon).',
+      'Hybrid coordinates (MOHID sigma_top, HYCOM/MOM6 ALE) combine σ-layers near the surface/shelf with z-level or isopycnal layers in the deep stratified interior.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/csr3d.rs',
+      'src/wasm-engine/src/hydro3d/step.rs',
+      'src/web-lab/src/features/bathy-import/liveOceanCoupler.ts',
+      'docs/aibrain/vertical-coordinates-sigma-vs-zlevel.md',
+    ],
+    relatedIds: ['eq-spherical-ogcm-3d', 'eq-continuity', 'eq-momentum-u'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -2449,6 +2476,13 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'adjoint': 'algo-discrete-adjoint',
   'source-inversion': 'algo-discrete-adjoint',
   'dot-product-test': 'algo-discrete-adjoint',
+  'vertical-coordinates': 'grid-vertical-coordinates-3d',
+  'sigma-coordinates': 'grid-vertical-coordinates-3d',
+  'z-level': 'grid-vertical-coordinates-3d',
+  'z-coordinates': 'grid-vertical-coordinates-3d',
+  'shaved-cells': 'grid-vertical-coordinates-3d',
+  'hpge': 'grid-vertical-coordinates-3d',
+  'sigma-top': 'grid-vertical-coordinates-3d',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

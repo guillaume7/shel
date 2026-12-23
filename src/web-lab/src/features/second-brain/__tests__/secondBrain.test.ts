@@ -133,11 +133,11 @@ describe('wikilinks & slug normalization', () => {
   });
 });
 
-describe('seedKnowledge integrity (34 curated notes)', () => {
-  it('contains all 34 expected seed notes across the 4 learning tracks', () => {
-    expect(SEED_NOTES).toHaveLength(34);
+describe('seedKnowledge integrity (35 curated notes)', () => {
+  it('contains all 35 expected seed notes across the 4 learning tracks', () => {
+    expect(SEED_NOTES).toHaveLength(35);
     const ids = new Set(SEED_NOTES.map((n) => n.id));
-    expect(ids.size).toBe(34);
+    expect(ids.size).toBe(35);
     for (const expectedId of EXPECTED_SEED_IDS) {
       expect(ids.has(expectedId)).toBe(true);
     }
@@ -153,7 +153,7 @@ describe('seedKnowledge integrity (34 curated notes)', () => {
 
     expect(spaceTutorials).toHaveLength(8);
     expect(curriculumLessons).toHaveLength(4);
-    expect(scienceNotes).toHaveLength(12);
+    expect(scienceNotes).toHaveLength(13);
     expect(numericsNotes).toHaveLength(10);
   });
 
@@ -279,7 +279,7 @@ describe('SecondBrainStore persistence, backlinks, experiments & Obsidian round-
     await store1.init();
 
     const initial = await store1.listNotes();
-    expect(initial).toHaveLength(34);
+    expect(initial).toHaveLength(35);
 
     // User creates a personal note linking to a seed note
     const custom = await store1.upsertNote({

@@ -244,6 +244,19 @@ export async function buildLiveRealOceanScenario(
     ...createDefaultSide('flather'),
     sponge,
   };
+  const closedSide = createDefaultSide('closed_freeslip');
+
+  // Geographically accurate open vs. closed boundaries per site:
+  // - Tagus Estuary: Atlantic open on West & South only; East & North are inner estuary / land
+  //   (no eastern sponge injecting ocean saltwater into Mar da Palha!).
+  // - Strait of Gibraltar: Atlantic on West, Mediterranean/Alboran on East; Iberia (N) & Morocco (S) closed.
+  // - Nazaré Canyon: Atlantic open on West, South & North; Portuguese coast (East) closed.
+  const boundarySides =
+    site.tileId === 'tagus-estuary-shelf'
+      ? { west: openTideSide, south: openTideSide, north: closedSide, east: closedSide }
+      : site.tileId === 'gibraltar-strait'
+        ? { west: openTideSide, east: openPassiveSide, north: closedSide, south: closedSide }
+        : { west: openTideSide, south: openTideSide, north: openPassiveSide, east: closedSide };
 
   // Site-specific 3D baroclinic (T, S) stratification & freshwater river inputs
   let riverDischarges: ScenarioConfig['riverDischarges'] = [];
@@ -444,12 +457,7 @@ export async function buildLiveRealOceanScenario(
     },
     boundaryConditions: {
       ...withBathy.boundaryConditions,
-      sides: {
-        west: openTideSide,
-        south: openTideSide,
-        north: openPassiveSide,
-        east: openPassiveSide,
-      },
+      sides: boundarySides,
     },
     wettingDrying: {
       ...withBathy.wettingDrying,
