@@ -64,6 +64,9 @@ const TWIN_FIELD_OPTIONS: FieldKey[] = [
   'okubo_weiss',
   'tracer',
   'H',
+  'salt_surf_3d',
+  'temp_surf_3d',
+  'rho_prime_3d',
 ];
 
 const INTEGRATOR_OPTIONS: Array<{ value: IntegratorKind; label: string }> = [
@@ -708,6 +711,72 @@ export function TwinDiffWorkspace() {
           </div>
         </div>
       </div>
+
+      {/* 3D Baroclinic Energetics, Spurious Mixing (ΔRPE) & Precision Speedup Strip */}
+      {latest?.frameA.hydro3dTelemetry && latest?.frameB.hydro3dTelemetry && (() => {
+        const hA = latest.frameA.hydro3dTelemetry;
+        const hB = latest.frameB.hydro3dTelemetry;
+        const drpeA = hA.deltaRpeJ ?? 0;
+        const drpeB = hB.deltaRpeJ ?? 0;
+        const mNumA = hA.rpeMixingRateW ?? 0;
+        const mNumB = hB.rpeMixingRateW ?? 0;
+        const apeA = hA.apeJ ?? 0;
+        const apeB = hB.apeJ ?? 0;
+        const bcKeA = hA.baroclinicKeJ ?? 0;
+        const bcKeB = hB.baroclinicKeJ ?? 0;
+        const msA = latest.frameA.stepMs ?? 0;
+        const msB = latest.frameB.stepMs ?? 0;
+        const speedup = msA > 1e-3 && msB > 1e-3 ? msB / msA : null;
+        return (
+          <div
+            data-testid="twin-3d-baroclinic-metrics"
+            className="grid grid-cols-2 lg:grid-cols-5 gap-2.5"
+          >
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-emerald-300/80">
+                3D Mixing ΔRPE (A / B)
+              </div>
+              <div className="text-xs font-mono font-semibold text-emerald-200 mt-0.5">
+                {formatScientific(drpeA, 2)} / {formatScientific(drpeB, 2)} J
+              </div>
+            </div>
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-emerald-300/80">
+                Mixing Power M_num (A / B)
+              </div>
+              <div className="text-xs font-mono font-semibold text-teal-200 mt-0.5">
+                {formatScientific(mNumA, 2)} / {formatScientific(mNumB, 2)} W
+              </div>
+            </div>
+            <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-cyan-300/80">
+                3D APE (A / B)
+              </div>
+              <div className="text-xs font-mono font-semibold text-cyan-200 mt-0.5">
+                {formatScientific(apeA, 2)} / {formatScientific(apeB, 2)} J
+              </div>
+            </div>
+            <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wider text-cyan-300/80">
+                Baroclinic KE (A / B)
+              </div>
+              <div className="text-xs font-mono font-semibold text-sky-200 mt-0.5">
+                {formatScientific(bcKeA, 2)} / {formatScientific(bcKeB, 2)} J
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 col-span-2 lg:col-span-1">
+              <div className="text-[10px] uppercase tracking-wider text-amber-300/80">
+                Step Speed (B / A)
+              </div>
+              <div className="text-xs font-mono font-semibold text-amber-200 mt-0.5">
+                {speedup !== null
+                  ? `${speedup.toFixed(2)}× (${msA.toFixed(1)} vs ${msB.toFixed(1)} ms)`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Three-Panel Synchronized Viewport */}
       <TwinDiffCanvasGrid

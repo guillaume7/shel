@@ -179,10 +179,18 @@ function findNearestWetCell(
 export async function buildLiveRealOceanScenario(
   site: LiveOceanSite,
   fetchImpl: typeof fetch = fetch,
-  options?: { mode?: LiveOceanMode },
+  options?: {
+    mode?: LiveOceanMode;
+    verticalGridKind?: 'cartesian' | 'sigma' | 'sigma_top';
+    precisionMode?: 'mixed_f64_f32' | 'strict_f64';
+    advectionOrder3d?: 1 | 2 | 3 | 5;
+  },
 ): Promise<{ scenario: ScenarioConfig; conditions: LiveMarineSnapshot }> {
   const mode: LiveOceanMode = options?.mode ?? '2d';
   const is3D = mode === '3d_baroclinic';
+  const vGridKind = options?.verticalGridKind ?? 'cartesian';
+  const precMode = options?.precisionMode ?? 'mixed_f64_f32';
+  const advOrder = options?.advectionOrder3d ?? 3;
 
   const tile = BUNDLED_BATHYMETRY_TILES.find((t) => t.id === site.tileId);
   if (!tile) throw new Error(`Unknown bundled tile: ${site.tileId}`);
@@ -284,18 +292,18 @@ export async function buildLiveRealOceanScenario(
 
     const baseStage2 = {
       enabled: true,
-      precisionMode: 'mixed_f64_f32' as const,
+      precisionMode: precMode,
       csrActiveWaterPacking: true,
       barotropicCoupling: true,
       horizontalViscosityNu: 50,
       momentumAdvection3d: true,
-      advectionOrder3d: 3 as const,
+      advectionOrder3d: advOrder,
       coriolisOrder3d: 2 as const,
       cubicSplinePg: true,
       verticalGrid: {
-        kind: 'cartesian' as const,
+        kind: vGridKind,
         domainDepthM: Math.max(Math.round(maxWetDepth), zDomainDepth),
-        layers: zLayersBottomToTop,
+        layers: vGridKind === 'sigma' ? [] : zLayersBottomToTop,
         nz: zLayersBottomToTop.length,
         removeLandBottomLayers: true,
       },

@@ -151,7 +151,7 @@ impl CsrGrid3D {
                 active_t_cols += 1;
                 match kind {
                     VerticalGridKind::Sigma => (nz_max as u16, 0u16),
-                    VerticalGridKind::Cartesian | VerticalGridKind::SigmaTop => {
+                    VerticalGridKind::Cartesian => {
                         if csr_packed && vcfg.remove_land_bottom_layers {
                             let depth = d[k_col].max(1.0e-3);
                             let z_bed = -depth;
@@ -170,6 +170,34 @@ impl CsrGrid3D {
                             (nz_active as u16, kb as u16)
                         } else {
                             (nz_max as u16, 0u16)
+                        }
+                    }
+                    VerticalGridKind::SigmaTop => {
+                        // MOHID-style hybrid coordinate (Martins et al. 2001):
+                        // Top `n_sigma` layers follow the free surface & shallow shelf in sigma-space;
+                        // deeper layers below `z_faces[k_split]` are horizontal geopotential z-levels
+                        // with MITgcm hFacMin = 0.25 lopped bottom cells.
+                        let n_sigma = ((nz_max + 1) / 3).clamp(2, nz_max);
+                        let k_split = nz_max - n_sigma;
+                        let z_bed = -d[k_col].max(1.0e-3);
+                        let z_split = z_faces[k_split];
+                        if !csr_packed || !vcfg.remove_land_bottom_layers {
+                            (nz_max as u16, 0u16)
+                        } else if z_bed >= z_split {
+                            // Shallow estuary/shelf: keep all `n_sigma` smooth terrain-following layers
+                            (n_sigma as u16, k_split as u16)
+                        } else {
+                            let mut kb = 0usize;
+                            while kb < k_split {
+                                let dz_nom = (z_faces[kb + 1] - z_faces[kb]).max(1.0e-6);
+                                if z_faces[kb + 1] <= z_bed + 0.25 * dz_nom {
+                                    kb += 1;
+                                } else {
+                                    break;
+                                }
+                            }
+                            let nz_active = (nz_max - kb).max(n_sigma);
+                            (nz_active as u16, kb as u16)
                         }
                     }
                 }
@@ -344,7 +372,7 @@ impl CsrGrid3D {
                     sum_dz += dz;
                 }
             }
-            VerticalGridKind::Cartesian | VerticalGridKind::SigmaTop => {
+            VerticalGridKind::Cartesian => {
                 // Reconstruct clipped Z-level thicknesses from `z_faces[k_bot..=nz_max]`
                 // with MITgcm hFacMin = 0.25 floor on the bottom partial cell so steep terrain
                 // never creates a sliver cell that breaks vertical CFL.
@@ -379,6 +407,78 @@ impl CsrGrid3D {
                     dz_out[k] = dz;
                     z_mid_out[k] = z_acc + 0.5 * dz;
                     z_acc += dz;
+                }
+            }
+            VerticalGridKind::SigmaTop => {
+                // True MOHID-style hybrid coordinate:
+                // - Shallow columns (k_bot >= k_split): pure sigma stretching across the top `n_sigma` layers.
+                // - Deep columns (k_bot < k_split): horizontal z-levels in [z_bed, z_split] + sigma in [z_split, eta].
+                let n_sigma = ((self.nz_max + 1) / 3).clamp(2, self.nz_max);
+                let k_split = self.nz_max - n_sigma;
+                let z_split = self.z_faces[k_split];
+                let top_nom_sum = (-z_split).max(1.0e-4);
+
+                if k_bot >= k_split || z_bed >= z_split {
+                    let mut raw_sum = 0.0;
+                    for k in 0..nz {
+                        let gk = (k_bot + k).min(self.nz_max - 1);
+                        let w = (self.z_faces[gk + 1] - self.z_faces[gk]).max(1.0e-4);
+                        dz_out[k] = w;
+                        raw_sum += w;
+                    }
+                    let scale = safe_h / raw_sum.max(1.0e-12);
+                    let mut z_acc = z_bed;
+                    for k in 0..nz {
+                        let dz = dz_out[k] * scale;
+                        dz_out[k] = dz;
+                        z_mid_out[k] = z_acc + 0.5 * dz;
+                        z_acc += dz;
+                    }
+                } else {
+                    let n_deep = (k_split - k_bot).min(nz);
+                    let h_top = (eta - z_split).max(1.0e-3);
+                    let h_deep = (safe_h - h_top).max(1.0e-4);
+
+                    // Lower geopotential z-levels in [z_bed, z_split]
+                    let mut deep_sum = 0.0;
+                    for k in 0..n_deep {
+                        let gk = (k_bot + k).min(self.nz_max - 1);
+                        let dz_nom = (self.z_faces[gk + 1] - self.z_faces[gk]).max(1.0e-4);
+                        let z_lo = if k == 0 {
+                            z_bed
+                        } else {
+                            self.z_faces[gk].max(z_bed)
+                        };
+                        let z_hi = self.z_faces[gk + 1].min(z_split);
+                        let dz_floor = if k == 0 { 0.25 * dz_nom } else { 1.0e-4 };
+                        let dz = (z_hi - z_lo).max(dz_floor);
+                        dz_out[k] = dz;
+                        deep_sum += dz;
+                    }
+                    let deep_scale = h_deep / deep_sum.max(1.0e-12);
+                    let mut z_acc = z_bed;
+                    for k in 0..n_deep {
+                        let dz = dz_out[k] * deep_scale;
+                        dz_out[k] = dz;
+                        z_mid_out[k] = z_acc + 0.5 * dz;
+                        z_acc += dz;
+                    }
+                    // Upper sigma layers in [z_split, eta]
+                    let mut top_sum = 0.0;
+                    for k in n_deep..nz {
+                        let gk = (k_bot + k).min(self.nz_max - 1);
+                        let w = (self.z_faces[gk + 1] - self.z_faces[gk]).max(1.0e-4) / top_nom_sum;
+                        let dz = h_top * w;
+                        dz_out[k] = dz;
+                        top_sum += dz;
+                    }
+                    let top_scale = if top_sum > 1.0e-12 { h_top / top_sum } else { 1.0 };
+                    for k in n_deep..nz {
+                        let dz = dz_out[k] * top_scale;
+                        dz_out[k] = dz;
+                        z_mid_out[k] = z_acc + 0.5 * dz;
+                        z_acc += dz;
+                    }
                 }
             }
         }

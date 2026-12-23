@@ -19,7 +19,16 @@ export interface TwinDuelPreset {
   labelB: string;
   pedagogicalGoal: string;
   watchFor: string;
-  recommendedField: 'eta' | 'speed' | 'curl_t' | 'tracer' | 'pv_t' | 'H';
+  recommendedField:
+    | 'eta'
+    | 'speed'
+    | 'curl_t'
+    | 'tracer'
+    | 'pv_t'
+    | 'H'
+    | 'salt_surf_3d'
+    | 'temp_surf_3d'
+    | 'rho_prime_3d';
   scenarioA: ScenarioConfig;
   scenarioB: ScenarioConfig;
 }
@@ -307,6 +316,44 @@ export function summarizeScenarioDiff(
     });
   }
 
+  // Stage 2 (3D Baroclinic) numerical diffs
+  const s2A = a.stage2;
+  const s2B = b.stage2;
+  if (s2A?.enabled || s2B?.enabled) {
+    if (s2A?.precisionMode !== s2B?.precisionMode) {
+      diffs.push({
+        key: 'precisionMode3d',
+        label: '3D Precision',
+        valueA: s2A?.precisionMode ?? 'mixed_f64_f32',
+        valueB: s2B?.precisionMode ?? 'mixed_f64_f32',
+      });
+    }
+    if (s2A?.verticalGrid?.kind !== s2B?.verticalGrid?.kind) {
+      diffs.push({
+        key: 'verticalGridKind',
+        label: 'Vertical Coordinate',
+        valueA: s2A?.verticalGrid?.kind ?? 'sigma',
+        valueB: s2B?.verticalGrid?.kind ?? 'sigma',
+      });
+    }
+    if (s2A?.advectionOrder3d !== s2B?.advectionOrder3d) {
+      diffs.push({
+        key: 'advectionOrder3d',
+        label: '3D Advection Order',
+        valueA: `Order ${s2A?.advectionOrder3d ?? 3}`,
+        valueB: `Order ${s2B?.advectionOrder3d ?? 3}`,
+      });
+    }
+    if (Boolean(s2A?.cubicSplinePg ?? true) !== Boolean(s2B?.cubicSplinePg ?? true)) {
+      diffs.push({
+        key: 'cubicSplinePg',
+        label: 'Cubic-Spline PG',
+        valueA: (s2A?.cubicSplinePg ?? true) ? 'ON' : 'OFF',
+        valueB: (s2B?.cubicSplinePg ?? true) ? 'ON' : 'OFF',
+      });
+    }
+  }
+
   return diffs;
 }
 
@@ -466,6 +513,200 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
     },
   });
 
+  // --- Helper for Track 1 3D Baroclinic Scientific Duels ---
+  const base3DBaroclinic = (
+    id: string,
+    name: string,
+    opts: {
+      nx: number;
+      ny: number;
+      dx: number;
+      dy: number;
+      dt: number;
+      depth0: number;
+      bathyPreset?: 'flat' | 'seamount' | 'sloping_beach';
+      bathyParams?: Record<string, number>;
+      vKind: 'sigma' | 'cartesian' | 'sigma_top';
+      nz: number;
+      layers?: number[];
+      precisionMode: 'mixed_f64_f32' | 'strict_f64';
+      advectionOrder3d: 1 | 2 | 3 | 5;
+      cubicSplinePg?: boolean;
+      initial3dPreset: 'lock_exchange' | 'stratified_linear' | 'salt_wedge';
+      initialTempC?: number;
+      tempStratDeltaC?: number;
+      initialSaltPsu?: number;
+      saltStratDeltaPsu?: number;
+    },
+  ): ScenarioConfig => {
+    const s = createDefaultScenario();
+    s.id = id;
+    s.name = name;
+    s.grid = { nx: opts.nx, ny: opts.ny, dx: opts.dx, dy: opts.dy, xOrigin: 0, yOrigin: 0 };
+    s.time = { dt: opts.dt, numSteps: 600, asselinNu: 0.1, integrator: 'semi_implicit_adi' };
+    s.bathymetry = {
+      preset: opts.bathyPreset ?? 'flat',
+      params: opts.bathyParams ?? { depth0: opts.depth0 },
+    };
+    s.initialElevation = { preset: 'flat', params: { eta0: 0 } };
+    s.physics.coriolis = { enabled: false, mode: 'f_plane', f0: 0, beta: 0, latitudeDeg: 0 };
+    s.physics.viscosity = { enabled: false, nu: 0, scheme: 'laplacian_matlab' };
+    s.physics.advection = { enabled: false, scheme: 'centered_flux_matlab' };
+    s.physics.bottomFriction = { scheme: 'linear', linearDragR: 0.002, roughnessLb: 0.01, karman: 0.4 };
+    s.boundaryConditions.sides = makeAllSides('closed_freeslip');
+    s.stage2 = {
+      enabled: true,
+      precisionMode: opts.precisionMode,
+      csrActiveWaterPacking: true,
+      barotropicCoupling: true,
+      horizontalViscosityNu: 2.0,
+      momentumAdvection3d: true,
+      advectionOrder3d: opts.advectionOrder3d,
+      coriolisOrder3d: 2,
+      cubicSplinePg: opts.cubicSplinePg ?? true,
+      verticalGrid: {
+        kind: opts.vKind,
+        domainDepthM: opts.depth0,
+        layers: opts.layers ?? [],
+        nz: opts.nz,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'gotm_keps',
+        nuV0: 1.0e-4,
+        nuVMax: 2.0e-2,
+        kvBg: 1.0e-5,
+        implicitThomasVertical: true,
+      },
+      baroclinic3D: {
+        enabled: true,
+        eos: 'unesco_1983',
+        initial3dPreset: opts.initial3dPreset,
+        initialTempC: opts.initialTempC ?? 15.0,
+        tempStratDeltaC: opts.tempStratDeltaC ?? 0.0,
+        initialSaltPsu: opts.initialSaltPsu ?? 30.0,
+        saltStratDeltaPsu: opts.saltStratDeltaPsu ?? 5.0,
+        horizontalDiffusivityK: 0.5,
+        advectionEnabled: true,
+      },
+    };
+    return s;
+  };
+
+  // --- Duel 7 (Track 1): Mixed f64/f32 vs Strict f64 (3D Lock-Exchange) ---
+  const duel7A = base3DBaroclinic(
+    'duel-3d-mixed-f32',
+    '3D Lock-Exchange (mixed_f64_f32)',
+    {
+      nx: 48,
+      ny: 12,
+      dx: 100,
+      dy: 100,
+      dt: 5.0,
+      depth0: 20,
+      vKind: 'sigma',
+      nz: 10,
+      precisionMode: 'mixed_f64_f32',
+      advectionOrder3d: 3,
+      initial3dPreset: 'lock_exchange',
+      initialSaltPsu: 30.0,
+      saltStratDeltaPsu: 5.0,
+    },
+  );
+  const duel7B = cloneScenarioConfig(duel7A);
+  duel7B.id = 'duel-3d-strict-f64';
+  duel7B.name = '3D Lock-Exchange (strict_f64)';
+  duel7B.stage2!.precisionMode = 'strict_f64';
+
+  // --- Duel 8 (Track 1): Terrain-Following σ (+ Cubic-Spline PG) vs Lopped z-Level (Steep Seamount) ---
+  const duel8A = base3DBaroclinic(
+    'duel-3d-sigma-seamount',
+    'Steep Seamount: σ + Cubic-Spline PG',
+    {
+      nx: 40,
+      ny: 40,
+      dx: 500,
+      dy: 500,
+      dt: 5.0,
+      depth0: 200,
+      bathyPreset: 'seamount',
+      bathyParams: { depth0: 200, peakHeight: 140, radius: 3500 },
+      vKind: 'sigma',
+      nz: 8,
+      precisionMode: 'strict_f64',
+      advectionOrder3d: 3,
+      cubicSplinePg: true,
+      initial3dPreset: 'stratified_linear',
+      initialTempC: 14.0,
+      tempStratDeltaC: 8.0,
+      initialSaltPsu: 35.0,
+      saltStratDeltaPsu: 0.0,
+    },
+  );
+  const duel8B = cloneScenarioConfig(duel8A);
+  duel8B.id = 'duel-3d-zlevel-seamount';
+  duel8B.name = 'Steep Seamount: Stretched z-Level';
+  duel8B.stage2!.verticalGrid = {
+    kind: 'cartesian',
+    domainDepthM: 200,
+    layers: [50, 40, 32, 26, 20, 14, 10, 8],
+    nz: 8,
+    removeLandBottomLayers: true,
+  };
+
+  // --- Duel 9 (Track 1): MOHID Hybrid sigma_top vs Pure z-Level (Sloping Coastal Shelf) ---
+  const duel9A = base3DBaroclinic(
+    'duel-3d-hybrid-sigmatop',
+    'Coastal Slope: MOHID Hybrid sigma_top',
+    {
+      nx: 48,
+      ny: 16,
+      dx: 300,
+      dy: 300,
+      dt: 5.0,
+      depth0: 120,
+      bathyPreset: 'sloping_beach',
+      bathyParams: { depthWest: 120, depthEast: 12 },
+      vKind: 'sigma_top',
+      nz: 8,
+      layers: [32, 26, 20, 14, 10, 8, 6, 4],
+      precisionMode: 'mixed_f64_f32',
+      advectionOrder3d: 3,
+      initial3dPreset: 'salt_wedge',
+      initialSaltPsu: 35.0,
+      saltStratDeltaPsu: 12.0,
+    },
+  );
+  const duel9B = cloneScenarioConfig(duel9A);
+  duel9B.id = 'duel-3d-pure-zlevel';
+  duel9B.name = 'Coastal Slope: Pure z-Level';
+  duel9B.stage2!.verticalGrid!.kind = 'cartesian';
+
+  // --- Duel 10 (Track 1): 3D Advection Order U1 Upwind vs MP5 (Ilıcak ΔRPE Mixing) ---
+  const duel10A = base3DBaroclinic(
+    'duel-3d-adv-u1',
+    '3D Lock-Exchange (1st-Order Upwind)',
+    {
+      nx: 48,
+      ny: 12,
+      dx: 100,
+      dy: 100,
+      dt: 5.0,
+      depth0: 20,
+      vKind: 'sigma',
+      nz: 10,
+      precisionMode: 'mixed_f64_f32',
+      advectionOrder3d: 1,
+      initial3dPreset: 'lock_exchange',
+      initialSaltPsu: 30.0,
+      saltStratDeltaPsu: 5.0,
+    },
+  );
+  const duel10B = cloneScenarioConfig(duel10A);
+  duel10B.id = 'duel-3d-adv-mp5';
+  duel10B.name = '3D Lock-Exchange (5th-Order MP5)';
+  duel10B.stage2!.advectionOrder3d = 5;
+
   return [
     {
       id: 'integrator-leapfrog-vs-rk2',
@@ -550,6 +791,62 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
       recommendedField: 'eta',
       scenarioA: duel6A,
       scenarioB: duel6B,
+    },
+    {
+      id: 'baroclinic-precision-f32-vs-f64',
+      title: '3D Baroclinic Precision: Mixed f64/f32 vs. Strict f64 (Lock-Exchange)',
+      shortTitle: '3D f32 vs f64',
+      category: 'numerics',
+      labelA: 'Mixed f64/f32 (CSR)',
+      labelB: 'Strict f64 Oracle',
+      pedagogicalGoal:
+        'Quantify single-precision bulk storage rounding drift against strict double precision on a nonlinear UNESCO-1983 gravity current.',
+      watchFor: 'Check L₂ relative error and ΔRPE mixing ratio — mixed f64/f32 retains f64 vertical pivots & EOS while accelerating 3D memory bandwidth.',
+      recommendedField: 'salt_surf_3d',
+      scenarioA: duel7A,
+      scenarioB: duel7B,
+    },
+    {
+      id: 'baroclinic-vcoord-sigma-vs-zlevel',
+      title: '3D Vertical Coordinates: σ (+ Cubic-Spline PG) vs. Lopped z-Level (Seamount)',
+      shortTitle: 'σ vs z-Level (PG)',
+      category: 'numerics',
+      labelA: 'σ + Cubic-Spline PG',
+      labelB: 'Stretched z-Level (hFacMin)',
+      pedagogicalGoal:
+        'Test resting-ocean Hydrostatic Pressure-Gradient Error (Haney 1991) over a steep 140 m submarine seamount: σ vs. exact horizontal z-levels.',
+      watchFor: 'In a resting stratified ocean, z-levels stay machine-precision at rest (|u| = 0) while σ exhibits small residual cubic-spline PG currents.',
+      recommendedField: 'speed',
+      scenarioA: duel8A,
+      scenarioB: duel8B,
+    },
+    {
+      id: 'baroclinic-vcoord-hybrid-vs-zlevel',
+      title: '3D Vertical Coordinates: MOHID Hybrid sigma_top vs. Pure z-Level (Slope)',
+      shortTitle: 'Hybrid σ-top vs z',
+      category: 'numerics',
+      labelA: 'MOHID Hybrid sigma_top',
+      labelB: 'Pure Stretched z-Level',
+      pedagogicalGoal:
+        'Compare MOHID-style hybrid coordinates (top σ-layers resolving shallow estuaries over deep horizontal z-levels) against pure z-levels.',
+      watchFor: 'Observe sharper estuarine salt-wedge resolution on the shallow eastern shelf in Model A while preserving zero deep-slope PG error.',
+      recommendedField: 'salt_surf_3d',
+      scenarioA: duel9A,
+      scenarioB: duel9B,
+    },
+    {
+      id: 'baroclinic-advection-u1-vs-mp5',
+      title: '3D Numerical Mixing (Ilıcak): 1st-Order Upwind vs. 5th-Order MP5',
+      shortTitle: '3D U1 vs MP5 (ΔRPE)',
+      category: 'numerics',
+      labelA: '1st-Order Upwind (U1)',
+      labelB: '5th-Order MP5 + SSP-RK3',
+      pedagogicalGoal:
+        'Measure irreversible spurious diapycnal mixing ΔRPE = RPE(t) − RPE(0) across advection orders on a 3D gravitational lock exchange.',
+      watchFor: 'Compare ΔRPE_A vs ΔRPE_B in the 3D Energetics strip: U1 produces dramatically higher spurious mixing and smears the gravity-current nose.',
+      recommendedField: 'salt_surf_3d',
+      scenarioA: duel10A,
+      scenarioB: duel10B,
     },
   ];
 }

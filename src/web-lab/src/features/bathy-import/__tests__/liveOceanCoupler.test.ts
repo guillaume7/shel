@@ -180,4 +180,59 @@ describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré
     },
     60000,
   );
+
+  it(
+    'runs MOHID-style hybrid sigma_top stably across Tagus, Gibraltar & Nazaré in compiled Rust WASM',
+    async () => {
+      const fs = await loadNodeFs();
+      const wasmUrl = new URL('../../../wasm-pkg/shel_wasm_engine_bg.wasm', import.meta.url);
+      const wasmBytes = fs.readFileSync(wasmUrl);
+      initSync({ module: wasmBytes });
+
+      const localFetch = async (url: string) => {
+        if (url.includes('samples/bathymetry/')) {
+          const clean = url.replace(/^\/+/, '');
+          const fileUrl = new URL(`../../../../public/${clean}`, import.meta.url);
+          const text = fs.readFileSync(fileUrl, 'utf8');
+          return { ok: true, status: 200, statusText: 'OK', text: async () => text } as Response;
+        }
+        throw new Error('offline in test');
+      };
+
+      const failures: string[] = [];
+      for (const site of LIVE_OCEAN_SITES) {
+        const { scenario } = await buildLiveRealOceanScenario(site, localFetch as typeof fetch, {
+          mode: '3d_baroclinic',
+          verticalGridKind: 'sigma_top',
+        });
+        expect(scenario.stage2?.verticalGrid?.kind).toBe('sigma_top');
+        const eng = new ShelEngine(JSON.stringify(scenario));
+        let blewAt = -1;
+        let last3d: Record<string, number> = {};
+        for (let s = 1; s <= 120; s += 1) {
+          if (!eng.step_n(1)) {
+            blewAt = s;
+            break;
+          }
+          if (s === 120) {
+            eng.compute_diagnostics();
+            last3d = JSON.parse(eng.hydro3d_telemetry_json());
+            if (
+              !Number.isFinite(last3d.baroclinicKeJ ?? 0) ||
+              (last3d.maxSpeed3dMs ?? 0) > 2.0
+            ) {
+              blewAt = s;
+            }
+          }
+        }
+        console.log(
+          `[3D Hybrid sigma_top ${site.name}] maxSpd3D=${(last3d.maxSpeed3dMs ?? 0).toFixed(3)}m/s meanSSS=${(last3d.meanSurfaceSaltPsu ?? 0).toFixed(2)}psu dRPE=${((last3d.deltaRpeJ ?? 0) / 1e9).toFixed(3)}GJ -> blewAt=${blewAt}`,
+        );
+        eng.free();
+        if (blewAt !== -1) failures.push(`sigma_top-${site.name}@${blewAt}`);
+      }
+      expect(failures).toEqual([]);
+    },
+    60000,
+  );
 });
