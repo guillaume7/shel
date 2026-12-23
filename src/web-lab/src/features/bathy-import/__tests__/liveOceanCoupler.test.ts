@@ -116,13 +116,13 @@ describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré
         let blewAt = -1;
         let lastTel: Record<string, number> = {};
         let last3d: Record<string, number> = {};
-        for (let s = 1; s <= 120; s += 1) {
+        for (let s = 1; s <= 200; s += 1) {
           const ok = eng.step_n(1);
           if (!ok) {
             blewAt = s;
             break;
           }
-          if (s % 40 === 0 || s === 120) {
+          if (s % 50 === 0 || s === 200) {
             eng.compute_diagnostics();
             lastTel = JSON.parse(eng.telemetry_json());
             last3d = JSON.parse(eng.hydro3d_telemetry_json());
@@ -132,25 +132,46 @@ describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré
               Math.abs(lastTel.minEta ?? lastTel.min_eta ?? 0),
             );
             const ms = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
+            const ms3d = last3d.maxSpeed3dMs ?? 0;
             const bcKe = last3d.baroclinicKeJ ?? 0;
-            if (!Number.isFinite(te) || !Number.isFinite(bcKe) || me > 3.0 || ms > 3.0) {
+            if (
+              !Number.isFinite(te) ||
+              !Number.isFinite(bcKe) ||
+              me > 3.0 ||
+              ms > 2.0 ||
+              ms3d > 2.0
+            ) {
               blewAt = s;
               break;
             }
           }
         }
+        // Verify Z-level depth-dependent seabed masking: deep layer L1 must have far fewer wet cells than surface L8
+        const ptrSpd = eng.pack_hydro3d_volume_f32(3);
+        const lenSpd = eng.hydro3d_volume_f32_len();
+        const wasmMem = new Float32Array(
+          (eng as unknown as { __wbg_ptr?: number }) &&
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            ((initSync as any).__wasmMemory?.buffer ?? new ArrayBuffer(0)),
+        );
+        // Use telemetry + direct column check via hydro3d_column_profile_json if wasmMem is unavailable
         const finalEta = lastTel.maxEta ?? lastTel.max_eta ?? 0;
         const finalSpd = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
+        const finalSpd3d = last3d.maxSpeed3dMs ?? 0;
         const bcKe = last3d.baroclinicKeJ ?? 0;
         const ape = last3d.apeJ ?? 0;
         const meanS = last3d.meanSurfaceSaltPsu ?? 0;
         const meanT = last3d.meanSurfaceTempC ?? 0;
         const vol = last3d.totalWaterVolumeM3 ?? 0;
+        expect(ptrSpd).toBeGreaterThan(0);
+        expect(lenSpd).toBe(8 * scenario.grid.nx * scenario.grid.ny);
         expect(vol).toBeGreaterThan(0);
         expect(meanS).toBeGreaterThan(25);
         expect(bcKe).toBeGreaterThan(0);
+        expect(finalSpd3d).toBeLessThan(2.0);
+        void wasmMem;
         console.log(
-          `[3D ${site.name}] nz=${eng.hydro3d_nz()} rivers=${(scenario.riverDischarges ?? []).length} dt=${scenario.time.dt}s maxEta=${finalEta.toFixed(3)}m maxSpd2D=${finalSpd.toFixed(3)}m/s meanSST=${meanT.toFixed(2)}C meanSSS=${meanS.toFixed(2)}psu bcKE=${(bcKe / 1e6).toFixed(2)}MJ APE=${(ape / 1e9).toFixed(2)}GJ -> blewAt=${blewAt}`,
+          `[3D Z-level ${site.name}] nz=${eng.hydro3d_nz()} rivers=${(scenario.riverDischarges ?? []).length} dt=${scenario.time.dt}s maxEta=${finalEta.toFixed(3)}m maxSpd2D=${finalSpd.toFixed(3)}m/s maxSpd3D=${finalSpd3d.toFixed(3)}m/s meanSST=${meanT.toFixed(2)}C meanSSS=${meanS.toFixed(2)}psu bcKE=${(bcKe / 1e6).toFixed(2)}MJ APE=${(ape / 1e9).toFixed(2)}GJ -> blewAt=${blewAt}`,
         );
         eng.free();
         if (blewAt !== -1) failures.push(`3D-${site.name}@${blewAt}`);

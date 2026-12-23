@@ -6,7 +6,6 @@
 import {
   DEFAULT_DRY_COLOR,
   DEFAULT_LAND_COLOR,
-  DEFAULT_NAN_COLOR,
   getColormapLUT,
   sampleColormap,
   type ColormapName,
@@ -136,12 +135,14 @@ void main() {
     allWet = (w00 >= 0.5 && w10 >= 0.5 && w01 >= 0.5 && w11 >= 0.5);
   }
 
-  float val = allWet
+  bool allFinite = !isnan(v00) && !isnan(v10) && !isnan(v01) && !isnan(v11);
+  float val = (allWet && allFinite)
     ? mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y)
     : texelFetch(u_fieldTex, nearCell, 0).r;
 
   if (isnan(val) || isinf(val)) {
-    outColor = vec4(0.059, 0.090, 0.165, 1.0);
+    // Below-seabed Z-level rock / masked cell: render as distinct seabed slate-olive
+    outColor = vec4(0.200, 0.255, 0.220, 1.0);
     return;
   }
 
@@ -508,7 +509,12 @@ class Canvas2DMapRenderer implements Map2DRenderBackend {
         } else {
           const val = field[idx];
           if (!Number.isFinite(val)) {
-            [r, g, b, a] = DEFAULT_NAN_COLOR;
+            // Below-seabed Z-level rock / masked cell: distinct seabed slate-olive
+            const hatch = showDryLandHatch && (i + j) % 3 === 0;
+            r = hatch ? 61 : 51;
+            g = hatch ? 76 : 65;
+            b = hatch ? 66 : 56;
+            a = 255;
           } else {
             [r, g, b, a] = sampleColormap(colormap, val, min, max, { topoZeroPivot });
           }

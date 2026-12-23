@@ -253,28 +253,44 @@ export async function buildLiveRealOceanScenario(
   if (is3D) {
     const nx = conditioned.nx;
     const ny = conditioned.ny;
+
+    // Use stretched Geopotential Z-levels (`cartesian`) with MITgcm lopped bottom cells
+    // (`removeLandBottomLayers: true`) so:
+    //  1) Deeper layers naturally mask out shallow estuary/shelf cells into solid seabed/land
+    //     as the user slices vertically down through the 3D volume.
+    //  2) Steep bathymetry (56x depth jump in Tagus, 1500m Nazaré Canyon walls) has ZERO
+    //     sigma-coordinate pressure-gradient error and uniform surface layer thickness (no
+    //     thin-layer wind-stress blow-up inside shallow 6 m estuary flats).
+    const zLayersBottomToTop =
+      site.tileId === 'tagus-estuary-shelf'
+        ? [120, 80, 55, 35, 22, 12, 8, 6] // sum = 338 m; top 6 m resolves Mar da Palha
+        : site.tileId === 'gibraltar-strait'
+          ? [260, 200, 160, 120, 80, 55, 35, 25] // sum = 935 m; Camarinal Sill blocks L1..L3
+          : [420, 320, 260, 200, 140, 85, 50, 30]; // sum = 1505 m; shelf masked below ~150 m
+    const zDomainDepth = zLayersBottomToTop.reduce((a, b) => a + b, 0);
+
     const baseStage2 = {
       enabled: true,
       precisionMode: 'mixed_f64_f32' as const,
       csrActiveWaterPacking: true,
       barotropicCoupling: true,
-      horizontalViscosityNu: 40,
+      horizontalViscosityNu: 50,
       momentumAdvection3d: true,
       advectionOrder3d: 3 as const,
       coriolisOrder3d: 2 as const,
       cubicSplinePg: true,
       verticalGrid: {
-        kind: 'sigma' as const,
-        domainDepthM: Math.round(maxWetDepth),
-        layers: [],
-        nz: 8,
+        kind: 'cartesian' as const,
+        domainDepthM: Math.max(Math.round(maxWetDepth), zDomainDepth),
+        layers: zLayersBottomToTop,
+        nz: zLayersBottomToTop.length,
         removeLandBottomLayers: true,
       },
       verticalMixing: {
         scheme: 'gotm_keps' as const,
-        nuV0: 2.0e-4,
-        nuVMax: 2.0e-2,
-        kvBg: 2.0e-5,
+        nuV0: 5.0e-4,
+        nuVMax: 2.5e-2,
+        kvBg: 5.0e-5,
         implicitThomasVertical: true,
       },
     };
@@ -294,10 +310,10 @@ export async function buildLiveRealOceanScenario(
             name: 'Tagus River (Vila Franca de Xira)',
             ix: headCell.ix,
             iy: headCell.iy,
-            slowStartSec: 600,
+            slowStartSec: 1200,
             isOutflow: false,
             timesSec: [0, 500_000],
-            flowM3S: [450, 450],
+            flowM3S: [350, 350],
             tracerConc: [0, 0], // 0 psu freshwater
           },
         ];
@@ -311,16 +327,16 @@ export async function buildLiveRealOceanScenario(
           initialTempC: conditions.sstC,
           tempStratDeltaC: 3.5,
           initialSaltPsu: 35.8,
-          saltStratDeltaPsu: 22.0,
+          saltStratDeltaPsu: 12.0,
           vortexRadiusM: 14_000,
-          vortexThicknessM: 12.0,
-          horizontalDiffusivityK: 15.0,
+          vortexThicknessM: 10.0,
+          horizontalDiffusivityK: 20.0,
           advectionEnabled: true,
           solarIrradianceWM2: 180,
         },
       };
       baroclinicSummary =
-        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), Tagus River 450 m³/s freshwater plume (0 psu vs 35.8 psu shelf)';
+        '3D Baroclinic UNESCO-1983 (8 stretched Z-levels + GOTM k–ε), Tagus River 350 m³/s freshwater plume (0 psu vs 35.8 psu shelf)';
     } else if (site.tileId === 'gibraltar-strait') {
       // Atlantic-Mediterranean two-layer exchange across Camarinal Sill (36.2 psu vs 38.4 psu MOW)
       stage2 = {
@@ -341,7 +357,7 @@ export async function buildLiveRealOceanScenario(
         },
       };
       baroclinicSummary =
-        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), Atlantic (36.2 psu) ↔ Mediterranean Outflow (38.4 psu) across Camarinal Sill';
+        '3D Baroclinic UNESCO-1983 (8 stretched Z-levels + GOTM k–ε), Atlantic (36.2 psu) ↔ Mediterranean Outflow (38.4 psu) across Camarinal Sill';
     } else {
       // Nazaré Submarine Canyon: strong ENACW thermocline + Nortada coastal upwelling + Alcoa coastal freshwater
       const headCell = findNearestWetCell(conditioned.depth, nx, ny, 0.86, 0.44, {
@@ -357,7 +373,7 @@ export async function buildLiveRealOceanScenario(
             name: 'Alcoa Coastal Freshwater Input (Nazaré)',
             ix: headCell.ix,
             iy: headCell.iy,
-            slowStartSec: 600,
+            slowStartSec: 1200,
             isOutflow: false,
             timesSec: [0, 500_000],
             flowM3S: [60, 60],
@@ -383,7 +399,7 @@ export async function buildLiveRealOceanScenario(
         },
       };
       baroclinicSummary =
-        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), ENACW thermocline (ΔT=7.5°C), Alcoa coastal river (60 m³/s) & Nortada upwelling';
+        '3D Baroclinic UNESCO-1983 (8 stretched Z-levels + GOTM k–ε), ENACW thermocline (ΔT=7.5°C), Alcoa coastal river (60 m³/s) & Nortada upwelling';
     }
   }
 
