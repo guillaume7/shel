@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Sparkles, Wind, X } from 'lucide-react';
-import { sampleColormap, type ColormapName } from './colormaps';
+import { getColormapLUT, sampleColormap, type ColormapName } from './colormaps';
 import { formatScientific } from './fieldMetadata';
 import {
+  HYDRO3D_PROPERTY_KEYS,
   HYDRO3D_PROPERTY_META,
   layerZBoundsMeters,
   layerZMidMeters,
@@ -31,6 +32,11 @@ export interface VerticalSlice2DPanelProps {
   onToggleStreamlines?: () => void;
   onSelectLayerK?: (k: number) => void;
   onPresetAxis?: (axis: 'xz' | 'yz') => void;
+  /** Optional decoupled scalar selector for the 2D vertical transect ('sync' follows the top 2D Map). */
+  slicePropMode?: Hydro3DPropertyKey | 'sync';
+  onChangeSlicePropMode?: (next: Hydro3DPropertyKey | 'sync') => void;
+  /** True when the vertical transect is rendering an independent scalar/colorbar from the top 2D Map. */
+  decoupledColorbar?: boolean;
   onClose: () => void;
 }
 
@@ -74,8 +80,12 @@ export function VerticalSlice2DPanel({
   onToggleStreamlines,
   onSelectLayerK,
   onPresetAxis,
+  slicePropMode = 'sync',
+  onChangeSlicePropMode,
+  decoupledColorbar = false,
   onClose,
 }: VerticalSlice2DPanelProps) {
+  const lutCss = useMemo(() => getColormapLUT(colormap).cssGradient, [colormap]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<SliceStreamParticle[]>([]);
@@ -611,6 +621,19 @@ export function VerticalSlice2DPanel({
           <span className="font-mono text-[10px] text-slate-400">
             [{formatScientific(slice.minVal, 2)}, {formatScientific(slice.maxVal, 2)}] {meta.units}
           </span>
+          {decoupledColorbar && (
+            <span
+              className="inline-flex items-center gap-1 font-mono text-[9.5px] text-cyan-300/90"
+              title={`Vertical transect color scale (${colormap}: ${formatScientific(rangeMin, 2)} to ${formatScientific(rangeMax, 2)} ${meta.units})`}
+            >
+              <span>{formatScientific(rangeMin, 2)}</span>
+              <span
+                className="inline-block h-2 w-14 rounded-sm border border-slate-700"
+                style={{ background: lutCss }}
+              />
+              <span>{formatScientific(rangeMax, 2)}</span>
+            </span>
+          )}
           {nonHydrostaticBadge && (
             <span
               data-testid="nh-pcg-badge"
@@ -620,7 +643,28 @@ export function VerticalSlice2DPanel({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onChangeSlicePropMode && (
+            <select
+              aria-label="Vertical Transect Scalar Property"
+              data-testid="vertical-slice-prop-select"
+              value={slicePropMode}
+              onChange={(e) => onChangeSlicePropMode(e.target.value as Hydro3DPropertyKey | 'sync')}
+              title="Choose an independent 3D scalar for the vertical transect (or Sync with 2D Map)"
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium outline-none transition ${
+                slicePropMode !== 'sync'
+                  ? 'border-amber-400/70 bg-amber-950/40 text-amber-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500'
+              }`}
+            >
+              <option value="sync">Sync with 2D</option>
+              {HYDRO3D_PROPERTY_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {HYDRO3D_PROPERTY_META[key].label}
+                </option>
+              ))}
+            </select>
+          )}
           {onPresetAxis && (
             <>
               <button

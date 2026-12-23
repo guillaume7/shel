@@ -199,6 +199,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const hydro3dVol = frame?.hydro3dVolume ?? null;
     const hydro3dNz = hydro3dVol?.nz ?? scenario.stage2?.verticalGrid?.nz ?? 1;
     const [internalHydro3dProp, setInternalHydro3dProp] = useState<Hydro3DPropertyKey>('temp');
+    const [slicePropOverride, setSlicePropOverride] = useState<Hydro3DPropertyKey | 'sync'>('sync');
     const [internalHydro3dLayerK, setInternalHydro3dLayerK] = useState<number>(() =>
       Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
     );
@@ -1329,14 +1330,24 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       });
     }, [activeData, bathymetry, dx, dy, frame, nx, ny, transect, wetMask]);
 
-    // Live 2D Vertical Cross-Section computation (3D hydrostatic/non-hydrostatic models)
+    // Live 2D Vertical Cross-Section computation (supports an independent 3D scalar override,
+    // e.g. 2D Map showing surface elevation η while the vertical transect shows Salinity S or Temp T!)
+    const effectiveSliceProp: Hydro3DPropertyKey =
+      slicePropOverride === 'sync' ? activeHydro3dProp : slicePropOverride;
+    const isSliceDecoupled =
+      !useHydro3dSlice ||
+      (slicePropOverride !== 'sync' && slicePropOverride !== activeHydro3dProp);
+    const effectiveSliceColormap: ColormapName = isSliceDecoupled
+      ? HYDRO3D_PROPERTY_META[effectiveSliceProp].defaultColormap
+      : colormap;
+
     const verticalLayersCfg = scenario.stage2?.verticalGrid?.layers;
     const verticalSlice2D = useMemo(() => {
       if (!hydro3dEnabled || !transect || !hydro3dVol) return null;
       const sliceSamples = Math.min(320, Math.max(80, nx));
       return sampleHydro3DVerticalSlice2D(
         hydro3dVol,
-        activeHydro3dProp,
+        effectiveSliceProp,
         bathymetry,
         frame?.fields.eta ?? null,
         staticMask,
@@ -1347,10 +1358,10 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         verticalLayersCfg,
       );
     }, [
-      activeHydro3dProp,
       bathymetry,
       dx,
       dy,
+      effectiveSliceProp,
       frame?.fields.eta,
       hydro3dEnabled,
       hydro3dVol,
@@ -1360,10 +1371,25 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       verticalLayersCfg,
     ]);
 
-    // Share the exact same full-volume color range between the 2D Map layers and the X-Z slice
-    // so identical salinity/temperature values always render with identical colors in both panels.
+    // When synced with the top 2D Map's 3D property, share the exact same full-volume color scale.
+    // When decoupled (e.g. 2D Map = η, vertical transect = Salinity S), compute the full 3D volume
+    // color scale for `effectiveSliceProp` so the transect uses its own faithful physical range.
     const verticalSliceRange = useMemo(() => {
-      if (useHydro3dSlice && hydro3dVol) return computedRange;
+      if (!isSliceDecoupled && useHydro3dSlice && hydro3dVol) return computedRange;
+      if (hydro3dVol) {
+        const volArr = getHydro3DVolumeArray(hydro3dVol, effectiveSliceProp);
+        if (volArr && volArr.length >= hydro3dVol.nz * nx * ny) {
+          const defCmap = HYDRO3D_PROPERTY_META[effectiveSliceProp].defaultColormap;
+          return computeHydro3DVolumeRange(
+            volArr,
+            nx,
+            ny,
+            hydro3dVol.nz,
+            staticMask,
+            defCmap === 'RdBu',
+          );
+        }
+      }
       if (rangeMode === 'manual' || !verticalSlice2D) return computedRange;
       const lo = verticalSlice2D.minVal;
       const hi = verticalSlice2D.maxVal;
@@ -1374,7 +1400,18 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       }
       if (Math.abs(hi - lo) < 1e-12) return { min: lo - 1, max: hi + 1 };
       return { min: lo, max: hi };
-    }, [computedRange, hydro3dVol, rangeMode, useHydro3dSlice, verticalSlice2D]);
+    }, [
+      computedRange,
+      effectiveSliceProp,
+      hydro3dVol,
+      isSliceDecoupled,
+      nx,
+      ny,
+      rangeMode,
+      staticMask,
+      useHydro3dSlice,
+      verticalSlice2D,
+    ]);
 
     const footerRange =
       hydro3dEnabled && verticalHeroMode && verticalSlice2D ? verticalSliceRange : computedRange;
@@ -1845,8 +1882,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         {hydro3dEnabled && verticalSlice2D ? (
           <VerticalSlice2DPanel
             slice={verticalSlice2D}
-            propKey={activeHydro3dProp}
-            colormap={colormap}
+            propKey={effectiveSliceProp}
+            colormap={effectiveSliceColormap}
             rangeMin={verticalSliceRange.min}
             rangeMax={verticalSliceRange.max}
             activeLayerK={activeHydro3dLayerK}
@@ -1858,6 +1895,9 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
             onToggleStreamlines={() => toggleLayer('streamlines')}
             onSelectLayerK={setActiveHydro3dLayerK}
             onPresetAxis={handleSetAxisSlice}
+            slicePropMode={slicePropOverride}
+            onChangeSlicePropMode={setSlicePropOverride}
+            decoupledColorbar={isSliceDecoupled}
             onClose={() => {
               setVerticalHeroMode(false);
               setTransect(null);
