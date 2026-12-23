@@ -117,6 +117,9 @@ export interface Map2DViewportProps {
   /** Wave 8 v3.1: Optional controlled 3D volumetric property & vertical layer k for Stage 2 3D models. */
   hydro3dProp?: Hydro3DPropertyKey;
   onChangeHydro3DProp?: (prop: Hydro3DPropertyKey) => void;
+  /** Optional controlled decoupled scalar selector for the 2D vertical transect ('sync' follows the 2D Map). */
+  hydro3dSlicePropMode?: Hydro3DPropertyKey | 'sync';
+  onChangeHydro3DSlicePropMode?: (mode: Hydro3DPropertyKey | 'sync') => void;
   hydro3dLayerK?: number;
   onChangeHydro3DLayerK?: (k: number) => void;
   /** Optional synchronized transect endpoints shared between 2D Map vertical slice and 3D Map curtain. */
@@ -188,6 +191,8 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       canvasOverlay,
       hydro3dProp: controlledHydro3dProp,
       onChangeHydro3DProp,
+      hydro3dSlicePropMode: controlledSlicePropMode,
+      onChangeHydro3DSlicePropMode,
       hydro3dLayerK: controlledHydro3dLayerK,
       onChangeHydro3DLayerK,
       sharedTransect,
@@ -199,7 +204,17 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const hydro3dVol = frame?.hydro3dVolume ?? null;
     const hydro3dNz = hydro3dVol?.nz ?? scenario.stage2?.verticalGrid?.nz ?? 1;
     const [internalHydro3dProp, setInternalHydro3dProp] = useState<Hydro3DPropertyKey>('temp');
-    const [slicePropOverride, setSlicePropOverride] = useState<Hydro3DPropertyKey | 'sync'>('sync');
+    const [internalSlicePropOverride, setInternalSlicePropOverride] = useState<
+      Hydro3DPropertyKey | 'sync'
+    >('sync');
+    const slicePropOverride = controlledSlicePropMode ?? internalSlicePropOverride;
+    const setSlicePropOverride = useCallback(
+      (next: Hydro3DPropertyKey | 'sync') => {
+        setInternalSlicePropOverride(next);
+        onChangeHydro3DSlicePropMode?.(next);
+      },
+      [onChangeHydro3DSlicePropMode],
+    );
     const [internalHydro3dLayerK, setInternalHydro3dLayerK] = useState<number>(() =>
       Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1),
     );

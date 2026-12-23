@@ -203,6 +203,9 @@ export function TelemetryLabWorkspace({
   };
   const defaultHydro3dProp: Hydro3DPropertyKey = resolveDefaultHydro3dProp(scenario);
   const [hydro3d2DProp, setHydro3d2DProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
+  const [hydro3dSlicePropMode, setHydro3dSlicePropMode] = useState<Hydro3DPropertyKey | 'sync'>(
+    'sync',
+  );
   const [hydro3d3DColorProp, setHydro3d3DColorProp] = useState<Hydro3DPropertyKey>(defaultHydro3dProp);
   const [hydro3d3DIsoProp, setHydro3d3DIsoProp] = useState<Hydro3DPropertyKey>('rho_prime');
   const [hydro3dLayerK, setHydro3dLayerK] = useState<number>(() =>
@@ -388,6 +391,7 @@ export function TelemetryLabWorkspace({
     setHydro3dLayerK(Math.max(0, (scenario.stage2?.verticalGrid?.nz ?? 1) - 1));
     const nextProp = resolveDefaultHydro3dProp(scenario);
     setHydro3d2DProp(nextProp);
+    setHydro3dSlicePropMode('sync');
     setHydro3d3DColorProp(nextProp);
     if (scenario.stage2?.enabled && scenario.grid.ny <= 8) {
       const midY = (scenario.grid.ny - 1) * 0.5;
@@ -409,12 +413,19 @@ export function TelemetryLabWorkspace({
   // Synchronize requested 3D hydrostatic volume properties with worker whenever Stage 2 is enabled
   useEffect(() => {
     if (!scenario.stage2?.enabled) return;
-    const props = Array.from(
-      new Set<Hydro3DPropertyKey>([hydro3d2DProp, hydro3d3DColorProp, hydro3d3DIsoProp]),
-    );
+    const requested: Hydro3DPropertyKey[] = [
+      hydro3d2DProp,
+      hydro3d3DColorProp,
+      hydro3d3DIsoProp,
+    ];
+    if (hydro3dSlicePropMode !== 'sync') {
+      requested.push(hydro3dSlicePropMode);
+    }
+    const props = Array.from(new Set<Hydro3DPropertyKey>(requested));
     sendWorkerV2({ type: 'SET_HYDRO3D_VOLUME_PROPS', props });
   }, [
     hydro3d2DProp,
+    hydro3dSlicePropMode,
     hydro3d3DColorProp,
     hydro3d3DIsoProp,
     scenario.id,
@@ -1271,6 +1282,8 @@ export function TelemetryLabWorkspace({
                 onOpenLexicon={onOpenLexicon}
                 hydro3dProp={hydro3d2DProp}
                 onChangeHydro3DProp={setHydro3d2DProp}
+                hydro3dSlicePropMode={hydro3dSlicePropMode}
+                onChangeHydro3DSlicePropMode={setHydro3dSlicePropMode}
                 hydro3dLayerK={hydro3dLayerK}
                 onChangeHydro3DLayerK={setHydro3dLayerK}
                 sharedTransect={sharedTransect}
@@ -1385,6 +1398,8 @@ export function TelemetryLabWorkspace({
                 onOpenLexicon={onOpenLexicon}
                 hydro3dProp={hydro3d2DProp}
                 onChangeHydro3DProp={setHydro3d2DProp}
+                hydro3dSlicePropMode={hydro3dSlicePropMode}
+                onChangeHydro3DSlicePropMode={setHydro3dSlicePropMode}
                 hydro3dLayerK={hydro3dLayerK}
                 onChangeHydro3DLayerK={setHydro3dLayerK}
                 sharedTransect={sharedTransect}
