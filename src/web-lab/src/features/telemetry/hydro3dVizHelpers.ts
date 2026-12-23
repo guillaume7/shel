@@ -205,7 +205,26 @@ export function layerSigmaFraction(k: number, nz: number): number {
 }
 
 /** Approximate physical depth `z_k <= 0` [m] for layer `k` at a reference column depth `depthM`. */
-export function layerDepthMeters(k: number, nz: number, depthM: number): number {
+export function layerDepthMeters(
+  k: number,
+  nz: number,
+  depthM: number,
+  verticalLayers?: readonly number[],
+): number {
+  if (verticalLayers && verticalLayers.length === nz && nz > 0) {
+    const sumL = verticalLayers.reduce((a, b) => a + (Number.isFinite(b) && b > 0 ? b : 0), 0);
+    if (sumL > 0) {
+      const H = Math.abs(sumL - 1.0) < 1e-3 ? Math.max(1e-3, depthM) : Math.max(sumL, depthM);
+      const scale = H / sumL;
+      const kc = Math.max(0, Math.min(nz - 1, Math.round(k)));
+      let zLo = -H;
+      for (let m = 0; m < kc; m += 1) {
+        zLo += verticalLayers[m] * scale;
+      }
+      const zHi = zLo + verticalLayers[kc] * scale;
+      return 0.5 * (zLo + zHi);
+    }
+  }
   const fracFromBottom = layerSigmaFraction(k, nz);
   return -depthM * (1 - fracFromBottom);
 }
@@ -273,6 +292,8 @@ export interface VerticalSlice2DResult {
   minVal: number;
   maxVal: number;
   minZBed: number;
+  /** Optional stretched bottom-to-top layer thicknesses [m] for Cartesian Z-level grids. */
+  verticalLayers?: readonly number[];
 }
 
 /**
@@ -289,6 +310,7 @@ export function sampleHydro3DVerticalSlice2D(
   dy: number,
   endpoints: TransectEndpoints,
   numSamples = 64,
+  verticalLayers?: readonly number[],
 ): VerticalSlice2DResult {
   const { nx, ny, nz } = volume;
   const nt = nx * ny;
@@ -387,13 +409,14 @@ export function sampleHydro3DVerticalSlice2D(
     minVal,
     maxVal,
     minZBed,
+    verticalLayers,
   };
 }
 
 /**
  * Exact vertical elevation bounds `[zLo, zHi]` [m] (z <= 0) for global packed layer `k in [0..nz-1]`.
  * - `sigma`: stretches linearly from `zBed` to `0`.
- * - `cartesian` / `sigma_top`: fixed uniform z-levels across `[-domainDepthM, 0]`, clipped flush at `zBed`.
+ * - `cartesian` / `sigma_top`: fixed uniform or stretched z-levels across `[-domainDepthM, 0]`, clipped flush at `zBed`.
  */
 export function layerZBoundsMeters(
   k: number,
@@ -401,13 +424,33 @@ export function layerZBoundsMeters(
   zBed: number,
   verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top' = 'sigma',
   domainDepthM = Math.max(1e-3, -zBed),
+  verticalLayers?: readonly number[],
 ): [number, number] {
   const safeNz = Math.max(1, nz);
   if (verticalGridKind === 'cartesian' || verticalGridKind === 'sigma_top') {
     const H = Math.max(1e-3, domainDepthM);
-    const zMinDom = -H;
-    const rawLo = zMinDom + (k / safeNz) * H;
-    const rawHi = zMinDom + ((k + 1) / safeNz) * H;
+    let rawLo: number;
+    let rawHi: number;
+    if (verticalLayers && verticalLayers.length === safeNz) {
+      const sumL = verticalLayers.reduce((a, b) => a + (Number.isFinite(b) && b > 0 ? b : 0), 0);
+      if (sumL > 0) {
+        const domH = Math.abs(sumL - 1.0) < 1e-3 ? H : Math.max(sumL, H);
+        const scale = domH / sumL;
+        const kc = Math.max(0, Math.min(safeNz - 1, Math.round(k)));
+        let zAcc = -domH;
+        for (let m = 0; m < kc; m += 1) {
+          zAcc += verticalLayers[m] * scale;
+        }
+        rawLo = zAcc;
+        rawHi = zAcc + verticalLayers[kc] * scale;
+      } else {
+        rawLo = -H + (k / safeNz) * H;
+        rawHi = -H + ((k + 1) / safeNz) * H;
+      }
+    } else {
+      rawLo = -H + (k / safeNz) * H;
+      rawHi = -H + ((k + 1) / safeNz) * H;
+    }
     const zHi = Math.min(0, Math.max(zBed, rawHi));
     const zLo = Math.min(zHi, Math.max(zBed, rawLo));
     return [zLo, zHi];
@@ -425,8 +468,9 @@ export function layerZMidMeters(
   zBed: number,
   verticalGridKind: 'sigma' | 'cartesian' | 'sigma_top' = 'sigma',
   domainDepthM = Math.max(1e-3, -zBed),
+  verticalLayers?: readonly number[],
 ): number {
-  const [zLo, zHi] = layerZBoundsMeters(k, nz, zBed, verticalGridKind, domainDepthM);
+  const [zLo, zHi] = layerZBoundsMeters(k, nz, zBed, verticalGridKind, domainDepthM, verticalLayers);
   return 0.5 * (zLo + zHi);
 }
 

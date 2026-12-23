@@ -53,6 +53,7 @@ import {
   formatScientific,
 } from './fieldMetadata';
 import {
+  computeHydro3DVolumeRange,
   extractHydro3DLayerSlice,
   getHydro3DVolumeArray,
   HYDRO3D_PROPERTY_KEYS,
@@ -551,13 +552,29 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const isBathy = activeField === 'd';
     const maskDryCells = activeField !== 'd' && activeField !== 'wet_mask';
 
-    // Compute display value range
+    // Compute display value range (for 3D volumes, use the unified full-volume [min, max]
+    // so every horizontal layer L1..Lnz and the X-Z vertical cross-section share the exact
+    // same physical color scale — preventing per-layer rescaling from making a fresher
+    // surface layer appear saltier than a deeper layer!).
     const computedRange = useMemo(() => {
       if (rangeMode === 'manual') {
         const lo = Number.parseFloat(manualMin);
         const hi = Number.parseFloat(manualMax);
         if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
           return { min: lo, max: hi };
+        }
+      }
+      if (useHydro3dSlice && hydro3dVol) {
+        const volArr = getHydro3DVolumeArray(hydro3dVol, activeHydro3dProp);
+        if (volArr && volArr.length >= hydro3dVol.nz * nx * ny) {
+          return computeHydro3DVolumeRange(
+            volArr,
+            nx,
+            ny,
+            hydro3dVol.nz,
+            staticMask,
+            rangeMode === 'symmetric',
+          );
         }
       }
       if (!activeData) return { min: -1, max: 1 };
@@ -569,7 +586,21 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         symmetric: rangeMode === 'symmetric',
       });
       return { min: r.min, max: r.max };
-    }, [activeData, activeField, manualMax, manualMin, maskDryCells, rangeMode, staticMask, wetMask]);
+    }, [
+      activeData,
+      activeField,
+      activeHydro3dProp,
+      hydro3dVol,
+      manualMax,
+      manualMin,
+      maskDryCells,
+      nx,
+      ny,
+      rangeMode,
+      staticMask,
+      useHydro3dSlice,
+      wetMask,
+    ]);
 
     // Sync manual inputs when switching into lock mode
     const handleSelectRangeMode = (mode: RangeMode) => {
@@ -1299,6 +1330,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     }, [activeData, bathymetry, dx, dy, frame, nx, ny, transect, wetMask]);
 
     // Live 2D Vertical Cross-Section computation (3D hydrostatic/non-hydrostatic models)
+    const verticalLayersCfg = scenario.stage2?.verticalGrid?.layers;
     const verticalSlice2D = useMemo(() => {
       if (!hydro3dEnabled || !transect || !hydro3dVol) return null;
       const sliceSamples = Math.min(320, Math.max(80, nx));
@@ -1312,6 +1344,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
         dy,
         transect,
         sliceSamples,
+        verticalLayersCfg,
       );
     }, [
       activeHydro3dProp,
@@ -1324,10 +1357,13 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       nx,
       staticMask,
       transect,
+      verticalLayersCfg,
     ]);
 
-    // Full vertical slice color range (prevents single-layer surface range from squashing 2DV vertical gradients)
+    // Share the exact same full-volume color range between the 2D Map layers and the X-Z slice
+    // so identical salinity/temperature values always render with identical colors in both panels.
     const verticalSliceRange = useMemo(() => {
+      if (useHydro3dSlice && hydro3dVol) return computedRange;
       if (rangeMode === 'manual' || !verticalSlice2D) return computedRange;
       const lo = verticalSlice2D.minVal;
       const hi = verticalSlice2D.maxVal;
@@ -1338,7 +1374,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       }
       if (Math.abs(hi - lo) < 1e-12) return { min: lo - 1, max: hi + 1 };
       return { min: lo, max: hi };
-    }, [computedRange, rangeMode, verticalSlice2D]);
+    }, [computedRange, hydro3dVol, rangeMode, useHydro3dSlice, verticalSlice2D]);
 
     const footerRange =
       hydro3dEnabled && verticalHeroMode && verticalSlice2D ? verticalSliceRange : computedRange;
@@ -1476,6 +1512,7 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
                       activeHydro3dLayerK,
                       hydro3dNz,
                       hydro3dVol?.domainDepthM ?? scenario.stage2?.verticalGrid?.domainDepthM ?? 80,
+                      verticalLayersCfg,
                     ).toFixed(0)}m)
                   </span>
                 </span>

@@ -128,6 +128,7 @@ export function VerticalSlice2DPanel({
       minZBed,
       verticalGridKind,
       domainDepthM,
+      verticalLayers,
     } = slice;
     const isCartesian = verticalGridKind === 'cartesian' || verticalGridKind === 'sigma_top';
     const zMin = isCartesian ? -Math.max(Math.abs(minZBed), domainDepthM, 1) : Math.min(minZBed, -1);
@@ -149,7 +150,7 @@ export function VerticalSlice2DPanel({
       for (let k = 0; k < nz; k++) {
         const val = values[k * ns + s];
         if (!Number.isFinite(val)) continue;
-        const [zLo, zHi] = layerZBoundsMeters(k, nz, zb, verticalGridKind, domainDepthM);
+        const [zLo, zHi] = layerZBoundsMeters(k, nz, zb, verticalGridKind, domainDepthM, verticalLayers);
         if (zHi <= zb + 1e-6) continue;
         const yTop = sy(zHi);
         const yBot = sy(zLo);
@@ -188,10 +189,10 @@ export function VerticalSlice2DPanel({
 
               const x0 = sx(s);
               const x1 = sx(s + 1);
-              const y00 = sy(layerZMidMeters(k, nz, zBed[s], verticalGridKind, domainDepthM));
-              const y10 = sy(layerZMidMeters(k, nz, zBed[s + 1], verticalGridKind, domainDepthM));
-              const y11 = sy(layerZMidMeters(k + 1, nz, zBed[s + 1], verticalGridKind, domainDepthM));
-              const y01 = sy(layerZMidMeters(k + 1, nz, zBed[s], verticalGridKind, domainDepthM));
+              const y00 = sy(layerZMidMeters(k, nz, zBed[s], verticalGridKind, domainDepthM, verticalLayers));
+              const y10 = sy(layerZMidMeters(k, nz, zBed[s + 1], verticalGridKind, domainDepthM, verticalLayers));
+              const y11 = sy(layerZMidMeters(k + 1, nz, zBed[s + 1], verticalGridKind, domainDepthM, verticalLayers));
+              const y01 = sy(layerZMidMeters(k + 1, nz, zBed[s], verticalGridKind, domainDepthM, verticalLayers));
 
               const pts: Array<[number, number]> = [];
               const interp = (va: number, vb: number) => {
@@ -278,7 +279,7 @@ export function VerticalSlice2DPanel({
             if (mag < 0.08) continue;
 
             const zb = zBed[s];
-            const zMid = layerZMidMeters(k, nz, zb, verticalGridKind, domainDepthM);
+            const zMid = layerZMidMeters(k, nz, zb, verticalGridKind, domainDepthM, verticalLayers);
             if (zMid <= zb + 1e-4) continue;
             const px = sx(s);
             const py = sy(zMid);
@@ -307,7 +308,7 @@ export function VerticalSlice2DPanel({
     // 5. Horizontal dashed indicator showing active 2D Map layer k (subtle in Hero mode)
     if (!expanded) {
       const kClamped = Math.max(0, Math.min(nz - 1, activeLayerK));
-      const zLayer = layerZMidMeters(kClamped, nz, zMin, verticalGridKind, domainDepthM);
+      const zLayer = layerZMidMeters(kClamped, nz, zMin, verticalGridKind, domainDepthM, verticalLayers);
       const yLayer = sy(zLayer);
       ctx.save();
       ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
