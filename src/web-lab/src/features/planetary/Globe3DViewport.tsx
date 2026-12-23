@@ -634,9 +634,13 @@ export function Globe3DViewport({
 
     const { geometry, baseUnitPos } = buildCubedSphereGeometry(nc);
     const lut = getColormapLUT(colormap);
-    const lutTex = new THREE.DataTexture(lut.rgba8, 256, 1, THREE.RGBAFormat);
+    // Clone lut.rgba8 so subsequent in-place `.set(...)` updates on lutTex never mutate
+    // the shared global lutCache entry (which previously overwrote RdBu/Thermal with Turbo!).
+    const lutTex = new THREE.DataTexture(new Uint8Array(lut.rgba8), 256, 1, THREE.RGBAFormat);
     lutTex.minFilter = THREE.LinearFilter;
     lutTex.magFilter = THREE.LinearFilter;
+    lutTex.wrapS = THREE.ClampToEdgeWrapping;
+    lutTex.wrapT = THREE.ClampToEdgeWrapping;
     lutTex.needsUpdate = true;
 
     const material = new THREE.ShaderMaterial({
