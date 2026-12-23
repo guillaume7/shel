@@ -78,4 +78,85 @@ describe('Live Real-Ocean Coupled Scenarios stability (Tagus, Gibraltar, Nazaré
     },
     25000,
   );
+
+  it(
+    'runs all 3 real-world coastal scenarios stably in 3D Baroclinic (T, S, UNESCO-1983, rivers & wind) mode',
+    async () => {
+      const fs = await loadNodeFs();
+      const wasmUrl = new URL('../../../wasm-pkg/shel_wasm_engine_bg.wasm', import.meta.url);
+      const wasmBytes = fs.readFileSync(wasmUrl);
+      initSync({ module: wasmBytes });
+
+      const localFetch = async (url: string) => {
+        if (url.includes('samples/bathymetry/')) {
+          const clean = url.replace(/^\/+/, '');
+          const fileUrl = new URL(`../../../../public/${clean}`, import.meta.url);
+          const text = fs.readFileSync(fileUrl, 'utf8');
+          return { ok: true, status: 200, statusText: 'OK', text: async () => text } as Response;
+        }
+        throw new Error('offline in test');
+      };
+
+      const failures: string[] = [];
+      for (const site of LIVE_OCEAN_SITES) {
+        const { scenario } = await buildLiveRealOceanScenario(site, localFetch as typeof fetch, {
+          mode: '3d_baroclinic',
+        });
+        expect(scenario.stage2?.enabled).toBe(true);
+        expect(scenario.stage2?.baroclinic3D?.enabled).toBe(true);
+        expect(scenario.stage2?.baroclinic3D?.eos).toBe('unesco_1983');
+        expect(scenario.physics.wind.enabled).toBe(true);
+
+        if (site.tileId === 'tagus-estuary-shelf') {
+          expect((scenario.riverDischarges ?? []).length).toBeGreaterThanOrEqual(1);
+        }
+
+        const eng = new ShelEngine(JSON.stringify(scenario));
+        expect(eng.hydro3d_nz()).toBe(8);
+        let blewAt = -1;
+        let lastTel: Record<string, number> = {};
+        let last3d: Record<string, number> = {};
+        for (let s = 1; s <= 120; s += 1) {
+          const ok = eng.step_n(1);
+          if (!ok) {
+            blewAt = s;
+            break;
+          }
+          if (s % 40 === 0 || s === 120) {
+            eng.compute_diagnostics();
+            lastTel = JSON.parse(eng.telemetry_json());
+            last3d = JSON.parse(eng.hydro3d_telemetry_json());
+            const te = lastTel.totalEnergy ?? lastTel.total_energy ?? 0;
+            const me = Math.max(
+              Math.abs(lastTel.maxEta ?? lastTel.max_eta ?? 0),
+              Math.abs(lastTel.minEta ?? lastTel.min_eta ?? 0),
+            );
+            const ms = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
+            const bcKe = last3d.baroclinicKeJ ?? 0;
+            if (!Number.isFinite(te) || !Number.isFinite(bcKe) || me > 3.0 || ms > 3.0) {
+              blewAt = s;
+              break;
+            }
+          }
+        }
+        const finalEta = lastTel.maxEta ?? lastTel.max_eta ?? 0;
+        const finalSpd = lastTel.maxSpeed ?? lastTel.max_speed ?? 0;
+        const bcKe = last3d.baroclinicKeJ ?? 0;
+        const ape = last3d.apeJ ?? 0;
+        const meanS = last3d.meanSurfaceSaltPsu ?? 0;
+        const meanT = last3d.meanSurfaceTempC ?? 0;
+        const vol = last3d.totalWaterVolumeM3 ?? 0;
+        expect(vol).toBeGreaterThan(0);
+        expect(meanS).toBeGreaterThan(25);
+        expect(bcKe).toBeGreaterThan(0);
+        console.log(
+          `[3D ${site.name}] nz=${eng.hydro3d_nz()} rivers=${(scenario.riverDischarges ?? []).length} dt=${scenario.time.dt}s maxEta=${finalEta.toFixed(3)}m maxSpd2D=${finalSpd.toFixed(3)}m/s meanSST=${meanT.toFixed(2)}C meanSSS=${meanS.toFixed(2)}psu bcKE=${(bcKe / 1e6).toFixed(2)}MJ APE=${(ape / 1e9).toFixed(2)}GJ -> blewAt=${blewAt}`,
+        );
+        eng.free();
+        if (blewAt !== -1) failures.push(`3D-${site.name}@${blewAt}`);
+      }
+      expect(failures).toEqual([]);
+    },
+    60000,
+  );
 });

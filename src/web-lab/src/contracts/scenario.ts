@@ -391,6 +391,7 @@ export interface Stage2ConfigV3 {
       | 'coastal_upwelling'
       | 'ekman_pumping'
       | 'lock_exchange'
+      | 'gibraltar_exchange'
       | 'dome_overflow'
       | 'river_plume'
       | 'salt_wedge'

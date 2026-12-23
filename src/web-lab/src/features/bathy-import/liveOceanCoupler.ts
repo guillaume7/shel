@@ -141,10 +141,49 @@ export async function fetchLiveOceanConditions(
   };
 }
 
+export type LiveOceanMode = '2d' | '3d_baroclinic';
+
+/**
+ * Find the best wet cell (depth > 0) near a target fractional (fx, fy) coordinate
+ * inside a conditioned bathymetry grid, so river discharges always land on an active ocean cell.
+ */
+function findNearestWetCell(
+  depth: ArrayLike<number>,
+  nx: number,
+  ny: number,
+  targetFx: number,
+  targetFy: number,
+  searchBounds?: { minFx: number; maxFx: number; minFy: number; maxFy: number },
+): { ix: number; iy: number } | null {
+  const tx = targetFx * (nx - 1);
+  const ty = targetFy * (ny - 1);
+  const iMin = searchBounds ? Math.max(1, Math.floor(searchBounds.minFx * (nx - 1))) : 1;
+  const iMax = searchBounds ? Math.min(nx - 2, Math.ceil(searchBounds.maxFx * (nx - 1))) : nx - 2;
+  const jMin = searchBounds ? Math.max(1, Math.floor(searchBounds.minFy * (ny - 1))) : 1;
+  const jMax = searchBounds ? Math.min(ny - 2, Math.ceil(searchBounds.maxFy * (ny - 1))) : ny - 2;
+
+  let best: { ix: number; iy: number; dist2: number } | null = null;
+  for (let j = jMin; j <= jMax; j += 1) {
+    for (let i = iMin; i <= iMax; i += 1) {
+      if ((depth[j * nx + i] ?? 0) > 0) {
+        const d2 = (i - tx) * (i - tx) + (j - ty) * (j - ty);
+        if (!best || d2 < best.dist2) {
+          best = { ix: i, iy: j, dist2: d2 };
+        }
+      }
+    }
+  }
+  return best ? { ix: best.ix, iy: best.iy } : null;
+}
+
 export async function buildLiveRealOceanScenario(
   site: LiveOceanSite,
   fetchImpl: typeof fetch = fetch,
+  options?: { mode?: LiveOceanMode },
 ): Promise<{ scenario: ScenarioConfig; conditions: LiveMarineSnapshot }> {
+  const mode: LiveOceanMode = options?.mode ?? '2d';
+  const is3D = mode === '3d_baroclinic';
+
   const tile = BUNDLED_BATHYMETRY_TILES.find((t) => t.id === site.tileId);
   if (!tile) throw new Error(`Unknown bundled tile: ${site.tileId}`);
 
@@ -153,20 +192,28 @@ export async function buildLiveRealOceanScenario(
     fetchLiveOceanConditions(site, fetchImpl),
   ]);
 
+  const targetGrid = is3D ? 64 : 96;
   const conditioned = conditionBathymetry(parsed, {
-    targetNx: 96,
-    targetNy: 96,
-    smoothingPasses: 3,
+    targetNx: targetGrid,
+    targetNy: targetGrid,
+    smoothingPasses: is3D ? 4 : 3,
     verticalOffsetM: 0,
     landThresholdM: 2.5,
     wettingDryingMode: false,
   });
 
-  // Enforce a smooth regional coastal minimum wet depth (>= 5.0 m) on active ocean cells
-  // (standard at dx ~ 600-1260 m) while keeping all land cells strictly masked (d <= 0).
+  // Enforce a smooth regional coastal minimum wet depth on active ocean cells
+  // while keeping all land cells strictly masked (d <= 0).
+  const minWetDepth = is3D ? 6.0 : 5.0;
+  let maxWetDepth = 50.0;
   for (let k = 0; k < conditioned.depth.length; k += 1) {
-    if (conditioned.depth[k] > 0 && conditioned.depth[k] < 5.0) {
-      conditioned.depth[k] = 5.0;
+    if (conditioned.depth[k] > 0) {
+      if (conditioned.depth[k] < minWetDepth) {
+        conditioned.depth[k] = minWetDepth;
+      }
+      if (conditioned.depth[k] > maxWetDepth) {
+        maxWetDepth = conditioned.depth[k];
+      }
     }
   }
 
@@ -176,9 +223,12 @@ export async function buildLiveRealOceanScenario(
     applySafeDt: true,
   });
 
-  // Conservative CFL (~0.24) for nonlinear shoaling, wind forcing, and steep canyon topography
-  const safeDt = Math.max(0.25, Number((withBathy.time.dt * 0.6).toFixed(2)));
-  const sponge = { enabled: true, widthCells: 6, gamma: 0.08 };
+  // Conservative CFL for nonlinear shoaling, wind forcing, and steep canyon/sill topography
+  const safeDt = Math.max(
+    0.25,
+    Number((withBathy.time.dt * (is3D ? 0.55 : 0.6)).toFixed(2)),
+  );
+  const sponge = { enabled: true, widthCells: is3D ? 5 : 6, gamma: 0.08 };
 
   const openTideSide = {
     ...createDefaultSide('flather'),
@@ -195,15 +245,159 @@ export async function buildLiveRealOceanScenario(
     sponge,
   };
 
+  // Site-specific 3D baroclinic (T, S) stratification & freshwater river inputs
+  let riverDischarges: ScenarioConfig['riverDischarges'] = [];
+  let stage2: ScenarioConfig['stage2'] = undefined;
+  let baroclinicSummary = '';
+
+  if (is3D) {
+    const nx = conditioned.nx;
+    const ny = conditioned.ny;
+    const baseStage2 = {
+      enabled: true,
+      precisionMode: 'mixed_f64_f32' as const,
+      csrActiveWaterPacking: true,
+      barotropicCoupling: true,
+      horizontalViscosityNu: 40,
+      momentumAdvection3d: true,
+      advectionOrder3d: 3 as const,
+      coriolisOrder3d: 2 as const,
+      cubicSplinePg: true,
+      verticalGrid: {
+        kind: 'sigma' as const,
+        domainDepthM: Math.round(maxWetDepth),
+        layers: [],
+        nz: 8,
+        removeLandBottomLayers: true,
+      },
+      verticalMixing: {
+        scheme: 'gotm_keps' as const,
+        nuV0: 2.0e-4,
+        nuVMax: 2.0e-2,
+        kvBg: 2.0e-5,
+        implicitThomasVertical: true,
+      },
+    };
+
+    if (site.tileId === 'tagus-estuary-shelf') {
+      // Tagus River freshwater inflow at the NE head of Mar da Palha (Vila Franca de Xira)
+      const headCell = findNearestWetCell(conditioned.depth, nx, ny, 0.88, 0.94, {
+        minFx: 0.68,
+        maxFx: 0.96,
+        minFy: 0.72,
+        maxFy: 0.98,
+      });
+      if (headCell) {
+        riverDischarges = [
+          {
+            id: 'tagus-river-head',
+            name: 'Tagus River (Vila Franca de Xira)',
+            ix: headCell.ix,
+            iy: headCell.iy,
+            slowStartSec: 600,
+            isOutflow: false,
+            timesSec: [0, 500_000],
+            flowM3S: [450, 450],
+            tracerConc: [0, 0], // 0 psu freshwater
+          },
+        ];
+      }
+      stage2 = {
+        ...baseStage2,
+        baroclinic3D: {
+          enabled: true,
+          eos: 'unesco_1983',
+          initial3dPreset: 'river_plume',
+          initialTempC: conditions.sstC,
+          tempStratDeltaC: 3.5,
+          initialSaltPsu: 35.8,
+          saltStratDeltaPsu: 22.0,
+          vortexRadiusM: 14_000,
+          vortexThicknessM: 12.0,
+          horizontalDiffusivityK: 15.0,
+          advectionEnabled: true,
+          solarIrradianceWM2: 180,
+        },
+      };
+      baroclinicSummary =
+        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), Tagus River 450 m³/s freshwater plume (0 psu vs 35.8 psu shelf)';
+    } else if (site.tileId === 'gibraltar-strait') {
+      // Atlantic-Mediterranean two-layer exchange across Camarinal Sill (36.2 psu vs 38.4 psu MOW)
+      stage2 = {
+        ...baseStage2,
+        baroclinic3D: {
+          enabled: true,
+          eos: 'unesco_1983',
+          initial3dPreset: 'gibraltar_exchange',
+          initialTempC: conditions.sstC,
+          tempStratDeltaC: 4.3,
+          initialSaltPsu: 36.2,
+          saltStratDeltaPsu: 2.2,
+          pycnoclineDepthM: 120,
+          pycnoclineWidthM: 45,
+          horizontalDiffusivityK: 20.0,
+          advectionEnabled: true,
+          solarIrradianceWM2: 200,
+        },
+      };
+      baroclinicSummary =
+        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), Atlantic (36.2 psu) ↔ Mediterranean Outflow (38.4 psu) across Camarinal Sill';
+    } else {
+      // Nazaré Submarine Canyon: strong ENACW thermocline + Nortada coastal upwelling + Alcoa coastal freshwater
+      const headCell = findNearestWetCell(conditioned.depth, nx, ny, 0.86, 0.44, {
+        minFx: 0.72,
+        maxFx: 0.96,
+        minFy: 0.30,
+        maxFy: 0.56,
+      });
+      if (headCell) {
+        riverDischarges = [
+          {
+            id: 'nazare-alcoa-river',
+            name: 'Alcoa Coastal Freshwater Input (Nazaré)',
+            ix: headCell.ix,
+            iy: headCell.iy,
+            slowStartSec: 600,
+            isOutflow: false,
+            timesSec: [0, 500_000],
+            flowM3S: [60, 60],
+            tracerConc: [0, 0],
+          },
+        ];
+      }
+      stage2 = {
+        ...baseStage2,
+        baroclinic3D: {
+          enabled: true,
+          eos: 'unesco_1983',
+          initial3dPreset: 'coastal_upwelling',
+          initialTempC: conditions.sstC,
+          tempStratDeltaC: 7.5,
+          initialSaltPsu: 35.6,
+          saltStratDeltaPsu: -0.3,
+          pycnoclineDepthM: 60,
+          pycnoclineWidthM: 25,
+          horizontalDiffusivityK: 18.0,
+          advectionEnabled: true,
+          solarIrradianceWM2: 175,
+        },
+      };
+      baroclinicSummary =
+        '3D Baroclinic UNESCO-1983 (8σ + cubic-spline PG + GOTM k–ε), ENACW thermocline (ΔT=7.5°C), Alcoa coastal river (60 m³/s) & Nortada upwelling';
+    }
+  }
+
   const scenario: ScenarioConfig = {
     ...withBathy,
-    id: `live-ocean-${site.tileId}`,
-    name: `Live Today: ${site.name}`,
-    description: `Live coupled coastal scenario (${conditions.source === 'open-meteo-live' ? 'Open-Meteo live' : 'climatology'}) — 10m wind ${conditions.windSpeedMs} m/s (${conditions.uWind}, ${conditions.vWind}), Hs=${conditions.waveHeightM} m, SST=${conditions.sstC}°C, M2 tide ${site.m2TideAmpM} m.`,
+    id: is3D ? `live-ocean-3d-${site.tileId}` : `live-ocean-${site.tileId}`,
+    name: is3D ? `3D Baroclinic Live: ${site.name}` : `Live Today: ${site.name}`,
+    description: is3D
+      ? `${baroclinicSummary} — coupled with ${conditions.source === 'open-meteo-live' ? 'Open-Meteo live' : 'climatology'} 10m wind ${conditions.windSpeedMs} m/s (${conditions.uWind}, ${conditions.vWind}), SST=${conditions.sstC}°C, M2 tide ${site.m2TideAmpM} m.`
+      : `Live coupled coastal scenario (${conditions.source === 'open-meteo-live' ? 'Open-Meteo live' : 'climatology'}) — 10m wind ${conditions.windSpeedMs} m/s (${conditions.uWind}, ${conditions.vWind}), Hs=${conditions.waveHeightM} m, SST=${conditions.sstC}°C, M2 tide ${site.m2TideAmpM} m.`,
     time: {
       ...withBathy.time,
       dt: safeDt,
-      numSteps: 1800,
+      numSteps: is3D ? 1200 : 1800,
       integrator: 'fv_hll',
     },
     physics: {
@@ -249,6 +443,8 @@ export async function buildLiveRealOceanScenario(
       preset: 'flat',
       params: {},
     },
+    riverDischarges,
+    stage2,
   };
 
   return { scenario, conditions };

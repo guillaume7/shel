@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Loader2, Radio, Waves, Wind } from 'lucide-react';
+import { Layers, Loader2, Radio, Waves, Wind } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import {
   buildLiveRealOceanScenario,
   LIVE_OCEAN_SITES,
   type LiveMarineSnapshot,
+  type LiveOceanMode,
   type LiveOceanSite,
 } from './liveOceanCoupler';
 
@@ -13,6 +14,7 @@ export function LiveOceanBanner({
 }: {
   onLaunchScenario: (scenario: ScenarioConfig) => void;
 }) {
+  const [mode, setMode] = useState<LiveOceanMode>('3d_baroclinic');
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [lastSnap, setLastSnap] = useState<LiveMarineSnapshot | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -21,7 +23,7 @@ export function LiveOceanBanner({
     setLoadingId(site.tileId);
     setErrorMsg(null);
     try {
-      const { scenario, conditions } = await buildLiveRealOceanScenario(site);
+      const { scenario, conditions } = await buildLiveRealOceanScenario(site, fetch, { mode });
       setLastSnap(conditions);
       onLaunchScenario(scenario);
     } catch (err) {
@@ -46,14 +48,45 @@ export function LiveOceanBanner({
           </div>
           <div className="text-[10px] text-slate-400">
             {lastSnap
-              ? `Loaded ${lastSnap.siteName} (${lastSnap.source}): Wind ${lastSnap.windSpeedMs} m/s, Hs ${lastSnap.waveHeightM} m, SST ${lastSnap.sstC}°C`
-              : '1-click coupled real coastal topography + live 10m wind vector, Coriolis f₀ & M2 tide:'}
+              ? `Loaded ${lastSnap.siteName} (${lastSnap.source}, ${mode === '3d_baroclinic' ? '3D T/S UNESCO-1983' : '2D SWE'}): Wind ${lastSnap.windSpeedMs} m/s, Hs ${lastSnap.waveHeightM} m, SST ${lastSnap.sstC}°C`
+              : mode === '3d_baroclinic'
+                ? '1-click 3D Baroclinic (T, S, UNESCO-1983, river plumes & exchange flow) + live 10m wind & M2 tide:'
+                : '1-click 2D Barotropic coastal topography + live 10m wind vector, Coriolis f₀ & M2 tide:'}
             {errorMsg && <span className="ml-2 text-rose-400">{errorMsg}</span>}
           </div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          className="inline-flex rounded-lg border border-cyan-500/30 bg-slate-950/90 p-0.5 text-[10px] font-medium"
+          title="Choose 3D Baroclinic (temperature, salinity, river freshwater plumes & UNESCO-1983 density) or 2D Barotropic shallow-water mode"
+        >
+          <button
+            type="button"
+            onClick={() => setMode('3d_baroclinic')}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition ${
+              mode === '3d_baroclinic'
+                ? 'bg-cyan-500/25 text-cyan-200 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            <span>3D Baroclinic (T, S)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('2d')}
+            className={`rounded-md px-2 py-0.5 transition ${
+              mode === '2d'
+                ? 'bg-cyan-500/25 text-cyan-200 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            2D SWE
+          </button>
+        </div>
+
         {LIVE_OCEAN_SITES.map((site) => {
           const busy = loadingId === site.tileId;
           return (

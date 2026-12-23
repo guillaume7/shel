@@ -225,6 +225,28 @@ impl<B: BulkFloat> Core3D<B> {
                                 let tk = bc.initial_temp_c - dt_c * f_dense;
                                 (tk, sk)
                             }
+                            "gibraltar_exchange" => {
+                                // Strait of Gibraltar Atlantic-Mediterranean two-layer exchange across Camarinal Sill:
+                                // West (Atlantic): warmer/fresher Atlantic Water (S ~ 36.2 psu) over ENACW pycnocline.
+                                // East (Alboran/Mediterranean): dense, salty Mediterranean Outflow Water (S ~ 38.4 psu, T ~ 13.5 C)
+                                // below the interface depth (~120 m), driving westward deep overflow & eastward Atlantic jet.
+                                let z_p = bc.pycnocline_depth_m.max(20.0);
+                                let w_p = bc.pycnocline_width_m.max(10.0);
+                                let w_sill = (3.5 * grid.dx).max(1.0);
+                                // f_med = 0 in West (Atlantic), 1 in East (Mediterranean)
+                                let f_med = 0.5 * (1.0 + (dx_c / w_sill).tanh());
+                                // f_surf = 1 near surface, 0 at depth below pycnocline
+                                let f_surf = 0.5 * (1.0 - ((depth_below_surf - z_p) / w_p).tanh());
+                                let ds_med = bc.salt_strat_delta_psu.abs().max(0.5);
+                                let dt_med = bc.temp_strat_delta_c.abs().max(0.5);
+                                // Surface Atlantic water penetrates partly eastward; dense MOW fills eastern deep basin
+                                let mow_weight = f_med * (0.25 + 0.75 * (1.0 - f_surf));
+                                let sk = (bc.initial_salt_psu + ds_med * mow_weight).max(0.0);
+                                let t_atl = bc.initial_temp_c - 0.65 * dt_med * (1.0 - f_surf);
+                                let t_med = bc.initial_temp_c - dt_med * (1.0 - 0.35 * f_surf);
+                                let tk = t_atl * (1.0 - f_med) + t_med * f_med;
+                                (tk, sk)
+                            }
                             "dome_overflow" => {
                                 // Legg et al. (2006) DOME dense-water cascading overflow over a continental slope:
                                 // dense cold/salty pool on the shallow northern shelf (y > y_origin + 0.70*Ly).
