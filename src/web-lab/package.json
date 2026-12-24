@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "benchmark:paper": "RUN_PAPER_BENCHMARK=1 vitest run src/features/benchmarks/paperBenchmark.test.ts"
+    "benchmark:paper": "RUN_PAPER_BENCHMARK=1 vitest run src/features/benchmarks/paperBenchmark.test.ts",
+    "paper:figures": "node ../../docs/paper/scripts/generate_figures.mjs"
   },
   "dependencies": {
     "katex": "^0.16.21",
