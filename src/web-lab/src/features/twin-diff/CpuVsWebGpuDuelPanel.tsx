@@ -7,10 +7,15 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cpu, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import { Cpu, Download, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
 import initWasm, { ShelEngine, type InitOutput } from '../../wasm-pkg/shel_wasm_engine.js';
 import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT } from '../telemetry/colormaps';
+import {
+  buildWebGpuBenchmarkCsv,
+  triggerBlobDownload,
+  type WebGpuDuelExportRecord,
+} from '../telemetry/paperExport';
 import {
   detectWebGpuCapabilities,
   HybridSweComputeEngine,
@@ -299,6 +304,36 @@ export function CpuVsWebGpuDuelPanel() {
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-300 hover:bg-slate-700"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Reset
+          </button>
+          <button
+            type="button"
+            disabled={!metrics || metrics.wasmStepsPerSec <= 0}
+            onClick={() => {
+              if (!metrics) return;
+              const rec: WebGpuDuelExportRecord = {
+                timestampIso: new Date().toISOString(),
+                gridN,
+                cells: gridN * gridN,
+                stepsCompleted: stepCount,
+                backendB: metrics.backendB,
+                wasmStepsPerSec: metrics.wasmStepsPerSec,
+                gpuStepsPerSec: metrics.gpuStepsPerSec,
+                wasmMcellsPerSec: metrics.wasmMcells,
+                gpuMcellsPerSec: metrics.gpuMcells,
+                speedupX: metrics.speedup,
+                l2EtaDiff: metrics.l2Diff,
+                userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+              };
+              triggerBlobDownload(
+                buildWebGpuBenchmarkCsv([rec]),
+                `shel-cpu-vs-webgpu-${gridN}x${gridN}.csv`,
+                'text/csv;charset=utf-8',
+              );
+            }}
+            title="Download CPU (WASM f64) vs WebGPU (f32) throughput & L2 parity CSV for publication"
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-1.5 text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
           <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 p-0.5 font-mono text-[11px]">
             {GRID_OPTIONS.map((n) => (

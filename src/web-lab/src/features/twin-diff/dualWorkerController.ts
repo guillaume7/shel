@@ -72,6 +72,17 @@ export interface DualTelemetrySample {
   l2Rel: number;
   lInf: number;
   signedBias: number;
+  /** Optional 3D baroclinic energetics & wall-clock step timings for paper CSV export */
+  apeA?: number;
+  apeB?: number;
+  deltaRpeA?: number;
+  deltaRpeB?: number;
+  mNumA?: number;
+  mNumB?: number;
+  bcKeA?: number;
+  bcKeB?: number;
+  stepMsA?: number;
+  stepMsB?: number;
 }
 
 export type DualControllerStatus =
@@ -411,6 +422,16 @@ export function createDualWorkerController(
       l2Rel: snapshot.metrics.l2Rel,
       lInf: snapshot.metrics.lInf,
       signedBias: snapshot.metrics.signedBias,
+      apeA: frameA.hydro3dTelemetry?.apeJ,
+      apeB: frameB.hydro3dTelemetry?.apeJ,
+      deltaRpeA: frameA.hydro3dTelemetry?.deltaRpeJ,
+      deltaRpeB: frameB.hydro3dTelemetry?.deltaRpeJ,
+      mNumA: frameA.hydro3dTelemetry?.rpeMixingRateW,
+      mNumB: frameB.hydro3dTelemetry?.rpeMixingRateW,
+      bcKeA: frameA.hydro3dTelemetry?.baroclinicKeJ,
+      bcKeB: frameB.hydro3dTelemetry?.baroclinicKeJ,
+      stepMsA: frameA.stepMs,
+      stepMsB: frameB.stepMs,
     };
 
     const nextHistory =

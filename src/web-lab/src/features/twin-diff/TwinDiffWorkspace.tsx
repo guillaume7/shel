@@ -12,6 +12,8 @@ import {
   AlertTriangle,
   Columns3,
   CopyPlus,
+  Download,
+  FileJson,
   GitCompareArrows,
   Lock,
   Pause,
@@ -53,6 +55,11 @@ import {
 import { TwinDiffCanvasGrid } from './TwinDiffCanvasGrid';
 import { TwinTelemetryChart } from './TwinTelemetryChart';
 import { CpuVsWebGpuDuelPanel } from './CpuVsWebGpuDuelPanel';
+import {
+  buildTwinDiffMetadataJson,
+  buildTwinDiffPaperCsv,
+  triggerBlobDownload,
+} from '../telemetry/paperExport';
 
 const TWIN_FIELD_OPTIONS: FieldKey[] = [
   'eta',
@@ -648,6 +655,43 @@ export function TwinDiffWorkspace() {
           >
             {scaleLock ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
             Scale-Lock
+          </button>
+
+          <button
+            type="button"
+            disabled={dualState.history.length === 0}
+            onClick={() => {
+              const csv = buildTwinDiffPaperCsv(dualState.history);
+              triggerBlobDownload(csv, `shel-twindiff-${activeDuel.id}.csv`, 'text/csv;charset=utf-8');
+            }}
+            title="Export lock-step A/B time series (L2, ΔTE, ΔRPE, APE, M_num, ms/step) as publication CSV"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-emerald-500/40 bg-emerald-950/30 text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Paper CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={!latest}
+            onClick={() => {
+              const json = buildTwinDiffMetadataJson(
+                activeDuel,
+                primaryField,
+                latest,
+                dualState.history.length,
+              );
+              triggerBlobDownload(
+                json,
+                `shel-twindiff-${activeDuel.id}.json`,
+                'application/json;charset=utf-8',
+              );
+            }}
+            title="Export exact reproducible Scenario A/B JSON + latest summary metrics"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 disabled:opacity-40 transition-colors"
+          >
+            <FileJson className="w-3.5 h-3.5" />
+            JSON
           </button>
         </div>
       </div>
