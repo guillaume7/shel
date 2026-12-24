@@ -39,3 +39,10 @@ docs/aibrain/calibration/*/matlab/
 docs/aibrain/calibration/*/python/
 docs/aibrain/calibration/*/python_step0/
 
+# Unpublished paper drafts, generated benchmark CSVs, tables & figures (tracked in private shel-papers repo)
+docs/paper/data/
+docs/paper/tables/
+docs/paper/figures/
+docs/paper/manuscripts/
+
+
