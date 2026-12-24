@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "benchmark:paper": "RUN_PAPER_BENCHMARK=1 vitest run src/features/benchmarks/paperBenchmark.test.ts"
   },
   "dependencies": {
     "katex": "^0.16.21",

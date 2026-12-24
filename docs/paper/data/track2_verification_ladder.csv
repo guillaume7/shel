@@ -1,0 +1,15 @@
+benchmark_id,category,grid,steps,wall_ms,ms_per_step,primary_metric_name,primary_metric_value,secondary_metric_name,secondary_metric_value,status
+williamson_2,planetary_2d,C24x6,100,104.2,1.042,l2_eta_error,1.680e-5,max_speed_ms,38.617,PASS
+williamson_6,planetary_2d,C24x6,100,99.1,0.991,rel_mass_drift,4.636e-15,max_speed_ms,99.925,PASS
+galewsky_jet,planetary_2d,C28x6,100,135.3,1.353,rel_mass_drift,4.014e-15,max_speed_ms,79.915,PASS
+held_suarez_3d,planetary_3d,C24x6x6,60,1212.4,20.207,rel_mass_drift,6.691e-15,max_speed_ms,41.249,PASS
+earth_3d_ocean,planetary_3d,C24x6x6,60,423.4,7.056,rel_mass_drift,1.219e-14,max_speed_ms,0.573,PASS
+haney_sigma_linear_pg,baroclinic_hpge,40x40x8,100,1374.6,13.746,spurious_max_spd3d_ms,2.373e-2,delta_rpe_j,6.498e+8,PASS
+haney_sigma_cubic_spline_pg,baroclinic_hpge,40x40x8,100,1392.3,13.923,spurious_max_spd3d_ms,2.371e-2,delta_rpe_j,6.492e+8,PASS
+haney_zlevel_lopped,baroclinic_hpge,40x40x8,100,1162.7,11.627,spurious_max_spd3d_ms,2.327e-2,delta_rpe_j,6.277e+9,PASS
+haney_hybrid_sigma_top,baroclinic_hpge,40x40x8,100,1189.3,11.893,spurious_max_spd3d_ms,2.327e-2,delta_rpe_j,6.277e+9,PASS
+ilicak_lock_exchange_u1,baroclinic_mixing,48x12x10,100,244.9,2.449,delta_rpe_j,1.023e+7,mixing_power_w,2.045e+4,PASS
+ilicak_lock_exchange_u2,baroclinic_mixing,48x12x10,100,510.6,5.106,delta_rpe_j,1.037e+6,mixing_power_w,2.074e+3,PASS
+ilicak_lock_exchange_u3,baroclinic_mixing,48x12x10,100,460.7,4.607,delta_rpe_j,9.296e+5,mixing_power_w,1.859e+3,PASS
+ilicak_lock_exchange_u5,baroclinic_mixing,48x12x10,100,585.7,5.857,delta_rpe_j,-3.356e+6,mixing_power_w,-6.711e+3,PASS
+precision_mixed_f64_f32_vs_strict_f64,baroclinic_precision,48x12x10,120,566.1,4.718,l2_rel_salt_diff,5.060e-8,speedup_f64_over_f32,1,PASS
