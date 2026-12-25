@@ -354,3 +354,86 @@ if (fs.existsSync(rpeCsvPath)) {
   fs.writeFileSync(path.join(figDir, 'fig4_rpe_precision_threshold.svg'), svg4, 'utf8');
   console.log('[generate_figures] Generated fig4_rpe_precision_threshold.svg');
 }
+
+// =========================================================================
+// FIGURE 5: Hardware WebGPU vs Rust/WASM f64 Speedup (Track 2 — Section 4)
+// =========================================================================
+const gpuPath = path.join(dataDir, 'track2_webgpu_speedup.csv');
+if (fs.existsSync(gpuPath)) {
+  const gpuRows = readCsv(gpuPath).filter((r) => Number(r.grid_n) > 0);
+  if (gpuRows.length > 0) {
+    const W = 860, H = 370;
+    const adapter = (gpuRows[0].adapter_name || gpuRows[0].adapter_vendor || 'Hardware WebGPU').replace(/^"|"$/g, '');
+    const maxMc = Math.max(
+      ...gpuRows.flatMap((r) => [
+        Number(r.wasm_f64_mcells_s) || 0,
+        Number(r.cpu_f32_mcells_s) || 0,
+        Number(r.webgpu_f32_mcells_s) || 0,
+      ]),
+      10,
+    );
+    const maxLog = Math.ceil(Math.log10(maxMc * 1.3));
+    const minLog = 0;
+    const p1 = { x: 64, y: 68, w: 350, h: 230 };
+    const p2 = { x: 486, y: 68, w: 330, h: 230 };
+    const yLog = (v) => {
+      const lv = Math.max(minLog, Math.log10(Math.max(1, v)));
+      return p1.y + p1.h - ((lv - minLog) / Math.max(1, maxLog - minLog)) * p1.h;
+    };
+    const maxSpd = Math.max(...gpuRows.map((r) => Number(r.speedup_gpu_vs_wasm) || 0), 2) * 1.18;
+
+    let bars1 = '';
+    let bars2 = '';
+    const gw1 = p1.w / gpuRows.length;
+    const gw2 = p2.w / gpuRows.length;
+    gpuRows.forEach((r, idx) => {
+      const x1 = p1.x + idx * gw1;
+      const bw = Math.min(20, (gw1 - 18) / 3);
+      const vals = [
+        { v: Number(r.wasm_f64_mcells_s) || 0, c: '#2563eb' },
+        { v: Number(r.cpu_f32_mcells_s) || 0, c: '#64748b' },
+        { v: Number(r.webgpu_f32_mcells_s) || 0, c: '#059669' },
+      ];
+      vals.forEach((item, j) => {
+        if (item.v <= 0) return;
+        const bx = x1 + 10 + j * (bw + 3);
+        const by = yLog(item.v);
+        bars1 += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${(p1.y + p1.h - by).toFixed(1)}" fill="${item.c}" rx="2"/>`;
+      });
+      bars1 += `<text x="${(x1 + gw1 / 2).toFixed(1)}" y="${p1.y + p1.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
+
+      const spd = Number(r.speedup_gpu_vs_wasm) || 0;
+      const x2 = p2.x + idx * gw2 + gw2 * 0.22;
+      const bw2 = gw2 * 0.56;
+      const h2 = (spd / maxSpd) * p2.h;
+      const y2 = p2.y + p2.h - h2;
+      bars2 += `<rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${bw2.toFixed(1)}" height="${h2.toFixed(1)}" fill="#059669" rx="3"/>`;
+      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#047857">${spd.toFixed(1)}×</text>`;
+      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${p2.y + p2.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
+    });
+
+    let yTicks1 = '';
+    for (let p = minLog; p <= maxLog; p += 1) {
+      const y = p1.y + p1.h - ((p - minLog) / Math.max(1, maxLog - minLog)) * p1.h;
+      yTicks1 += `<line x1="${p1.x}" y1="${y.toFixed(1)}" x2="${p1.x + p1.w}" y2="${y.toFixed(1)}" stroke="#e2e8f0"/>`;
+      yTicks1 += `<text x="${p1.x - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#475569">10^${p}</text>`;
+    }
+
+    const svg5 = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:#ffffff;font-family:system-ui,-apple-system,sans-serif">
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Figure 5 — Browser Hardware WebGPU (WGSL f32) vs. Rust/WASM (f64) Throughput</text>
+  <text x="${W / 2}" y="42" text-anchor="middle" font-size="10.5" fill="#475569">Adapter: ${adapter} · 2D Shallow-Water Stencil (16×16 WGSL workgroups)</text>
+  <text x="${p1.x + p1.w / 2}" y="58" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(a) Throughput (Mcells/s, log scale)</text>
+  <text x="${p2.x + p2.w / 2}" y="58" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(b) WebGPU Speedup vs. Rust/WASM f64</text>
+  ${yTicks1}
+  <rect x="${p1.x}" y="${p1.y}" width="${p1.w}" height="${p1.h}" fill="none" stroke="#94a3b8"/>
+  <rect x="${p2.x}" y="${p2.y}" width="${p2.w}" height="${p2.h}" fill="none" stroke="#94a3b8"/>
+  ${bars1}
+  ${bars2}
+  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="10" fill="#475569">Blue = Rust/WASM (f64) · Slate = JS CPU (f32) · Green = Hardware WebGPU (WGSL f32)</text>
+</svg>
+`;
+    fs.writeFileSync(path.join(figDir, 'fig5_webgpu_speedup.svg'), svg5, 'utf8');
+    console.log('[generate_figures] Generated fig5_webgpu_speedup.svg');
+  }
+}

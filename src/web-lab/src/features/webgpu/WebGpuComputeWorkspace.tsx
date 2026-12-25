@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Code2, Cpu, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import { Code2, Cpu, Download, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
 import initWasm, { ShelEngine } from '../../wasm-pkg/shel_wasm_engine.js';
 import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT } from '../telemetry/colormaps';
@@ -12,6 +12,7 @@ import {
 import { SWE_CONTINUITY_WGSL, SWE_MOMENTUM_WGSL } from './sweComputeWgsl';
 
 interface HeadToHeadRow {
+  gridN: number;
   gridLabel: string;
   steps: number;
   wasmF64StepsPerSec: number;
@@ -23,7 +24,7 @@ interface HeadToHeadRow {
   speedupVsWasm: number | null;
 }
 
-const GRID_SIZES = [128, 256, 512] as const;
+const GRID_SIZES = [128, 256, 512, 1024] as const;
 
 function makeComputeConfig(n: number): SweComputeConfig {
   const dx = 160000 / n;
@@ -71,7 +72,7 @@ export function WebGpuComputeWorkspace() {
       }
       const rows: HeadToHeadRow[] = [];
       for (const n of GRID_SIZES) {
-        const steps = n === 512 ? 10 : n === 256 ? 25 : 60;
+        const steps = n === 1024 ? 6 : n === 512 ? 12 : n === 256 ? 25 : 60;
         const cfg = makeComputeConfig(n);
 
         // 1. Rust/WASM (f64) ShelEngine
@@ -114,6 +115,7 @@ export function WebGpuComputeWorkspace() {
         gpuEng.dispose();
 
         rows.push({
+          gridN: n,
           gridLabel: `${n}×${n}`,
           steps,
           wasmF64StepsPerSec,
@@ -126,10 +128,68 @@ export function WebGpuComputeWorkspace() {
         });
       }
       setBenchRows(rows);
+      return rows;
     } finally {
       setBenchRunning(false);
     }
   }, [benchRunning]);
+
+  const exportBenchmarkCsv = useCallback(() => {
+    if (benchRows.length === 0) return;
+    const vendor = (caps?.vendor ?? 'unknown').replace(/,/g, ';');
+    const arch = (caps?.architecture ?? 'unknown').replace(/,/g, ';');
+    const adapter = (caps?.adapterName ?? 'unknown').replace(/,/g, ';');
+    const header = [
+      'grid_n',
+      'grid_label',
+      'cells',
+      'steps',
+      'wasm_f64_steps_s',
+      'wasm_f64_mcells_s',
+      'cpu_f32_steps_s',
+      'cpu_f32_mcells_s',
+      'webgpu_f32_steps_s',
+      'webgpu_f32_mcells_s',
+      'speedup_gpu_vs_wasm',
+      'adapter_vendor',
+      'adapter_arch',
+      'adapter_name',
+    ].join(',');
+    const lines = benchRows.map((r) =>
+      [
+        r.gridN,
+        r.gridLabel,
+        r.gridN * r.gridN,
+        r.steps,
+        r.wasmF64StepsPerSec.toFixed(3),
+        r.wasmF64Mcells.toFixed(4),
+        r.cpuF32StepsPerSec.toFixed(3),
+        r.cpuF32Mcells.toFixed(4),
+        r.webgpuStepsPerSec !== null ? r.webgpuStepsPerSec.toFixed(3) : '',
+        r.webgpuMcells !== null ? r.webgpuMcells.toFixed(4) : '',
+        r.speedupVsWasm !== null ? r.speedupVsWasm.toFixed(3) : '',
+        `"${vendor}"`,
+        `"${arch}"`,
+        `"${adapter}"`,
+      ].join(','),
+    );
+    const csv = [header, ...lines].join('\n') + '\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'track2_webgpu_speedup.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [benchRows, caps]);
+
+  useEffect(() => {
+    (window as unknown as { __shelRunWebGpuBenchmark?: () => Promise<HeadToHeadRow[] | undefined> }).__shelRunWebGpuBenchmark =
+      runHeadToHeadBenchmark;
+    return () => {
+      delete (window as unknown as { __shelRunWebGpuBenchmark?: unknown }).__shelRunWebGpuBenchmark;
+    };
+  }, [runHeadToHeadBenchmark]);
 
   useEffect(() => {
     detectWebGpuCapabilities().then(setCaps);
@@ -409,8 +469,18 @@ export function WebGpuComputeWorkspace() {
 
           {benchRows.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-emerald-500/30 bg-slate-950 p-2.5">
-              <div className="mb-1.5 font-mono text-[10px] font-semibold text-emerald-300">
-                Live Head-to-Head Throughput (steps/s · Mcells/s)
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="font-mono text-[10px] font-semibold text-emerald-300">
+                  Live Head-to-Head Throughput (steps/s · Mcells/s)
+                </div>
+                <button
+                  type="button"
+                  onClick={exportBenchmarkCsv}
+                  className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Download className="h-3 w-3" />
+                  Export Paper CSV
+                </button>
               </div>
               <table className="w-full text-left font-mono text-[10px]">
                 <thead className="border-b border-slate-800 text-slate-400">
