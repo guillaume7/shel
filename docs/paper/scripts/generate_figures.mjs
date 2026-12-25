@@ -360,7 +360,7 @@ if (fs.existsSync(rpeCsvPath)) {
 // =========================================================================
 const gpuPath = path.join(dataDir, 'track2_webgpu_speedup.csv');
 if (fs.existsSync(gpuPath)) {
-  const gpuRows = readCsv(gpuPath).filter((r) => Number(r.grid_n) > 0);
+  const gpuRows = parseCsv(gpuPath).filter((r) => Number(r.grid_n) > 0);
   if (gpuRows.length > 0) {
     const W = 860, H = 370;
     const adapter = (gpuRows[0].adapter_name || gpuRows[0].adapter_vendor || 'Hardware WebGPU').replace(/^"|"$/g, '');
