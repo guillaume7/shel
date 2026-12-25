@@ -255,3 +255,102 @@ const t1 = parseCsv(path.join(dataDir, 'track1_steep_margin_matrix.csv'));
 }
 
 console.log('[generate_figures] Generated 3 publication SVGs in docs/paper/figures/');
+
+// ============================================================================
+// FIGURE 4: Universal Q_RPE Precision-Fidelity Threshold Collapse (Log-Log)
+// ============================================================================
+const rpeCsvPath = path.join(dataDir, 'rpe_precision_sweep.csv');
+if (fs.existsSync(rpeCsvPath)) {
+  const sweep = parseCsv(rpeCsvPath);
+  const W = 820;
+  const H = 420;
+  const ox = 78;
+  const oy = 64;
+  const pw = 690;
+  const ph = 280;
+
+  // Log10 axes: x = log10(Q_RPE) in [-2, 7], y = log10(rel_err_drpe_pct) in [-3, 2.5]
+  const xMin = -2.0;
+  const xMax = 7.0;
+  const yMin = -3.0; // 0.001%
+  const yMax = 2.4;  // 250%
+  const sx = (lx) => ox + ((Math.max(xMin, Math.min(xMax, lx)) - xMin) / (xMax - xMin)) * pw;
+  const sy = (ly) => oy + ph - ((Math.max(yMin, Math.min(yMax, ly)) - yMin) / (yMax - yMin)) * ph;
+
+  const xSafeEnd = sx(-1.0); // Q_RPE = 0.1
+  const xWarnEnd = sx(0.0);  // Q_RPE = 1.0
+  const y5Pct = sy(Math.log10(5.0));
+
+  let grid = '';
+  for (let lx = -2; lx <= 7; lx += 1) {
+    const x = sx(lx);
+    grid += `<line x1="${x.toFixed(1)}" y1="${oy}" x2="${x.toFixed(1)}" y2="${oy + ph}" stroke="#e2e8f0" stroke-width="1"/>`;
+    grid += `<text x="${x.toFixed(1)}" y="${oy + ph + 18}" text-anchor="middle" font-size="10.5" fill="#475569">10^${lx}</text>`;
+  }
+  const yTicks = [
+    { v: 0.001, lbl: '0.001%' },
+    { v: 0.01, lbl: '0.01%' },
+    { v: 0.1, lbl: '0.1%' },
+    { v: 1, lbl: '1%' },
+    { v: 5, lbl: '5%' },
+    { v: 10, lbl: '10%' },
+    { v: 100, lbl: '100%' },
+  ];
+  for (const yt of yTicks) {
+    const y = sy(Math.log10(yt.v));
+    grid += `<line x1="${ox}" y1="${y.toFixed(1)}" x2="${ox + pw}" y2="${y.toFixed(1)}" stroke="${yt.v === 5 ? '#f59e0b' : '#e2e8f0'}" stroke-width="${yt.v === 5 ? '1.3' : '1'}" ${yt.v === 5 ? 'stroke-dasharray="5,4"' : ''}/>`;
+    grid += `<text x="${ox - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="${yt.v === 5 ? '#b45309' : '#475569'}">${yt.lbl}</text>`;
+  }
+
+  let pts = '';
+  sweep.forEach((r) => {
+    const q = Math.max(1e-2, Number(r.q_rpe_ratio));
+    const errPct = Math.max(0.0015, Number(r.rel_err_drpe) * 100);
+    const px = sx(Math.log10(q));
+    const py = sy(Math.log10(errPct));
+    const isReal = r.regime === 'real_iberian_margin';
+    const safe = r.f32_safe_for_rpe === 'true';
+    const fill = safe ? '#059669' : '#dc2626';
+    if (isReal) {
+      pts += `<polygon points="${px},${py - 7} ${px + 7},${py} ${px},${py + 7} ${px - 7},${py}" fill="${fill}" stroke="#0f172a" stroke-width="1.2"/>`;
+    } else {
+      pts += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.5" fill="${fill}" stroke="#0f172a" stroke-width="1.1"/>`;
+    }
+    const shortLbl = r.case_id
+      .replace('tagus-estuary-shelf_', 'Tagus ')
+      .replace('gibraltar-strait_', 'Gibraltar ')
+      .replace('nazare-canyon_', 'Nazaré ')
+      .replace('ideal_', '');
+    if (isReal || r.case_id === 'ideal_lock_20m' || r.case_id === 'ideal_linear_200m' || r.case_id === 'ideal_pycno_ultra_1500m') {
+      const dxLbl = px > ox + pw - 110 ? -10 : 9;
+      const anchor = px > ox + pw - 110 ? 'end' : 'start';
+      const dyLbl = r.case_id.includes('sigma_top') ? 13 : -7;
+      pts += `<text x="${(px + dxLbl).toFixed(1)}" y="${(py + dyLbl).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="${isReal ? '700' : '500'}" fill="#0f172a">${esc(shortLbl)}</text>`;
+    }
+  });
+
+  const svg4 = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, Arial, Helvetica, sans-serif">
+  <rect width="${W}" height="${H}" fill="#ffffff"/>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Figure 4 — Universal Q_RPE Threshold for Mixed-Precision (f32/f64) ΔRPE Fidelity</text>
+  <text x="${W / 2}" y="44" text-anchor="middle" font-size="10.8" fill="#475569">All 14 cases preserve bulk salinity to L₂ ≤ 1.3×10⁻⁷, yet ΔRPE breaks down sharply for Q_RPE ≥ 0.1–1.0</text>
+  <!-- Shaded Regimes -->
+  <rect x="${ox}" y="${oy}" width="${(xSafeEnd - ox).toFixed(1)}" height="${ph}" fill="#ecfdf5"/>
+  <rect x="${xSafeEnd.toFixed(1)}" y="${oy}" width="${(xWarnEnd - xSafeEnd).toFixed(1)}" height="${ph}" fill="#fffbeb"/>
+  <rect x="${xWarnEnd.toFixed(1)}" y="${oy}" width="${(ox + pw - xWarnEnd).toFixed(1)}" height="${ph}" fill="#fef2f2"/>
+  <text x="${((ox + xSafeEnd) / 2).toFixed(1)}" y="${oy + 16}" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">SAFE (Q &lt; 0.1)</text>
+  <text x="${((xSafeEnd + xWarnEnd) / 2).toFixed(1)}" y="${oy + 16}" text-anchor="middle" font-size="10" font-weight="700" fill="#b45309">WARN (0.1–1)</text>
+  <text x="${((xWarnEnd + ox + pw) / 2).toFixed(1)}" y="${oy + 16}" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">BREAKDOWN (Q ≥ 1.0: 100% fail, 45–139% error)</text>
+  ${grid}
+  <line x1="${ox}" y1="${oy}" x2="${ox}" y2="${oy + ph}" stroke="#334155" stroke-width="1.4"/>
+  <line x1="${ox}" y1="${oy + ph}" x2="${ox + pw}" y2="${oy + ph}" stroke="#334155" stroke-width="1.4"/>
+  <text x="${ox + pw / 2}" y="${oy + ph + 38}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b">Energetic Quantization-to-Signal Ratio  Q_RPE = g · ε₃₂ · ρ_scale · V_tot · H_max · √N_steps / |ΔRPE|</text>
+  <text transform="rotate(-90)" x="${-(oy + ph / 2)}" y="20" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b">Relative ΔRPE Error |ΔRPE₃₂ − ΔRPE₆₄| / |ΔRPE₆₄| (%)</text>
+  <text x="${ox + pw - 6}" y="${(y5Pct - 5).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="#b45309">5% tolerance threshold</text>
+  ${pts}
+  <text x="${W / 2}" y="${H - 8}" text-anchor="middle" font-size="9.8" fill="#64748b">Diamonds = Real Iberian Margins (Tagus, Gibraltar, Nazaré) · Circles = Idealized 20–1500 m regimes · Green = &lt;5% ΔRPE error · Red = ≥5% error</text>
+</svg>
+`;
+  fs.writeFileSync(path.join(figDir, 'fig4_rpe_precision_threshold.svg'), svg4, 'utf8');
+  console.log('[generate_figures] Generated fig4_rpe_precision_threshold.svg');
+}
