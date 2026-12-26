@@ -1,0 +1,32 @@
+{
+  "title": "SHEL v5.4: Shallow-Water and Hydrostatic Equations Laboratory (Rust/WASM + WebGPU)",
+  "upload_type": "software",
+  "description": "Open-source, zero-install browser-native geophysical fluid dynamics laboratory compiled from Rust to deterministic WebAssembly (WASM) with optional WebGPU (WGSL f32) 2D shallow-water acceleration. Unifies 2D SWE, 3D multi-coordinate baroclinic oceanography (sigma, lopped z-level, MOHID hybrid sigma-top, UNESCO-1983 EOS, exact Winters 1995 RPE/APE energetics), spherical cubed-sphere (C_N x 6) planetary 2D/3D GCM/OGCM, online EnKF, and exact discrete adjoint.",
+  "creators": [
+    {
+      "name": "Riflet, Guillaume"
+    }
+  ],
+  "license": "GPL-2.0-or-later",
+  "keywords": [
+    "ocean modeling",
+    "geophysical fluid dynamics",
+    "shallow-water equations",
+    "baroclinic ocean model",
+    "cubed-sphere",
+    "WebAssembly",
+    "WebGPU",
+    "Rust",
+    "Ensemble Kalman Filter",
+    "discrete adjoint",
+    "mixed precision"
+  ],
+  "access_right": "open",
+  "related_identifiers": [
+    {
+      "scheme": "url",
+      "identifier": "https://github.com/guillaume7/shel",
+      "relation": "isSupplementTo"
+    }
+  ]
+}

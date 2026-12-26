@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Code2, Cpu, Download, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
-import initWasm, { ShelEngine } from '../../wasm-pkg/shel_wasm_engine.js';
+import initWasm, { LinearSweF32Kernel, ShelEngine } from '../../wasm-pkg/shel_wasm_engine.js';
 import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT } from '../telemetry/colormaps';
 import { detectWebGpuCapabilities, type WebGpuCapabilities } from './webgpuDetect';
@@ -18,24 +18,44 @@ interface HeadToHeadRow {
   replicates: number;
   wasmF64StepsPerSec: number;
   wasmF64Mcells: number;
+  wasmF64IqrMcells: number;
+  wasmF32StepsPerSec: number;
+  wasmF32Mcells: number;
+  wasmF32IqrMcells: number;
   cpuF64StepsPerSec: number;
   cpuF64Mcells: number;
+  cpuF64IqrMcells: number;
   cpuF32StepsPerSec: number;
   cpuF32Mcells: number;
+  cpuF32IqrMcells: number;
   webgpuStepsPerSec: number | null;
   webgpuMcells: number | null;
+  webgpuIqrMcells: number | null;
   speedupVsWasm: number | null;
+  speedupVsWasmF32: number | null;
   speedupVsCpuF32: number | null;
   speedupVsCpuF64: number | null;
   l2RelEtaGpuVsF64: number | null;
+  l2RelEtaWasmF32VsF64: number;
 }
 
 const GRID_SIZES = [128, 256, 512, 1024] as const;
 
-function median(vals: number[]): number {
+function quantile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] * (1 - (idx - lo)) + sorted[hi] * (idx - lo);
+}
+
+function medianAndIqr(vals: number[]): { median: number; iqr: number } {
   const s = [...vals].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[m] : 0.5 * (s[m - 1] + s[m]);
+  return {
+    median: quantile(s, 0.5),
+    iqr: quantile(s, 0.75) - quantile(s, 0.25),
+  };
 }
 
 function runSameKernelCpuF64(cfg: SweComputeConfig, steps: number): {
@@ -159,13 +179,14 @@ export function WebGpuComputeWorkspace() {
         wasmInitRef.current = true;
       }
       const rows: HeadToHeadRow[] = [];
-      const replicates = 3;
+      const replicates = 10;
       for (const n of GRID_SIZES) {
         const wasmSteps = n === 1024 ? 10 : n === 512 ? 20 : n === 256 ? 40 : 100;
+        const sameKernelCpuSteps = n === 1024 ? 20 : n === 512 ? 40 : n === 256 ? 80 : 160;
         const gpuSteps = n === 1024 ? 100 : n === 512 ? 200 : n === 256 ? 300 : 400;
         const cfg = makeComputeConfig(n);
 
-        // 1. Full Nonlinear Rust/WASM (f64) ShelEngine (median of replicates)
+        // 1. Full Nonlinear Rust/WASM (f64) ShelEngine (median + IQR of n=10 replicates)
         const base = createDefaultScenario();
         const sc = {
           ...base,
@@ -185,30 +206,68 @@ export function WebGpuComputeWorkspace() {
           wasmEng.free();
           wasmSpsRuns.push((wasmSteps / twMs) * 1000);
         }
-        const wasmF64StepsPerSec = median(wasmSpsRuns);
+        const wasmF64Stats = medianAndIqr(wasmSpsRuns);
+        const wasmF64StepsPerSec = wasmF64Stats.median;
         const wasmF64Mcells = (wasmF64StepsPerSec * n * n) / 1e6;
+        const wasmF64IqrMcells = (wasmF64Stats.iqr * n * n) / 1e6;
 
-        // 2. Same-Kernel CPU (f64) reference + accuracy oracle
+        // 2. Same-Kernel Compiled Rust/WASM (f32) — 1:1 stencil parity with WGSL
+        const wasmF32SpsRuns: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          const k = new LinearSweF32Kernel(
+            cfg.nx, cfg.ny, cfg.dx, cfg.dy, cfg.dt, cfg.g, cfg.f0, cfg.drag, cfg.nu, cfg.depth0,
+          );
+          k.step_n(2);
+          const t0 = performance.now();
+          k.step_n(sameKernelCpuSteps);
+          const ms = Math.max(0.05, performance.now() - t0);
+          k.free();
+          wasmF32SpsRuns.push((sameKernelCpuSteps / ms) * 1000);
+        }
+        const wasmF32Stats = medianAndIqr(wasmF32SpsRuns);
+        const wasmF32StepsPerSec = wasmF32Stats.median;
+        const wasmF32Mcells = (wasmF32StepsPerSec * n * n) / 1e6;
+        const wasmF32IqrMcells = (wasmF32Stats.iqr * n * n) / 1e6;
+
+        // 3. Same-Kernel CPU (f64) reference + accuracy oracle (replicates for IQR)
         const cpuF64Ref = runSameKernelCpuF64(cfg, gpuSteps);
-        const cpuF64StepsPerSec = cpuF64Ref.stepsPerSec;
-        const cpuF64Mcells = cpuF64Ref.mcellsPerSec;
+        const cpuF64SpsRuns: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          cpuF64SpsRuns.push(runSameKernelCpuF64(cfg, sameKernelCpuSteps).stepsPerSec);
+        }
+        const cpuF64Stats = medianAndIqr(cpuF64SpsRuns);
+        const cpuF64StepsPerSec = cpuF64Stats.median;
+        const cpuF64Mcells = (cpuF64StepsPerSec * n * n) / 1e6;
+        const cpuF64IqrMcells = (cpuF64Stats.iqr * n * n) / 1e6;
 
-        // 3. Same-Kernel JS Typed-Array CPU (f32)
+        // Verify Same-Kernel WASM f32 parity vs CPU f64 oracle (exact same 2 + gpuSteps)
+        const wasmF32Parity = new LinearSweF32Kernel(
+          cfg.nx, cfg.ny, cfg.dx, cfg.dy, cfg.dt, cfg.g, cfg.f0, cfg.drag, cfg.nu, cfg.depth0,
+        );
+        wasmF32Parity.step_n(2 + gpuSteps);
+        const l2RelEtaWasmF32VsF64 = l2RelEta(wasmF32Parity.eta_copy(), cpuF64Ref.eta);
+        wasmF32Parity.free();
+
+        // 4. Same-Kernel JS Typed-Array CPU (f32)
         const cpuSpsRuns: number[] = [];
         for (let rep = 0; rep < replicates; rep += 1) {
           const cpuEng = await HybridSweComputeEngine.create(cfg, false);
           await cpuEng.stepN(2);
-          const cs = await cpuEng.stepN(wasmSteps * 2);
+          const cs = await cpuEng.stepN(sameKernelCpuSteps);
           cpuEng.dispose();
           cpuSpsRuns.push(cs.stepsPerSec);
         }
-        const cpuF32StepsPerSec = median(cpuSpsRuns);
+        const cpuF32Stats = medianAndIqr(cpuSpsRuns);
+        const cpuF32StepsPerSec = cpuF32Stats.median;
         const cpuF32Mcells = (cpuF32StepsPerSec * n * n) / 1e6;
+        const cpuF32IqrMcells = (cpuF32Stats.iqr * n * n) / 1e6;
 
-        // 4. Hardware WebGPU Compute (WGSL f32, long window + L2_rel(eta) parity vs CPU f64)
+        // 5. Hardware WebGPU Compute (WGSL f32, long window + L2_rel(eta) parity vs CPU f64)
         let webgpuStepsPerSec: number | null = null;
         let webgpuMcells: number | null = null;
+        let webgpuIqrMcells: number | null = null;
         let speedupVsWasm: number | null = null;
+        let speedupVsWasmF32: number | null = null;
         let speedupVsCpuF32: number | null = null;
         let speedupVsCpuF64: number | null = null;
         let l2RelEtaGpuVsF64: number | null = null;
@@ -229,9 +288,12 @@ export function WebGpuComputeWorkspace() {
             gpuEng.dispose();
             gpuSpsRuns.push(gs.stepsPerSec);
           }
-          webgpuStepsPerSec = median(gpuSpsRuns);
+          const gpuStats = medianAndIqr(gpuSpsRuns);
+          webgpuStepsPerSec = gpuStats.median;
           webgpuMcells = (webgpuStepsPerSec * n * n) / 1e6;
+          webgpuIqrMcells = (gpuStats.iqr * n * n) / 1e6;
           speedupVsWasm = webgpuStepsPerSec / Math.max(1e-6, wasmF64StepsPerSec);
+          speedupVsWasmF32 = webgpuStepsPerSec / Math.max(1e-6, wasmF32StepsPerSec);
           speedupVsCpuF32 = webgpuStepsPerSec / Math.max(1e-6, cpuF32StepsPerSec);
           speedupVsCpuF64 = webgpuStepsPerSec / Math.max(1e-6, cpuF64StepsPerSec);
         } else {
@@ -245,16 +307,25 @@ export function WebGpuComputeWorkspace() {
           replicates,
           wasmF64StepsPerSec,
           wasmF64Mcells,
+          wasmF64IqrMcells,
+          wasmF32StepsPerSec,
+          wasmF32Mcells,
+          wasmF32IqrMcells,
           cpuF64StepsPerSec,
           cpuF64Mcells,
+          cpuF64IqrMcells,
           cpuF32StepsPerSec,
           cpuF32Mcells,
+          cpuF32IqrMcells,
           webgpuStepsPerSec,
           webgpuMcells,
+          webgpuIqrMcells,
           speedupVsWasm,
+          speedupVsWasmF32,
           speedupVsCpuF32,
           speedupVsCpuF64,
           l2RelEtaGpuVsF64,
+          l2RelEtaWasmF32VsF64,
         });
       }
       setBenchRows(rows);
@@ -269,6 +340,9 @@ export function WebGpuComputeWorkspace() {
     const vendor = (caps?.vendor ?? 'unknown').replace(/,/g, ';');
     const arch = (caps?.architecture ?? 'unknown').replace(/,/g, ';');
     const adapter = (caps?.adapterName ?? 'unknown').replace(/,/g, ';');
+    const hostCores = navigator.hardwareConcurrency ?? 0;
+    const hostPlatform = (navigator.platform || 'unknown').replace(/,/g, ';');
+    const hostUa = (navigator.userAgent || 'unknown').replace(/,/g, ';').replace(/"/g, "'");
     const header = [
       'grid_n',
       'grid_label',
@@ -277,19 +351,31 @@ export function WebGpuComputeWorkspace() {
       'replicates',
       'wasm_f64_steps_s',
       'wasm_f64_mcells_s',
+      'wasm_f64_iqr_mcells_s',
+      'wasm_f32_steps_s',
+      'wasm_f32_mcells_s',
+      'wasm_f32_iqr_mcells_s',
       'cpu_f64_steps_s',
       'cpu_f64_mcells_s',
+      'cpu_f64_iqr_mcells_s',
       'cpu_f32_steps_s',
       'cpu_f32_mcells_s',
+      'cpu_f32_iqr_mcells_s',
       'webgpu_f32_steps_s',
       'webgpu_f32_mcells_s',
+      'webgpu_f32_iqr_mcells_s',
       'speedup_gpu_vs_wasm_f64',
+      'speedup_gpu_vs_wasm_f32',
       'speedup_gpu_vs_cpu_f32',
       'speedup_gpu_vs_cpu_f64',
       'l2_rel_eta_gpu_vs_f64',
+      'l2_rel_eta_wasm_f32_vs_f64',
       'adapter_vendor',
       'adapter_arch',
       'adapter_name',
+      'host_cpu_threads',
+      'host_platform',
+      'host_user_agent',
     ].join(',');
     const lines = benchRows.map((r) =>
       [
@@ -300,19 +386,31 @@ export function WebGpuComputeWorkspace() {
         r.replicates,
         r.wasmF64StepsPerSec.toFixed(3),
         r.wasmF64Mcells.toFixed(4),
+        r.wasmF64IqrMcells.toFixed(4),
+        r.wasmF32StepsPerSec.toFixed(3),
+        r.wasmF32Mcells.toFixed(4),
+        r.wasmF32IqrMcells.toFixed(4),
         r.cpuF64StepsPerSec.toFixed(3),
         r.cpuF64Mcells.toFixed(4),
+        r.cpuF64IqrMcells.toFixed(4),
         r.cpuF32StepsPerSec.toFixed(3),
         r.cpuF32Mcells.toFixed(4),
+        r.cpuF32IqrMcells.toFixed(4),
         r.webgpuStepsPerSec !== null ? r.webgpuStepsPerSec.toFixed(3) : '',
         r.webgpuMcells !== null ? r.webgpuMcells.toFixed(4) : '',
+        r.webgpuIqrMcells !== null ? r.webgpuIqrMcells.toFixed(4) : '',
         r.speedupVsWasm !== null ? r.speedupVsWasm.toFixed(3) : '',
+        r.speedupVsWasmF32 !== null ? r.speedupVsWasmF32.toFixed(3) : '',
         r.speedupVsCpuF32 !== null ? r.speedupVsCpuF32.toFixed(3) : '',
         r.speedupVsCpuF64 !== null ? r.speedupVsCpuF64.toFixed(3) : '',
         r.l2RelEtaGpuVsF64 !== null ? r.l2RelEtaGpuVsF64.toExponential(4) : '',
+        r.l2RelEtaWasmF32VsF64.toExponential(4),
         `"${vendor}"`,
         `"${arch}"`,
         `"${adapter}"`,
+        hostCores,
+        `"${hostPlatform}"`,
+        `"${hostUa}"`,
       ].join(','),
     );
     const csv = [header, ...lines].join('\n') + '\n';
@@ -628,10 +726,11 @@ export function WebGpuComputeWorkspace() {
                 <thead className="border-b border-slate-800 text-slate-400">
                   <tr>
                     <th className="py-1 pr-2">Grid</th>
-                    <th className="py-1 pr-2">Rust WASM (f64)</th>
+                    <th className="py-1 pr-2">WASM (f64)</th>
+                    <th className="py-1 pr-2">WASM (f32)*</th>
                     <th className="py-1 pr-2">JS CPU (f32)</th>
                     <th className="py-1 pr-2">WebGPU (f32)</th>
-                    <th className="py-1">GPU vs WASM</th>
+                    <th className="py-1">GPU/WASM f32</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-900 text-slate-200">
@@ -639,18 +738,21 @@ export function WebGpuComputeWorkspace() {
                     <tr key={r.gridLabel}>
                       <td className="py-1 pr-2 font-semibold text-cyan-300">{r.gridLabel}</td>
                       <td className="py-1 pr-2">
-                        {r.wasmF64StepsPerSec.toFixed(0)}/s ({r.wasmF64Mcells.toFixed(1)} Mc/s)
+                        {r.wasmF64Mcells.toFixed(1)} ±{(r.wasmF64IqrMcells / 2).toFixed(1)} Mc/s
+                      </td>
+                      <td className="py-1 pr-2 text-sky-300">
+                        {r.wasmF32Mcells.toFixed(1)} ±{(r.wasmF32IqrMcells / 2).toFixed(1)} Mc/s
                       </td>
                       <td className="py-1 pr-2">
-                        {r.cpuF32StepsPerSec.toFixed(0)}/s ({r.cpuF32Mcells.toFixed(1)} Mc/s)
+                        {r.cpuF32Mcells.toFixed(1)} ±{(r.cpuF32IqrMcells / 2).toFixed(1)} Mc/s
                       </td>
                       <td className="py-1 pr-2 text-emerald-300">
-                        {r.webgpuStepsPerSec !== null && r.webgpuMcells !== null
-                          ? `${r.webgpuStepsPerSec.toFixed(0)}/s (${r.webgpuMcells.toFixed(1)} Mc/s)`
+                        {r.webgpuMcells !== null && r.webgpuIqrMcells !== null
+                          ? `${r.webgpuMcells.toFixed(1)} ±${(r.webgpuIqrMcells / 2).toFixed(1)} Mc/s`
                           : 'No HW GPU'}
                       </td>
                       <td className="py-1 font-semibold text-amber-300">
-                        {r.speedupVsWasm !== null ? `${r.speedupVsWasm.toFixed(1)}×` : '—'}
+                        {r.speedupVsWasmF32 !== null ? `${r.speedupVsWasmF32.toFixed(1)}×` : '—'}
                       </td>
                     </tr>
                   ))}

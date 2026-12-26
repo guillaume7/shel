@@ -176,13 +176,13 @@ describe.skipIf(!ENABLED)('SHEL Track 1 + Track 2 Headless Paper Benchmark Suite
       ];
       const t2Rows: Array<Array<string | number | boolean>> = [];
 
-      // A1. Planetary Spherical Cubed-Sphere Benchmarks
+      // A1. Planetary Spherical Cubed-Sphere Benchmarks (multi-day 2D dynamical + 3D conservation)
       const planetaryTargets = [
-        { presetKey: 'williamson_2', steps: 100, label: 'Williamson #2 (Tilted 45° Geostrophic)' },
-        { presetKey: 'williamson_6', steps: 100, label: 'Williamson #6 (Rossby-Haurwitz m=4)' },
-        { presetKey: 'galewsky_jet', steps: 100, label: 'Galewsky (2004) Barotropic Jet' },
-        { presetKey: 'held_suarez_3d', steps: 60, label: 'Held & Suarez (1994) 3D Atm GCM' },
-        { presetKey: 'earth_3d_ocean', steps: 60, label: 'Earth 3D Thermohaline OGCM (ETOPO1)' },
+        { presetKey: 'williamson_2', steps: 1440, label: 'Williamson #2 (Tilted 45° Geostrophic, 5d)' },
+        { presetKey: 'williamson_6', steps: 3600, label: 'Williamson #6 (Rossby-Haurwitz m=4, 10d)' },
+        { presetKey: 'galewsky_jet', steps: 2880, label: 'Galewsky (2004) Barotropic Jet (6d rollup)' },
+        { presetKey: 'held_suarez_3d', steps: 60, label: 'Held & Suarez (1994) 3D Atm GCM (smoke)' },
+        { presetKey: 'earth_3d_ocean', steps: 60, label: 'Earth 3D Thermohaline OGCM (ETOPO1, smoke)' },
       ];
 
       for (const target of planetaryTargets) {
@@ -214,7 +214,15 @@ describe.skipIf(!ENABLED)('SHEL Track 1 + Track 2 Headless Paper Benchmark Suite
             ok ? 'PASS' : 'FAIL',
           ]);
         } else {
-          const tel = JSON.parse(eng.planetary_telemetry_json()) as PlanetaryTelemetrySummary;
+          const tel = JSON.parse(eng.planetary_telemetry_json()) as PlanetaryTelemetrySummary & {
+            time?: number;
+            relEnergyDrift?: number;
+            enstrophy?: number;
+          };
+          const simDays = ((tel.time ?? target.steps * preset.time.dt) / 86400).toFixed(2);
+          console.log(
+            `[PLANETARY 2D ${target.presetKey.padEnd(14)}] ${gridLabel} ${target.steps} steps (${simDays}d) wall=${wallMs.toFixed(0)}ms | massDrift=${tel.relMassDrift.toExponential(3)} energyDrift=${(tel.relEnergyDrift ?? 0).toExponential(3)} enstrophy=${(tel.enstrophy ?? 0).toExponential(3)} maxSpd=${tel.maxSpeed.toFixed(2)}m/s w2L2=${(tel.w2L2Error ?? 0).toExponential(3)} ok=${ok}`,
+          );
           const m1Name = target.presetKey === 'williamson_2' ? 'l2_eta_error' : 'rel_mass_drift';
           const m1Val =
             target.presetKey === 'williamson_2'

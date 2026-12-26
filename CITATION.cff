@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+title: "SHEL v5.4: Shallow-Water and Hydrostatic Equations Laboratory (Rust/WASM + WebGPU)"
+message: "If you use SHEL in research or teaching, please cite this software release."
+type: software
+authors:
+  - given-names: Guillaume
+    family-names: Riflet
+version: "5.4.1"
+date-released: "2026-12-26"
+license: GPL-2.0-or-later
+repository-code: "https://github.com/guillaume7/shel"
+url: "https://guillaume7.github.io/shel/"
+keywords:
+  - ocean-modeling
+  - geophysical-fluid-dynamics
+  - shallow-water-equations
+  - baroclinic-ocean-model
+  - cubed-sphere
+  - webassembly
+  - webgpu
+  - rust
+  - ensemble-kalman-filter
+  - discrete-adjoint
+  - mixed-precision
+abstract: >-
+  SHEL (Shallow-Water and Hydrostatic Equations Laboratory) is an open-source,
+  zero-install browser-native numerical laboratory compiled from Rust to
+  deterministic WebAssembly (WASM) with optional WebGPU (WGSL f32) 2D
+  shallow-water compute shaders. It unifies 2D shallow-water solvers, a 3D
+  multi-coordinate (sigma, lopped z-level, hybrid sigma-top) baroclinic ocean
+  core with UNESCO-1983 EOS and exact Winters (1995) RPE/APE energetics, a
+  spherical cubed-sphere (C_N x 6) planetary 2D/3D GCM/OGCM, online stochastic
+  EnKF data assimilation, and an exact discrete adjoint.

@@ -116,6 +116,24 @@ function makeIdealizedCase(opts: {
 
 function runSingle(cfg: ScenarioConfig, steps: number, wasm: InitOutput) {
   const eng = new ShelEngine(JSON.stringify(cfg));
+  const readVol = (propId: number) => {
+    const ptr = eng.pack_hydro3d_volume_f32(propId);
+    const len = eng.hydro3d_volume_f32_len();
+    return len > 0 ? new Float32Array(wasm.memory.buffer, ptr, len).slice() : new Float32Array(0);
+  };
+  // Initial-state density range (t = 0) for a priori N^2 and |Delta RPE|_est proxy
+  const rho0Vol = readVol(6);
+  let rho0Min = Infinity;
+  let rho0Max = -Infinity;
+  for (let i = 0; i < rho0Vol.length; i += 1) {
+    const v = rho0Vol[i];
+    if (Number.isFinite(v)) {
+      if (v < rho0Min) rho0Min = v;
+      if (v > rho0Max) rho0Max = v;
+    }
+  }
+  const deltaRho0 = Number.isFinite(rho0Max - rho0Min) ? Math.max(rho0Max - rho0Min, 1e-6) : 1.0;
+
   const ok = eng.step_n(steps);
   eng.compute_diagnostics();
   const h3 = JSON.parse(eng.hydro3d_telemetry_json()) as Record<string, number>;
@@ -123,11 +141,6 @@ function runSingle(cfg: ScenarioConfig, steps: number, wasm: InitOutput) {
   const ny = cfg.grid.ny;
   const nz = eng.hydro3d_nz();
 
-  const readVol = (propId: number) => {
-    const ptr = eng.pack_hydro3d_volume_f32(propId);
-    const len = eng.hydro3d_volume_f32_len();
-    return len > 0 ? new Float32Array(wasm.memory.buffer, ptr, len).slice() : new Float32Array(0);
-  };
   const saltVol = readVol(5);
   const rhoVol = readVol(6);
   const spdVol = readVol(3);
@@ -171,6 +184,7 @@ function runSingle(cfg: ScenarioConfig, steps: number, wasm: InitOutput) {
     maxSpd3d: h3.maxSpeed3dMs ?? 0,
     meanSss: h3.meanSurfaceSaltPsu ?? 0,
     rhoScale,
+    deltaRho0,
     deltaRhoDeep,
     saltVol,
     spdVol,
@@ -296,9 +310,12 @@ describe.skipIf(!ENABLED)('S_32 & Q_RPE Precision-Fidelity Validation Sweep', ()
         'steps',
         'vol_m3',
         'rho_scale',
+        'delta_rho_0',
         'delta_rho_deep',
         's32_quant_number',
         'q_rpe_ratio',
+        'drpe_apriori_j',
+        'q_rpe_apriori',
         'drpe_f64_j',
         'drpe_f32_j',
         'rel_err_drpe',
@@ -322,6 +339,16 @@ describe.skipIf(!ENABLED)('S_32 & Q_RPE Precision-Fidelity Validation Sweep', ()
         const qRpe =
           (G * deltaRho32 * r64.volM3 * c.hMaxM * Math.sqrt(c.steps)) /
           Math.max(Math.abs(r64.deltaRpeJ), 1.0);
+        // A priori lower-bound proxy (zero f64 oracle):
+        // |Delta RPE|_est = kappa_v * rho_0 * N^2 * V_tot * t = kappa_v * (g * deltaRho0 / H_max) * V_tot * (N_steps * dt)
+        const kvBg = c.cfg.stage2?.verticalMixing?.kvBg ?? 2.0e-5;
+        const tTotal = c.steps * c.cfg.time.dt;
+        const drpeApriori = Math.max(
+          1.0,
+          kvBg * (G * r64.deltaRho0 / Math.max(c.hMaxM, 1.0)) * r64.volM3 * tTotal,
+        );
+        const qRpeApriori =
+          (G * deltaRho32 * r64.volM3 * c.hMaxM * Math.sqrt(c.steps)) / drpeApriori;
         const relErrDrpe =
           Math.abs(r32.deltaRpeJ - r64.deltaRpeJ) / Math.max(Math.abs(r64.deltaRpeJ), 1.0);
         const l2Salt = l2Rel(r32.saltVol, r64.saltVol);
@@ -329,7 +356,7 @@ describe.skipIf(!ENABLED)('S_32 & Q_RPE Precision-Fidelity Validation Sweep', ()
         const safe = relErrDrpe < 0.05; // < 5% ΔRPE error
 
         console.log(
-          `[${c.id.padEnd(28)}] H=${String(c.hMaxM).padStart(4)}m dRhoDeep=${r64.deltaRhoDeep.toExponential(2)} S32=${s32.toExponential(2)} Q_RPE=${qRpe.toExponential(2)} | relErr_dRPE=${(relErrDrpe * 100).toFixed(2)}% l2_S=${l2Salt.toExponential(2)} safe=${safe}`,
+          `[${c.id.padEnd(28)}] H=${String(c.hMaxM).padStart(4)}m Q_RPE=${qRpe.toExponential(2)} Q_apriori=${qRpeApriori.toExponential(2)} | relErr=${(relErrDrpe * 100).toFixed(2)}% safe=${safe}`,
         );
 
         rows.push([
@@ -339,9 +366,12 @@ describe.skipIf(!ENABLED)('S_32 & Q_RPE Precision-Fidelity Validation Sweep', ()
           c.steps,
           r64.volM3.toExponential(3),
           Number(r64.rhoScale.toFixed(3)),
+          r64.deltaRho0.toExponential(3),
           r64.deltaRhoDeep.toExponential(3),
           s32.toExponential(3),
           qRpe.toExponential(3),
+          drpeApriori.toExponential(3),
+          qRpeApriori.toExponential(3),
           r64.deltaRpeJ.toExponential(3),
           r32.deltaRpeJ.toExponential(3),
           relErrDrpe.toExponential(3),

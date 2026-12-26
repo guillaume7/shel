@@ -1271,6 +1271,140 @@ fn pack_f64_to_f32(dst: &mut [f32], src: &[f64]) {
     }
 }
 
+/// Same-kernel compiled Rust/WASM `f32` linear SWE stepper matching `SWE_MOMENTUM_WGSL`
+/// and `SWE_CONTINUITY_WGSL` 1:1 (for apples-to-apples WebGPU `f32` vs compiled WASM `f32`
+/// head-to-head benchmarking without full nonlinear `ShelEngine` overhead).
+#[wasm_bindgen]
+pub struct LinearSweF32Kernel {
+    nx: usize,
+    ny: usize,
+    inv_dx: f32,
+    inv_dy: f32,
+    inv_dx2: f32,
+    inv_dy2: f32,
+    dt: f32,
+    g: f32,
+    f0: f32,
+    damp: f32,
+    nu: f32,
+    depth0: f32,
+    eta: Vec<f32>,
+    eta_next: Vec<f32>,
+    u: Vec<f32>,
+    u_next: Vec<f32>,
+    v: Vec<f32>,
+    v_next: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl LinearSweF32Kernel {
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        nx: usize,
+        ny: usize,
+        dx: f32,
+        dy: f32,
+        dt: f32,
+        g: f32,
+        f0: f32,
+        drag: f32,
+        nu: f32,
+        depth0: f32,
+    ) -> Self {
+        let n = nx * ny;
+        let mut eta = vec![0.0f32; n];
+        let cx = 0.5 * (nx as f32);
+        let cy = 0.5 * (ny as f32);
+        let sig = (nx.min(ny) as f32) * 0.08;
+        let inv_2sig2 = 1.0 / (2.0 * sig * sig);
+        for j in 1..ny.saturating_sub(1) {
+            let dy_c = (j as f32) - cy;
+            let row = j * nx;
+            for i in 1..nx.saturating_sub(1) {
+                let dx_c = (i as f32) - cx;
+                let d2 = dx_c * dx_c + dy_c * dy_c;
+                eta[row + i] = 0.8 * (-d2 * inv_2sig2).exp();
+            }
+        }
+        let inv_dx = 1.0 / dx;
+        let inv_dy = 1.0 / dy;
+        Self {
+            nx,
+            ny,
+            inv_dx,
+            inv_dy,
+            inv_dx2: inv_dx * inv_dx,
+            inv_dy2: inv_dy * inv_dy,
+            dt,
+            g,
+            f0,
+            damp: (1.0 - dt * drag).max(0.0),
+            nu,
+            depth0,
+            eta,
+            eta_next: vec![0.0f32; n],
+            u: vec![0.0f32; n],
+            u_next: vec![0.0f32; n],
+            v: vec![0.0f32; n],
+            v_next: vec![0.0f32; n],
+        }
+    }
+
+    pub fn step_n(&mut self, steps: usize) {
+        let nx = self.nx;
+        let ny = self.ny;
+        let inv_dx = self.inv_dx;
+        let inv_dy = self.inv_dy;
+        let inv_dx2 = self.inv_dx2;
+        let inv_dy2 = self.inv_dy2;
+        let dt = self.dt;
+        let g = self.g;
+        let f0 = self.f0;
+        let damp = self.damp;
+        let nu = self.nu;
+        let depth0 = self.depth0;
+
+        for _ in 0..steps {
+            for j in 1..ny - 1 {
+                let row = j * nx;
+                for i in 1..nx - 1 {
+                    let idx = row + i;
+                    let d_eta_dx = (self.eta[idx + 1] - self.eta[idx]) * inv_dx;
+                    let d_eta_dy = (self.eta[idx + nx] - self.eta[idx]) * inv_dy;
+                    let v_bar = 0.25
+                        * (self.v[idx] + self.v[idx + 1] + self.v[idx - nx] + self.v[idx - nx + 1]);
+                    let u_bar = 0.25
+                        * (self.u[idx] + self.u[idx - 1] + self.u[idx + nx] + self.u[idx + nx - 1]);
+                    let lap_u = (self.u[idx - 1] + self.u[idx + 1] - 2.0 * self.u[idx]) * inv_dx2
+                        + (self.u[idx - nx] + self.u[idx + nx] - 2.0 * self.u[idx]) * inv_dy2;
+                    let lap_v = (self.v[idx - 1] + self.v[idx + 1] - 2.0 * self.v[idx]) * inv_dx2
+                        + (self.v[idx - nx] + self.v[idx + nx] - 2.0 * self.v[idx]) * inv_dy2;
+                    self.u_next[idx] = damp * self.u[idx] + dt * (-g * d_eta_dx + f0 * v_bar + nu * lap_u);
+                    self.v_next[idx] = damp * self.v[idx] + dt * (-g * d_eta_dy - f0 * u_bar + nu * lap_v);
+                }
+            }
+            for j in 1..ny - 1 {
+                let row = j * nx;
+                for i in 1..nx - 1 {
+                    let idx = row + i;
+                    let h_tot = (depth0 + self.eta[idx]).max(0.5);
+                    let div = (self.u_next[idx] - self.u_next[idx - 1]) * inv_dx
+                        + (self.v_next[idx] - self.v_next[idx - nx]) * inv_dy;
+                    self.eta_next[idx] = self.eta[idx] - dt * h_tot * div;
+                }
+            }
+            std::mem::swap(&mut self.u, &mut self.u_next);
+            std::mem::swap(&mut self.v, &mut self.v_next);
+            std::mem::swap(&mut self.eta, &mut self.eta_next);
+        }
+    }
+
+    pub fn eta_copy(&self) -> Vec<f32> {
+        self.eta.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
