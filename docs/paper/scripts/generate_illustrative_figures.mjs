@@ -182,7 +182,7 @@ function bathyColor(depth, maxDepth) {
     },
     {
       title: '(e) Stretched Lopped z-Level (hFacMin = 0.25)',
-      sub: 'Zero slope HPGE · CSR prunes rock cells (2× faster)',
+      sub: 'Low partial-step HPGE · CSR prunes rock cells (up to 2× faster)',
       kind: 'zlevel',
     },
     {
@@ -437,32 +437,37 @@ function bathyColor(depth, maxDepth) {
   <text x="238" y="110" text-anchor="middle" font-size="9.2" fill="#cbd5e1">BulkFloat trait (mixed_f64_f32 vs. strict_f64) · CSR Active-Water 3D Packing</text>
   <text x="238" y="124" text-anchor="middle" font-size="8.8" fill="#94a3b8">UNESCO-1983 EOS · GOTM k–ε · Beckers U1–MP5 · Exact f64 Winters RPE</text>
 
-  <line x1="142" y1="134" x2="142" y2="156" stroke="#475569" stroke-width="1.6"/>
-  <line x1="338" y1="134" x2="338" y2="156" stroke="#059669" stroke-width="1.6"/>
+  <!-- Arrow: Rust Core -> WebAssembly (compiled); WebGPU is hand-written WGSL -->
+  <line x1="137" y1="134" x2="137" y2="156" stroke="#2563eb" stroke-width="1.8"/>
+  <line x1="344" y1="134" x2="344" y2="156" stroke="#059669" stroke-width="1.2" stroke-dasharray="3,2"/>
 
   <!-- Layer 2: Execution Backends -->
   <rect x="38" y="156" width="198" height="46" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>
-  <text x="137" y="176" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1e3a8a">WebAssembly (WASM CPU)</text>
-  <text x="137" y="191" text-anchor="middle" font-size="8.5" fill="#1e40af">Deterministic f64 / mixed f64/f32</text>
+  <text x="137" y="175" text-anchor="middle" font-size="10.0" font-weight="700" fill="#1e3a8a">WebAssembly (WASM CPU)</text>
+  <text x="137" y="190" text-anchor="middle" font-size="8.2" fill="#1e40af">Powers Tiers 1–4 · Deterministic f64/f32</text>
 
   <rect x="250" y="156" width="188" height="46" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.3"/>
-  <text x="344" y="176" text-anchor="middle" font-size="10.2" font-weight="700" fill="#065f46">WebGPU Compute (WGSL f32)</text>
-  <text x="344" y="191" text-anchor="middle" font-size="8.4" fill="#047857">2D SWE stencil · 1.57 Gcells/s</text>
+  <text x="344" y="175" text-anchor="middle" font-size="10.0" font-weight="700" fill="#065f46">WebGPU Compute (WGSL f32)</text>
+  <text x="344" y="190" text-anchor="middle" font-size="8.0" fill="#047857">Hand-written · Tier 1 2D SWE only</text>
+
+  <!-- Explicit Routing: WASM -> Tiers 1-4 (blue bus); WebGPU -> Tier 1 ONLY (green) -->
+  <path d="M 137 202 L 137 210 L 342 210 L 342 218 M 110 210 L 110 218 M 238 210 L 238 279 L 134 279 L 134 284 M 238 279 L 342 279 L 342 284" fill="none" stroke="#2563eb" stroke-width="1.4"/>
+  <path d="M 310 202 L 310 206 L 195 206 L 195 218" fill="none" stroke="#059669" stroke-width="1.7"/>
 
   <!-- Layer 3: Four Physics Tiers -->
   <rect x="38" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
   <text x="134" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">1. Regional 2D SWE (WASM+GPU)</text>
   <text x="134" y="250" text-anchor="middle" font-size="8.2" fill="#475569">C-grid, ADI, MUSCL-HLL</text>
-  <text x="134" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Wetting/Drying + Open-Meteo</text>
+  <text x="134" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Linearized WGSL f32 · 1.57 Gc/s</text>
 
   <rect x="246" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="342" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">2. 3D Baroclinic (hydro3d)</text>
+  <text x="342" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">2. 3D Baroclinic (hydro3d, WASM)</text>
   <text x="342" y="250" text-anchor="middle" font-size="8.2" fill="#475569">σ, Lopped z, MOHID σ-top</text>
   <text x="342" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Hydrostatic + Exact f64 RPE</text>
 
   <rect x="38" y="284" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="134" y="302" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">3. Planetary C_N × 6 × N_z</text>
-  <text x="134" y="316" text-anchor="middle" font-size="8.2" fill="#475569">3D Thermohaline OGCM (ETOPO1)</text>
+  <text x="134" y="302" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">3. Planetary C_N × 6 (WASM)</text>
+  <text x="134" y="316" text-anchor="middle" font-size="8.2" fill="#475569">2D Spherical SWE + 3D OGCM</text>
   <text x="134" y="329" text-anchor="middle" font-size="8.2" fill="#475569">3D Atm GCM (Held-Suarez)</text>
 
   <rect x="246" y="284" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
