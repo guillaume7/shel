@@ -380,7 +380,7 @@ if (fs.existsSync(gpuPath)) {
       const lv = Math.max(minLog, Math.log10(Math.max(1, v)));
       return p1.y + p1.h - ((lv - minLog) / Math.max(1, maxLog - minLog)) * p1.h;
     };
-    const maxSpd = Math.max(...gpuRows.map((r) => Number(r.speedup_gpu_vs_wasm) || 0), 2) * 1.18;
+    const maxSpd = Math.max(...gpuRows.map((r) => Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0), 2) * 1.18;
 
     let bars1 = '';
     let bars2 = '';
@@ -402,13 +402,17 @@ if (fs.existsSync(gpuPath)) {
       });
       bars1 += `<text x="${(x1 + gw1 / 2).toFixed(1)}" y="${p1.y + p1.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
 
-      const spd = Number(r.speedup_gpu_vs_wasm) || 0;
+      const spd = Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0;
+      const spdCpu = Number(r.speedup_gpu_vs_cpu_f32) || 0;
       const x2 = p2.x + idx * gw2 + gw2 * 0.22;
       const bw2 = gw2 * 0.56;
       const h2 = (spd / maxSpd) * p2.h;
       const y2 = p2.y + p2.h - h2;
       bars2 += `<rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${bw2.toFixed(1)}" height="${h2.toFixed(1)}" fill="#059669" rx="3"/>`;
-      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#047857">${spd.toFixed(1)}×</text>`;
+      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 - 5).toFixed(1)}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#047857">${spd.toFixed(0)}×</text>`;
+      if (spdCpu > 0) {
+        bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 + 13).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="600" fill="#ecfdf5">${spdCpu.toFixed(1)}× f32</text>`;
+      }
       bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${p2.y + p2.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
     });
 

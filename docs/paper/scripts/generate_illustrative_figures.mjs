@@ -275,40 +275,37 @@ function bathyColor(depth, maxDepth) {
 }
 
 // =========================================================================
-// FIGURE 0B: SHEL v5.4 Architecture & Equiangular Cubed-Sphere Topology
+// FIGURE 0B: SHEL v5.4 Architecture + Unfolded & 3D Volume Cubed-Sphere
 // =========================================================================
 {
-  const W = 900;
-  const H = 430;
+  const W = 940;
+  const H = 450;
 
-  // Right panel: Unfolded 6-panel Cubed-Sphere (F0..F3 equatorial, F4 N-Pole, F5 S-Pole)
-  const csX = 505;
-  const csY = 82;
-  const fSize = 84;
+  // Panel (b) Top-Right: Compact Unfolded 6-panel Cubed-Sphere Net
+  const csX = 500;
+  const csY = 74;
+  const fSize = 46;
   const faces = [
-    { id: 'F4 (North Pole)', gx: 1, gy: 0, fill: '#dbeafe', stroke: '#1d4ed8' },
-    { id: 'F3 (270°E)', gx: 0, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
-    { id: 'F0 (0°E)', gx: 1, gy: 1, fill: '#ccfbf1', stroke: '#0f766e' },
-    { id: 'F1 (90°E)', gx: 2, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
-    { id: 'F2 (180°E)', gx: 3, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
-    { id: 'F5 (South Pole)', gx: 1, gy: 2, fill: '#dbeafe', stroke: '#1d4ed8' },
+    { id: 'F4 (N)', gx: 1, gy: 0, fill: '#dbeafe', stroke: '#1d4ed8' },
+    { id: 'F3', gx: 0, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
+    { id: 'F0', gx: 1, gy: 1, fill: '#ccfbf1', stroke: '#0f766e' },
+    { id: 'F1', gx: 2, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
+    { id: 'F2', gx: 3, gy: 1, fill: '#e0f2fe', stroke: '#0369a1' },
+    { id: 'F5 (S)', gx: 1, gy: 2, fill: '#dbeafe', stroke: '#1d4ed8' },
   ];
 
   let csSvg = '';
   for (const f of faces) {
     const fx = csX + f.gx * fSize;
     const fy = csY + f.gy * fSize;
-    csSvg += `<rect x="${fx}" y="${fy}" width="${fSize}" height="${fSize}" fill="${f.fill}" stroke="${f.stroke}" stroke-width="1.6"/>`;
-    // 6x6 internal equiangular gnomonic grid lines
-    for (let k = 1; k < 6; k += 1) {
-      const p = (k / 6) * fSize;
-      csSvg += `<line x1="${(fx + p).toFixed(1)}" y1="${fy}" x2="${(fx + p).toFixed(1)}" y2="${fy + fSize}" stroke="${f.stroke}" stroke-opacity="0.28" stroke-width="0.7"/>`;
-      csSvg += `<line x1="${fx}" y1="${(fy + p).toFixed(1)}" x2="${fx + fSize}" y2="${(fy + p).toFixed(1)}" stroke="${f.stroke}" stroke-opacity="0.28" stroke-width="0.7"/>`;
+    csSvg += `<rect x="${fx}" y="${fy}" width="${fSize}" height="${fSize}" fill="${f.fill}" stroke="${f.stroke}" stroke-width="1.3"/>`;
+    for (let k = 1; k < 4; k += 1) {
+      const p = (k / 4) * fSize;
+      csSvg += `<line x1="${(fx + p).toFixed(1)}" y1="${fy}" x2="${(fx + p).toFixed(1)}" y2="${fy + fSize}" stroke="${f.stroke}" stroke-opacity="0.28" stroke-width="0.6"/>`;
+      csSvg += `<line x1="${fx}" y1="${(fy + p).toFixed(1)}" x2="${fx + fSize}" y2="${(fy + p).toFixed(1)}" stroke="${f.stroke}" stroke-opacity="0.28" stroke-width="0.6"/>`;
     }
-    csSvg += `<text x="${fx + fSize / 2}" y="${fy + fSize / 2 + 3}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">${f.id}</text>`;
+    csSvg += `<text x="${fx + fSize / 2}" y="${fy + fSize / 2 + 3}" text-anchor="middle" font-size="8.2" font-weight="700" fill="#0f172a">${f.id}</text>`;
   }
-
-  // Highlight exact 12-edge flux-matching arrows between panels
   const arrowEdges = [
     [csX + fSize, csY + 1.5 * fSize],
     [csX + 2 * fSize, csY + 1.5 * fSize],
@@ -317,68 +314,171 @@ function bathyColor(depth, maxDepth) {
     [csX + 1.5 * fSize, csY + 2 * fSize],
   ];
   for (const [ax, ay] of arrowEdges) {
-    csSvg += `<circle cx="${ax}" cy="${ay}" r="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.2"/>`;
+    csSvg += `<circle cx="${ax}" cy="${ay}" r="3.4" fill="#dc2626" stroke="#ffffff" stroke-width="1"/>`;
   }
+
+  // Panel (c) Bottom-Right: Exact 3D Equiangular Gnomonic Cubed-Sphere Volume Globe
+  const gCx = 788;
+  const gCy = 250;
+  const gR = 98;
+  const yaw = -0.58;   // -33 deg longitude rotation
+  const pitch = 0.44;  // +25 deg latitude tilt
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+  function project3D(x, y, z, rScale = 1.0) {
+    // Rotate around Z (yaw), then around X (pitch) so Z is up
+    const x1 = x * cosY - y * sinY;
+    const y1 = x * sinY + y * cosY;
+    const z1 = z;
+    // Viewer looks along +Y1 -> screen X = x1, screen Y = -(z1*cosP - y1*sinP), depth = y1*cosP + z1*sinP
+    const depth = y1 * cosP + z1 * sinP;
+    const sx = gCx + x1 * gR * rScale;
+    const sy = gCy - (z1 * cosP - y1 * sinP) * gR * rScale;
+    return { sx, sy, depth };
+  }
+
+  function cubeFacePoint(faceIdx, u, v) {
+    // Equiangular gnomonic mapping: alpha, beta in [-pi/4, pi/4]
+    const a = Math.tan((u * Math.PI) / 4);
+    const b = Math.tan((v * Math.PI) / 4);
+    let x = 0, y = 0, z = 0;
+    if (faceIdx === 0) { x = 1; y = a; z = b; }       // +X
+    else if (faceIdx === 1) { x = -a; y = 1; z = b; } // +Y
+    else if (faceIdx === 2) { x = -1; y = -a; z = b; }// -X
+    else if (faceIdx === 3) { x = a; y = -1; z = b; } // -Y
+    else if (faceIdx === 4) { x = -b; y = a; z = 1; } // +Z (North Pole)
+    else { x = b; y = a; z = -1; }                    // -Z (South Pole)
+    const inv = 1 / Math.hypot(x, y, z);
+    return [x * inv, y * inv, z * inv];
+  }
+
+  let globeSvg = '';
+  // Outer 3D concentric baroclinic atmosphere/ocean shell rings (depth levels z_1..z_Nz)
+  globeSvg += `<circle cx="${gCx}" cy="${gCy}" r="${(gR * 1.11).toFixed(1)}" fill="none" stroke="#93c5fd" stroke-width="1.2" stroke-dasharray="3,2"/>`;
+  globeSvg += `<circle cx="${gCx}" cy="${gCy}" r="${(gR * 1.055).toFixed(1)}" fill="none" stroke="#38bdf8" stroke-width="1.0" stroke-opacity="0.7"/>`;
+  globeSvg += `<circle cx="${gCx}" cy="${gCy}" r="${gR}" fill="url(#globeGrad)" stroke="#0f172a" stroke-width="1.5"/>`;
+
+  // Draw visible equiangular gnomonic cubed-sphere grid lines & bold face boundaries
+  const faceColors = ['#0f766e', '#0369a1', '#0369a1', '#0369a1', '#1d4ed8', '#1d4ed8'];
+  for (let fi = 0; fi < 6; fi += 1) {
+    const N = 6;
+    for (let k = 0; k <= N; k += 1) {
+      const val = -1 + (2 * k) / N;
+      const isEdge = k === 0 || k === N;
+      // Constant u lines and constant v lines
+      for (const dir of [0, 1]) {
+        let seg = [];
+        const flush = () => {
+          if (seg.length >= 2) {
+            globeSvg += `<polyline points="${seg.join(' ')}" fill="none" stroke="${isEdge ? faceColors[fi] : '#ffffff'}" stroke-opacity="${isEdge ? '0.95' : '0.42'}" stroke-width="${isEdge ? '1.6' : '0.75'}"/>`;
+          }
+          seg = [];
+        };
+        for (let s = 0; s <= 24; s += 1) {
+          const t = -1 + (2 * s) / 24;
+          const [x, y, z] = dir === 0 ? cubeFacePoint(fi, val, t) : cubeFacePoint(fi, t, val);
+          const p = project3D(x, y, z);
+          if (p.depth >= -0.02) {
+            seg.push(`${p.sx.toFixed(1)},${p.sy.toFixed(1)}`);
+          } else {
+            flush();
+          }
+        }
+        flush();
+      }
+    }
+    // Face center label if visible on front hemisphere
+    const [cx, cy, cz] = cubeFacePoint(fi, 0, 0);
+    const cp = project3D(cx, cy, cz);
+    if (cp.depth > 0.25) {
+      const lbl = fi === 4 ? 'F4 (N)' : `F${fi}`;
+      globeSvg += `<rect x="${(cp.sx - 18).toFixed(1)}" y="${(cp.sy - 7).toFixed(1)}" width="36" height="13" rx="3" fill="rgba(15,23,42,0.72)"/>`;
+      globeSvg += `<text x="${cp.sx.toFixed(1)}" y="${(cp.sy + 2.5).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="700" fill="#f8fafc">${lbl}</text>`;
+    }
+  }
+  // Radial 3D depth shells callout
+  globeSvg += `<line x1="${gCx + gR * 0.72}" y1="${gCy - gR * 0.72}" x2="${gCx + gR * 1.02}" y2="${gCy - gR * 1.02}" stroke="#0284c7" stroke-width="1.2"/>`;
+  globeSvg += `<text x="${gCx + gR * 0.92}" y="${gCy - gR * 1.06}" text-anchor="middle" font-size="7.8" font-weight="700" fill="#0369a1">N_z 3D shells</text>`;
 
   const svg0b = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:#ffffff;font-family:system-ui,-apple-system,sans-serif">
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">SHEL v5.4 Unified Browser-Native Architecture and Spherical Cubed-Sphere (C_N × 6) Mesh</text>
+  <defs>
+    <radialGradient id="globeGrad" cx="38%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="48%" stop-color="#0284c7"/>
+      <stop offset="85%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </radialGradient>
+  </defs>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">SHEL v5.4 Unified Browser-Native Architecture and Spherical Cubed-Sphere (C_N × 6 × N_z) Volume Mesh</text>
 
   <!-- Panel (a): Architecture -->
-  <text x="238" y="48" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(a) Single Rust Core → WASM / WebGPU Multi-Tier Engine</text>
-  <rect x="24" y="60" width="430" height="335" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="238" y="48" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1e293b">(a) Single Rust Core → WASM / WebGPU Multi-Tier Engine</text>
+  <rect x="20" y="58" width="436" height="362" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
 
   <!-- Layer 1: Rust Core -->
-  <rect x="42" y="76" width="394" height="58" rx="6" fill="#1e293b"/>
-  <text x="239" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">Single Memory-Safe Rust Core (shel-wasm-engine)</text>
-  <text x="239" y="112" text-anchor="middle" font-size="9.2" fill="#cbd5e1">BulkFloat trait (mixed_f64_f32 vs. strict_f64) · CSR Active-Water 3D Packing</text>
-  <text x="239" y="125" text-anchor="middle" font-size="8.8" fill="#94a3b8">UNESCO-1983 EOS · GOTM k–ε · Beckers U1–MP5 · Exact f64 Winters RPE</text>
+  <rect x="38" y="74" width="400" height="60" rx="6" fill="#1e293b"/>
+  <text x="238" y="94" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">Single Memory-Safe Rust Core (shel-wasm-engine)</text>
+  <text x="238" y="110" text-anchor="middle" font-size="9.2" fill="#cbd5e1">BulkFloat trait (mixed_f64_f32 vs. strict_f64) · CSR Active-Water 3D Packing</text>
+  <text x="238" y="124" text-anchor="middle" font-size="8.8" fill="#94a3b8">UNESCO-1983 EOS · GOTM k–ε · Beckers U1–MP5 · Exact f64 Winters RPE</text>
 
-  <!-- Arrows down to WASM & WebGPU -->
-  <line x1="145" y1="134" x2="145" y2="154" stroke="#475569" stroke-width="1.6"/>
-  <line x1="335" y1="134" x2="335" y2="154" stroke="#059669" stroke-width="1.6"/>
+  <line x1="142" y1="134" x2="142" y2="156" stroke="#475569" stroke-width="1.6"/>
+  <line x1="338" y1="134" x2="338" y2="156" stroke="#059669" stroke-width="1.6"/>
 
   <!-- Layer 2: Execution Backends -->
-  <rect x="42" y="154" width="196" height="44" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>
-  <text x="140" y="173" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1e3a8a">WebAssembly (WASM CPU)</text>
-  <text x="140" y="188" text-anchor="middle" font-size="8.5" fill="#1e40af">Deterministic f64 / mixed f64/f32</text>
+  <rect x="38" y="156" width="198" height="46" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>
+  <text x="137" y="176" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1e3a8a">WebAssembly (WASM CPU)</text>
+  <text x="137" y="191" text-anchor="middle" font-size="8.5" fill="#1e40af">Deterministic f64 / mixed f64/f32</text>
 
-  <rect x="252" y="154" width="184" height="44" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.3"/>
-  <text x="344" y="173" text-anchor="middle" font-size="10.2" font-weight="700" fill="#065f46">WebGPU Compute (WGSL f32)</text>
-  <text x="344" y="188" text-anchor="middle" font-size="8.5" fill="#047857">16×16 workgroups · Vulkan/D3D12/Metal</text>
+  <rect x="250" y="156" width="188" height="46" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.3"/>
+  <text x="344" y="176" text-anchor="middle" font-size="10.2" font-weight="700" fill="#065f46">WebGPU Compute (WGSL f32)</text>
+  <text x="344" y="191" text-anchor="middle" font-size="8.5" fill="#047857">16×16 workgroups · 1.57 Gcells/s</text>
 
   <!-- Layer 3: Four Physics Tiers -->
-  <rect x="42" y="214" width="190" height="52" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="137" y="231" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">1. Regional 2D SWE</text>
-  <text x="137" y="245" text-anchor="middle" font-size="8.2" fill="#475569">C-grid, ADI, MUSCL-HLL</text>
-  <text x="137" y="257" text-anchor="middle" font-size="8.2" fill="#475569">Wetting/Drying + Open-Meteo</text>
+  <rect x="38" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
+  <text x="134" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">1. Regional 2D SWE</text>
+  <text x="134" y="250" text-anchor="middle" font-size="8.2" fill="#475569">C-grid, ADI, MUSCL-HLL</text>
+  <text x="134" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Wetting/Drying + Open-Meteo</text>
 
-  <rect x="246" y="214" width="190" height="52" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="341" y="231" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">2. 3D Baroclinic (hydro3d)</text>
-  <text x="341" y="245" text-anchor="middle" font-size="8.2" fill="#475569">σ, Lopped z, MOHID σ-top</text>
-  <text x="341" y="257" text-anchor="middle" font-size="8.2" fill="#475569">Non-Hydrostatic + Winters RPE</text>
+  <rect x="246" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
+  <text x="342" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">2. 3D Baroclinic (hydro3d)</text>
+  <text x="342" y="250" text-anchor="middle" font-size="8.2" fill="#475569">σ, Lopped z, MOHID σ-top</text>
+  <text x="342" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Non-Hydrostatic + Winters RPE</text>
 
-  <rect x="42" y="276" width="190" height="52" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="137" y="293" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">3. Planetary C_N × 6 GCM</text>
-  <text x="137" y="307" text-anchor="middle" font-size="8.2" fill="#475569">3D Thermohaline OGCM (ETOPO1)</text>
-  <text x="137" y="319" text-anchor="middle" font-size="8.2" fill="#475569">3D Atm GCM (Held-Suarez)</text>
+  <rect x="38" y="284" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
+  <text x="134" y="302" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">3. Planetary C_N × 6 × N_z</text>
+  <text x="134" y="316" text-anchor="middle" font-size="8.2" fill="#475569">3D Thermohaline OGCM (ETOPO1)</text>
+  <text x="134" y="329" text-anchor="middle" font-size="8.2" fill="#475569">3D Atm GCM (Held-Suarez)</text>
 
-  <rect x="246" y="276" width="190" height="52" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="341" y="293" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">4. EnKF &amp; Exact Adjoint</text>
-  <text x="341" y="307" text-anchor="middle" font-size="8.2" fill="#475569">Gaspari-Cohn EnKF (34% RMSE↓)</text>
-  <text x="341" y="319" text-anchor="middle" font-size="8.2" fill="#475569">Exact M^T (ε_adj = 1.89×10⁻¹⁵)</text>
+  <rect x="246" y="284" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
+  <text x="342" y="302" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">4. EnKF &amp; Exact Adjoint</text>
+  <text x="342" y="316" text-anchor="middle" font-size="8.2" fill="#475569">Gaspari-Cohn EnKF (34.2% RMSE↓)</text>
+  <text x="342" y="329" text-anchor="middle" font-size="8.2" fill="#475569">Exact M^T (ε_adj = 1.89×10⁻¹⁵)</text>
 
   <!-- Layer 4: Reproducibility & Twin-Diff -->
-  <rect x="42" y="340" width="394" height="42" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
-  <text x="239" y="358" text-anchor="middle" font-size="9.8" font-weight="700" fill="#92400e">Lock-Step A/B Twin-Diff · 2D/3D Live Canvas · 1-Click Paper Export</text>
-  <text x="239" y="372" text-anchor="middle" font-size="8.4" fill="#b45309">shel-paper-export/v1 (CSV + JSON provenance) · Zero-Install URL Sharing</text>
+  <rect x="38" y="354" width="400" height="48" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
+  <text x="238" y="373" text-anchor="middle" font-size="9.8" font-weight="700" fill="#92400e">Lock-Step A/B Twin-Diff · 2D/3D Live Canvas · 1-Click Paper Export</text>
+  <text x="238" y="389" text-anchor="middle" font-size="8.4" fill="#b45309">shel-paper-export/v1 (CSV + JSON provenance) · Zero-Install URL Sharing</text>
 
-  <!-- Panel (b): Cubed-Sphere -->
-  <text x="675" y="48" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(b) Equiangular Cubed-Sphere (C_N × 6) Net</text>
-  <rect x="478" y="60" width="398" height="335" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <!-- Panel (b) & (c): Unfolded Net + 3D Volume Cubed-Sphere -->
+  <text x="698" y="48" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1e293b">(b) Unfolded 6-Panel Net &amp; (c) 3D Volume Cubed-Sphere</text>
+  <rect x="476" y="58" width="444" height="362" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+
   ${csSvg}
-  <text x="677" y="362" text-anchor="middle" font-size="9.3" font-weight="700" fill="#0f172a">Red dots = Exact 12-Edge Pairwise Flux Matching</text>
-  <text x="677" y="377" text-anchor="middle" font-size="8.6" fill="#475569">Christoffel-free covariant momentum · ΔM / M₀ ~ 10⁻¹⁵ (no polar singularity)</text>
+  <text x="592" y="226" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f172a">(b) Unfolded 6-Panel Net</text>
+  <text x="592" y="239" text-anchor="middle" font-size="8" fill="#475569">Red dots = 12-edge flux match</text>
+  <text x="592" y="251" text-anchor="middle" font-size="8" fill="#475569">(ΔM / M₀ ~ 10⁻¹⁵)</text>
+
+  <!-- Curved mapping arrow from unfolded net to 3D sphere -->
+  <path d="M 632 268 Q 662 292 686 280" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="3,2"/>
+  <polygon points="688,279 681,276 683,283" fill="#0f766e"/>
+  <text x="646" y="302" text-anchor="middle" font-size="7.8" font-weight="600" fill="#0f766e">Gnomonic (ξ, η)</text>
+
+  ${globeSvg}
+  <text x="788" y="376" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0f172a">(c) 3D Volume Sphere (C_N × 6 × N_z)</text>
+  <text x="788" y="390" text-anchor="middle" font-size="8" fill="#475569">Curvilinear gnomonic faces + radial shells</text>
+  <text x="788" y="403" text-anchor="middle" font-size="8" fill="#475569">No polar singularity · Christoffel-free momentum</text>
 </svg>
 `;
   fs.writeFileSync(path.join(outDir, 'fig0_shel_architecture_cubedsphere.svg'), svg0b, 'utf8');
