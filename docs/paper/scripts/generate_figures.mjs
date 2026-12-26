@@ -388,10 +388,18 @@ if (fs.existsSync(gpuPath)) {
       const lv = Math.max(minLog, Math.log10(Math.max(1, v)));
       return p1.y + p1.h - ((lv - minLog) / Math.max(1, maxLog - minLog)) * p1.h;
     };
-    const maxSpd = Math.max(...gpuRows.map((r) => Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0), 2) * 1.18;
+    const maxSpd = Math.max(...gpuRows.map((r) => Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0), 2) * 1.2;
+    const spdTicks = [0, 50, 100, 150, 200].filter((t) => t <= maxSpd * 1.05);
 
     let bars1 = '';
     let bars2 = '';
+    let yTicks2 = '';
+    for (const st of spdTicks) {
+      const y = p2.y + p2.h - (st / maxSpd) * p2.h;
+      yTicks2 += `<line x1="${p2.x}" y1="${y.toFixed(1)}" x2="${p2.x + p2.w}" y2="${y.toFixed(1)}" stroke="#e2e8f0"/>`;
+      yTicks2 += `<text x="${p2.x - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9.2" fill="#475569">${st}×</text>`;
+    }
+
     const gw1 = p1.w / gpuRows.length;
     const gw2 = p2.w / gpuRows.length;
     gpuRows.forEach((r, idx) => {
@@ -410,18 +418,20 @@ if (fs.existsSync(gpuPath)) {
       });
       bars1 += `<text x="${(x1 + gw1 / 2).toFixed(1)}" y="${p1.y + p1.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
 
-      const spd = Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0;
+      const spdWasm = Number(r.speedup_gpu_vs_wasm_f64 ?? r.speedup_gpu_vs_wasm) || 0;
       const spdCpu = Number(r.speedup_gpu_vs_cpu_f32) || 0;
-      const x2 = p2.x + idx * gw2 + gw2 * 0.22;
-      const bw2 = gw2 * 0.56;
-      const h2 = (spd / maxSpd) * p2.h;
-      const y2 = p2.y + p2.h - h2;
-      bars2 += `<rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${bw2.toFixed(1)}" height="${h2.toFixed(1)}" fill="#059669" rx="3"/>`;
-      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 - 5).toFixed(1)}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#047857">${spd.toFixed(0)}×</text>`;
-      if (spdCpu > 0) {
-        bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${(y2 + 13).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="600" fill="#ecfdf5">${spdCpu.toFixed(1)}× f32</text>`;
-      }
-      bars2 += `<text x="${(x2 + bw2 / 2).toFixed(1)}" y="${p2.y + p2.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
+      const x2a = p2.x + idx * gw2 + gw2 * 0.14;
+      const bw2 = gw2 * 0.32;
+      const h2a = (spdCpu / maxSpd) * p2.h;
+      const y2a = p2.y + p2.h - h2a;
+      const x2b = x2a + bw2 + 4;
+      const h2b = (spdWasm / maxSpd) * p2.h;
+      const y2b = p2.y + p2.h - h2b;
+      bars2 += `<rect x="${x2a.toFixed(1)}" y="${y2a.toFixed(1)}" width="${bw2.toFixed(1)}" height="${h2a.toFixed(1)}" fill="#0d9488" rx="2"/>`;
+      bars2 += `<text x="${(x2a + bw2 / 2).toFixed(1)}" y="${(y2a - 4).toFixed(1)}" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0f766e">${spdCpu.toFixed(1)}×</text>`;
+      bars2 += `<rect x="${x2b.toFixed(1)}" y="${y2b.toFixed(1)}" width="${bw2.toFixed(1)}" height="${h2b.toFixed(1)}" fill="#059669" rx="2"/>`;
+      bars2 += `<text x="${(x2b + bw2 / 2).toFixed(1)}" y="${(y2b - 4).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="#047857">${spdWasm.toFixed(0)}×</text>`;
+      bars2 += `<text x="${(p2.x + idx * gw2 + gw2 / 2).toFixed(1)}" y="${p2.y + p2.h + 16}" text-anchor="middle" font-size="10.5" fill="#1e293b">${r.grid_n}²</text>`;
     });
 
     let yTicks1 = '';
@@ -433,16 +443,17 @@ if (fs.existsSync(gpuPath)) {
 
     const svg5 = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="background:#ffffff;font-family:system-ui,-apple-system,sans-serif">
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Figure 5 — Browser Hardware WebGPU (WGSL f32) vs. Rust/WASM (f64) Throughput</text>
-  <text x="${W / 2}" y="42" text-anchor="middle" font-size="10.5" fill="#475569">Adapter: ${adapter} · 2D Shallow-Water Stencil (16×16 WGSL workgroups)</text>
-  <text x="${p1.x + p1.w / 2}" y="58" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(a) Throughput (Mcells/s, log scale)</text>
-  <text x="${p2.x + p2.w / 2}" y="58" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">(b) WebGPU Speedup vs. Rust/WASM f64</text>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">Browser Hardware WebGPU (WGSL f32) vs. CPU &amp; Rust/WASM (f64) Throughput</text>
+  <text x="${W / 2}" y="42" text-anchor="middle" font-size="10.2" fill="#475569">Adapter: ${adapter} · 2D Shallow-Water Stencil (16×16 WGSL workgroups, 3-replicate median, L₂(η) ≤ 3.17×10⁻⁶)</text>
+  <text x="${p1.x + p1.w / 2}" y="58" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1e293b">(a) Throughput (Mcells/s, log scale)</text>
+  <text x="${p2.x + p2.w / 2}" y="58" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1e293b">(b) Speedup: Same-Kernel f32 (Teal) vs. Cross-Kernel WASM f64 (Green)</text>
   ${yTicks1}
+  ${yTicks2}
   <rect x="${p1.x}" y="${p1.y}" width="${p1.w}" height="${p1.h}" fill="none" stroke="#94a3b8"/>
   <rect x="${p2.x}" y="${p2.y}" width="${p2.w}" height="${p2.h}" fill="none" stroke="#94a3b8"/>
   ${bars1}
   ${bars2}
-  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="10" fill="#475569">Blue = Rust/WASM (f64) · Slate = JS CPU (f32) · Green = Hardware WebGPU (WGSL f32)</text>
+  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="9.6" fill="#475569">Left: Blue = Nonlinear WASM f64 · Slate = Same-Kernel CPU f32 · Green = WebGPU f32 | Right: Teal = Same-Kernel f32 · Green = Cross-Kernel WASM f64</text>
 </svg>
 `;
     fs.writeFileSync(path.join(figDir, 'fig5_webgpu_speedup.svg'), svg5, 'utf8');

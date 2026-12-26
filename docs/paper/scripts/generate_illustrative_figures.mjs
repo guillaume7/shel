@@ -340,13 +340,14 @@ function bathyColor(depth, maxDepth) {
   const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
 
   function project3D(x, y, z, rScale = 1.0) {
-    // Rotate around Z (yaw), then around X (pitch) so Z is up
+    // Rotate around Z (yaw), then around X (pitch) so Z is up.
+    // Right-handed exterior view looking from +Y1 toward origin:
+    // screen right (east) = -X1 so F0 (+X) -> F1 (+Y) -> F2 (-X) runs west-to-east with F4 (+Z) on top.
     const x1 = x * cosY - y * sinY;
     const y1 = x * sinY + y * cosY;
     const z1 = z;
-    // Viewer looks along +Y1 -> screen X = x1, screen Y = -(z1*cosP - y1*sinP), depth = y1*cosP + z1*sinP
     const depth = y1 * cosP + z1 * sinP;
-    const sx = gCx + x1 * gR * rScale;
+    const sx = gCx - x1 * gR * rScale;
     const sy = gCy - (z1 * cosP - y1 * sinP) * gR * rScale;
     return { sx, sy, depth };
   }
@@ -446,18 +447,18 @@ function bathyColor(depth, maxDepth) {
 
   <rect x="250" y="156" width="188" height="46" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.3"/>
   <text x="344" y="176" text-anchor="middle" font-size="10.2" font-weight="700" fill="#065f46">WebGPU Compute (WGSL f32)</text>
-  <text x="344" y="191" text-anchor="middle" font-size="8.5" fill="#047857">16×16 workgroups · 1.57 Gcells/s</text>
+  <text x="344" y="191" text-anchor="middle" font-size="8.4" fill="#047857">2D SWE stencil · 1.57 Gcells/s</text>
 
   <!-- Layer 3: Four Physics Tiers -->
   <rect x="38" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
-  <text x="134" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">1. Regional 2D SWE</text>
+  <text x="134" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">1. Regional 2D SWE (WASM+GPU)</text>
   <text x="134" y="250" text-anchor="middle" font-size="8.2" fill="#475569">C-grid, ADI, MUSCL-HLL</text>
   <text x="134" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Wetting/Drying + Open-Meteo</text>
 
   <rect x="246" y="218" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
   <text x="342" y="236" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">2. 3D Baroclinic (hydro3d)</text>
   <text x="342" y="250" text-anchor="middle" font-size="8.2" fill="#475569">σ, Lopped z, MOHID σ-top</text>
-  <text x="342" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Non-Hydrostatic + Winters RPE</text>
+  <text x="342" y="263" text-anchor="middle" font-size="8.2" fill="#475569">Hydrostatic + Exact f64 RPE</text>
 
   <rect x="38" y="284" width="192" height="56" rx="5" fill="#ffffff" stroke="#64748b"/>
   <text x="134" y="302" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">3. Planetary C_N × 6 × N_z</text>
