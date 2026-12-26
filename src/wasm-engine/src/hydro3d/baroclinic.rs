@@ -36,6 +36,9 @@ impl<B: BulkFloat> Core3D<B> {
         dt: f64,
         col_dz: &mut [f64],
         col_zm: &mut [f64],
+        bg_off: &[f64],
+        sr_enabled: bool,
+        sr_seed_base: u64,
     ) {
         let ny = grid.ny;
         let nx = grid.nx;
@@ -50,7 +53,21 @@ impl<B: BulkFloat> Core3D<B> {
             _ => 3,
         };
 
-        let eval_stage = |src: &[B], dst: &mut [B], dz_buf: &mut [f64], zm_buf: &mut [f64]| {
+        let store_val = |v: f64, idx: usize, stage_tag: u64| -> B {
+            if sr_enabled {
+                let seed = sr_seed_base
+                    ^ (idx as u64).wrapping_mul(0x517cc1b727220a95)
+                    ^ stage_tag;
+                B::from_f64_sr(v, seed)
+            } else {
+                B::from_f64(v)
+            }
+        };
+
+        let eval_stage = |src: &[B], dst: &mut [B], dz_buf: &mut [f64], zm_buf: &mut [f64], stage_tag: u64| {
+            let read_c = |idx_m: usize| -> f64 {
+                src[idx_m].to_f64() + if bg_off.is_empty() { 0.0 } else { bg_off[idx_m] }
+            };
             let sample_t = |jj: isize, ii: isize, k_top: usize, fallback: f64| -> f64 {
                 if jj < 0 || jj >= ny as isize {
                     return fallback;
@@ -66,7 +83,7 @@ impl<B: BulkFloat> Core3D<B> {
                 let idx = grid.idx_t(jj as usize, i_idx);
                 let n2 = csr.col_nz[idx] as usize;
                 if n2 > k_top {
-                    src[(csr.col_offset[idx] as usize) + (n2 - 1 - k_top)].to_f64()
+                    read_c((csr.col_offset[idx] as usize) + (n2 - 1 - k_top))
                 } else {
                     fallback
                 }
@@ -105,7 +122,7 @@ impl<B: BulkFloat> Core3D<B> {
 
                     for k in 0..nz {
                         let k_top = nz - 1 - k;
-                        let c_c = src[off + k].to_f64();
+                        let c_c = read_c(off + k);
                         let dzk = dz_buf[k].max(1.0e-6);
 
                         let c_w = if has_w { sample_t(ji, ii - 1, k_top, c_c) } else { c_c };
@@ -191,12 +208,12 @@ impl<B: BulkFloat> Core3D<B> {
 
                         // Vertical Beckers n-th order limited faces using staggered face velocity w[k] = w_{k+1/2}
                         if do_adv {
-                            let c_km1 = if k > 0 { src[off + k - 1].to_f64() } else { c_c };
-                            let c_km2 = if k > 1 { src[off + k - 2].to_f64() } else { c_km1 };
-                            let c_km3 = if k > 2 { src[off + k - 3].to_f64() } else { c_km2 };
-                            let c_kp1 = if k + 1 < nz { src[off + k + 1].to_f64() } else { c_c };
-                            let c_kp2 = if k + 2 < nz { src[off + k + 2].to_f64() } else { c_kp1 };
-                            let c_kp3 = if k + 3 < nz { src[off + k + 3].to_f64() } else { c_kp2 };
+                            let c_km1 = if k > 0 { read_c(off + k - 1) } else { c_c };
+                            let c_km2 = if k > 1 { read_c(off + k - 2) } else { c_km1 };
+                            let c_km3 = if k > 2 { read_c(off + k - 3) } else { c_km2 };
+                            let c_kp1 = if k + 1 < nz { read_c(off + k + 1) } else { c_c };
+                            let c_kp2 = if k + 2 < nz { read_c(off + k + 2) } else { c_kp1 };
+                            let c_kp3 = if k + 3 < nz { read_c(off + k + 3) } else { c_kp2 };
 
                             if k > 0 {
                                 let w_lo = w[off + k - 1].to_f64();
@@ -210,14 +227,15 @@ impl<B: BulkFloat> Core3D<B> {
                             }
                         }
 
-                        dst[off + k] = B::from_f64(c_c + dt * tend);
+                        let bg_k = if bg_off.is_empty() { 0.0 } else { bg_off[off + k] };
+                        dst[off + k] = store_val(c_c + dt * tend - bg_k, off + k, stage_tag);
                     }
                 }
             }
         };
 
         // Stage 1: c^(1) = c^n + dt * L(c^n)
-        eval_stage(field, scratch_out, col_dz, col_zm);
+        eval_stage(field, scratch_out, col_dz, col_zm, 0x101);
         if ord == 1 {
             field[..total_t].copy_from_slice(&scratch_out[..total_t]);
             return;
@@ -225,14 +243,14 @@ impl<B: BulkFloat> Core3D<B> {
         // Unsplit 3-stage Shu-Osher SSP-RK3
         let mut stage_tmp = vec![B::ZERO; total_t];
         // Stage 2: c^(2) = 3/4 c^n + 1/4 (c^(1) + dt * L(c^(1)))
-        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm);
+        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm, 0x202);
         for m in 0..total_t {
-            scratch_out[m] = B::from_f64(0.75 * field[m].to_f64() + 0.25 * stage_tmp[m].to_f64());
+            scratch_out[m] = store_val(0.75 * field[m].to_f64() + 0.25 * stage_tmp[m].to_f64(), m, 0x203);
         }
         // Stage 3: c^(n+1) = 1/3 c^n + 2/3 (c^(2) + dt * L(c^(2)))
-        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm);
+        eval_stage(&scratch_out[..total_t], &mut stage_tmp, col_dz, col_zm, 0x303);
         for m in 0..total_t {
-            field[m] = B::from_f64((1.0 / 3.0) * field[m].to_f64() + (2.0 / 3.0) * stage_tmp[m].to_f64());
+            field[m] = store_val((1.0 / 3.0) * field[m].to_f64() + (2.0 / 3.0) * stage_tmp[m].to_f64(), m, 0x304);
         }
     }
 
@@ -251,6 +269,8 @@ impl<B: BulkFloat> Core3D<B> {
         t_sim: f64,
         dt: f64,
     ) {
+        self.sr_step_counter = self.sr_step_counter.wrapping_add(1);
+        let sr_step_seed = self.sr_step_counter.wrapping_mul(0x9e3779b97f4a7c15);
         let ny = grid.ny;
         let nx = grid.nx;
         let rho0 = cfg.physics.rho0.max(1.0);
@@ -261,7 +281,40 @@ impl<B: BulkFloat> Core3D<B> {
             if self.scratch_3d.len() < self.csr.total_t_cells {
                 self.scratch_3d.resize(self.csr.total_t_cells, B::ZERO);
             }
-            let temp_has_anomaly = self.temp.iter().any(|v| v.to_f64().abs() > 1.0e-12);
+            let (bg_t_off, bg_s_off) = if self.bg_profile.enabled {
+                let mut bt = vec![0.0_f64; self.csr.total_t_cells];
+                let mut bs = vec![0.0_f64; self.csr.total_t_cells];
+                for j in 0..ny {
+                    for i in 0..nx {
+                        let it = grid.idx_t(j, i);
+                        let nz = self.csr.col_nz[it] as usize;
+                        if nz == 0 {
+                            continue;
+                        }
+                        let off = self.csr.col_offset[it] as usize;
+                        let kb = self.csr.col_k_bot[it] as usize;
+                        let h0 = (h[it] - eta[it]).max(1.0e-4);
+                        self.csr.column_dz_and_z(
+                            h0,
+                            0.0,
+                            nz,
+                            kb,
+                            &mut self.scratch.dz,
+                            &mut self.scratch.z_mid,
+                        );
+                        for k in 0..nz {
+                            let zk0 = self.scratch.z_mid[k];
+                            bt[off + k] = self.bg_profile.eval_t(zk0);
+                            bs[off + k] = self.bg_profile.eval_s(zk0);
+                        }
+                    }
+                }
+                (bt, bs)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let temp_has_anomaly =
+                self.bg_profile.enabled || self.temp.iter().any(|v| v.to_f64().abs() > 1.0e-12);
             if temp_has_anomaly {
                 Self::advect_diffuse_scalar_3d(
                     &mut self.temp,
@@ -280,9 +333,13 @@ impl<B: BulkFloat> Core3D<B> {
                     dt,
                     &mut self.scratch.dz,
                     &mut self.scratch.z_mid,
+                    &bg_t_off,
+                    self.sr_enabled,
+                    sr_step_seed ^ 0x1111_2222_3333_4444,
                 );
             }
-            let salt_has_anomaly = self.salt.iter().any(|v| v.to_f64().abs() > 1.0e-12);
+            let salt_has_anomaly =
+                self.bg_profile.enabled || self.salt.iter().any(|v| v.to_f64().abs() > 1.0e-12);
             if salt_has_anomaly {
                 Self::advect_diffuse_scalar_3d(
                     &mut self.salt,
@@ -301,6 +358,9 @@ impl<B: BulkFloat> Core3D<B> {
                     dt,
                     &mut self.scratch.dz,
                     &mut self.scratch.z_mid,
+                    &bg_s_off,
+                    self.sr_enabled,
+                    sr_step_seed ^ 0x5555_6666_7777_8888,
                 );
             }
         }
@@ -336,6 +396,17 @@ impl<B: BulkFloat> Core3D<B> {
                 }
                 let off = self.csr.col_offset[it] as usize;
                 let kb = self.csr.col_k_bot[it] as usize;
+                if self.bg_profile.enabled {
+                    let h0 = (h[it] - eta[it]).max(1.0e-4);
+                    self.csr.column_dz_and_z(
+                        h0,
+                        0.0,
+                        nz,
+                        kb,
+                        &mut self.scratch.dz_nb,
+                        &mut self.scratch.z_mid_l,
+                    );
+                }
                 self.csr.column_dz_and_z(
                     h[it],
                     eta[it],
@@ -346,8 +417,9 @@ impl<B: BulkFloat> Core3D<B> {
                 );
 
                 for k in 0..nz {
-                    self.scratch.col_a[k] = self.temp[off + k].to_f64();
-                    self.scratch.col_b[k] = self.salt[off + k].to_f64();
+                    let zk0 = if self.bg_profile.enabled { self.scratch.z_mid_l[k] } else { 0.0 };
+                    self.scratch.col_a[k] = self.bg_profile.eval_t(zk0) + self.temp[off + k].to_f64();
+                    self.scratch.col_b[k] = self.bg_profile.eval_s(zk0) + self.salt[off + k].to_f64();
                 }
 
                 // Optional Jerlov Type I penetrating shortwave solar absorption:
@@ -511,10 +583,9 @@ impl<B: BulkFloat> Core3D<B> {
                 };
 
                 for k in 0..nz {
-                    let mut t_anom = self.scratch.col_a[k];
-                    let s_anom = self.scratch.col_b[k].max(-self.salt_ref);
-                    let mut tk = self.temp_ref + t_anom;
-                    let mut sk = (self.salt_ref + s_anom).max(0.0);
+                    let zk = self.scratch.z_mid[k];
+                    let mut tk = self.scratch.col_a[k];
+                    let mut sk = self.scratch.col_b[k].max(0.0);
                     if river_dh_in > 0.0 && k >= nz - n_top_riv && h_top_riv > 1.0e-9 {
                         let dzk = self.scratch.dz[k].max(1.0e-6);
                         let dh_k = river_dh_in * (dzk / h_top_riv);
@@ -526,17 +597,27 @@ impl<B: BulkFloat> Core3D<B> {
                     }
                     if strat_sponge_lam > 0.0 {
                         // Upstream/downstream background linear stratification sponge for sill lee waves & Taylor column
-                        let z_norm = (self.scratch.z_mid[k] / h_ref_strat).clamp(-1.0, 0.0);
+                        let z_norm = (zk / h_ref_strat).clamp(-1.0, 0.0);
                         let t_bg = bc.initial_temp_c + bc.temp_strat_delta_c * (z_norm + 0.5);
                         let s_bg = (bc.initial_salt_psu - bc.salt_strat_delta_psu * (z_norm + 0.5)).max(0.0);
                         tk = strat_sponge_lam * t_bg + (1.0 - strat_sponge_lam) * tk;
                         sk = strat_sponge_lam * s_bg + (1.0 - strat_sponge_lam) * sk;
-                        t_anom = tk - self.temp_ref;
                     }
                     let rp = eos_density_anomaly_kg_m3(tk, sk, self.rho_ref, &bc.eos);
-                    self.temp[off + k] = B::from_f64(t_anom);
-                    self.salt[off + k] = B::from_f64(sk - self.salt_ref);
-                    self.rho_prime[off + k] = B::from_f64(rp);
+                    let zk0 = if self.bg_profile.enabled { self.scratch.z_mid_l[k] } else { 0.0 };
+                    let t_store = tk - self.bg_profile.eval_t(zk0);
+                    let s_store = sk - self.bg_profile.eval_s(zk0);
+                    let r_store = rp - self.bg_profile.eval_rho(zk0);
+                    if self.sr_enabled {
+                        let cell_seed = sr_step_seed ^ ((off + k) as u64).wrapping_mul(0x517cc1b727220a95);
+                        self.temp[off + k] = B::from_f64_sr(t_store, cell_seed ^ 0xa0a0);
+                        self.salt[off + k] = B::from_f64_sr(s_store, cell_seed ^ 0xb1b1);
+                        self.rho_prime[off + k] = B::from_f64_sr(r_store, cell_seed ^ 0xc2c2);
+                    } else {
+                        self.temp[off + k] = B::from_f64(t_store);
+                        self.salt[off + k] = B::from_f64(s_store);
+                        self.rho_prime[off + k] = B::from_f64(r_store);
+                    }
                 }
             }
         }

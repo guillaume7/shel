@@ -1180,7 +1180,7 @@ impl ShelEngine {
         let ok = self
             .hydro3d
             .as_ref()
-            .map(|h3| h3.pack_volume_f32(prop_id, &self.grid, &mut self.f32_volume_scratch))
+            .map(|h3| h3.pack_volume_f32(prop_id, &self.grid, &self.h, &self.eta, &mut self.f32_volume_scratch))
             .unwrap_or(false);
         if !ok {
             self.f32_volume_scratch.clear();

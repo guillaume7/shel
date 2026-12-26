@@ -364,6 +364,7 @@ export interface ScenarioConfigV3Extensions {
 export interface Stage2ConfigV3 {
   enabled: boolean;
   precisionMode?: 'mixed_f64_f32' | 'strict_f64';
+  precisionCureMode?: 'none' | 'sr_only' | 'bg_split' | 'bg_split_sr';
   csrActiveWaterPacking?: boolean;
   verticalGrid?: {
     kind?: 'cartesian' | 'sigma' | 'sigma_top';

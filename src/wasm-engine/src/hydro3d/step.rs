@@ -1,7 +1,7 @@
 //! Main 3D hydrostatic/non-hydrostatic time-step orchestrator, vertical turbulence closures & baroclinic PG.
 
 use crate::config::{ScenarioConfig, Stage2Config};
-use crate::csr3d::BulkFloat;
+use crate::csr3d::{BulkFloat, VerticalBgProfile};
 use crate::forcing_presets::{wind_stress_u_at, wind_stress_v_at};
 use crate::grid::Grid;
 use super::Core3D;
@@ -82,9 +82,16 @@ impl<B: BulkFloat> Core3D<B> {
                     let s2_shear = dudz * dudz + dvdz * dvdz;
 
                     let n2 = if self.baroclinic_enabled {
-                        let drho_dz = (self.rho_prime[off + k_hi].to_f64()
-                            - self.rho_prime[off + k_lo].to_f64())
-                            / dz_span;
+                        let (z0_hi, z0_lo) = if self.bg_profile.enabled {
+                            let h0 = (h[it] - eta[it]).max(1.0e-4);
+                            self.csr.column_dz_and_z(h0, 0.0, nz, kb, &mut self.scratch.dz_nb, &mut self.scratch.z_mid_l);
+                            (self.scratch.z_mid_l[k_hi], self.scratch.z_mid_l[k_lo])
+                        } else {
+                            (0.0, 0.0)
+                        };
+                        let rp_hi = self.rho_prime[off + k_hi].to_f64() + self.bg_profile.eval_rho(z0_hi);
+                        let rp_lo = self.rho_prime[off + k_lo].to_f64() + self.bg_profile.eval_rho(z0_lo);
+                        let drho_dz = (rp_hi - rp_lo) / dz_span;
                         -(g / rho0) * drho_dz
                     } else {
                         0.0
@@ -207,11 +214,14 @@ impl<B: BulkFloat> Core3D<B> {
     #[inline]
     fn compute_rho_slopes(
         rho_prime: &[B],
+        bg: &VerticalBgProfile,
         off: usize,
         z_mid: &[f64],
+        z_mid_bg: &[f64],
         nz: usize,
         d_out: &mut [f64],
     ) {
+        let rp = |k: usize| -> f64 { rho_prime[off + k].to_f64() + bg.eval_rho(z_mid_bg[k]) };
         if nz <= 1 {
             if nz == 1 {
                 d_out[0] = 0.0;
@@ -220,7 +230,7 @@ impl<B: BulkFloat> Core3D<B> {
         }
         if nz == 2 {
             let dz01 = (z_mid[1] - z_mid[0]).max(1.0e-9);
-            let s = (rho_prime[off + 1].to_f64() - rho_prime[off].to_f64()) / dz01;
+            let s = (rp(1) - rp(0)) / dz01;
             d_out[0] = s;
             d_out[1] = s;
             return;
@@ -229,9 +239,9 @@ impl<B: BulkFloat> Core3D<B> {
         for k in 1..(nz - 1) {
             let hm = (z_mid[k] - z_mid[k - 1]).max(1.0e-9);
             let hp = (z_mid[k + 1] - z_mid[k]).max(1.0e-9);
-            let rp_m = rho_prime[off + k - 1].to_f64();
-            let rp_c = rho_prime[off + k].to_f64();
-            let rp_p = rho_prime[off + k + 1].to_f64();
+            let rp_m = rp(k - 1);
+            let rp_c = rp(k);
+            let rp_p = rp(k + 1);
             let sm = (rp_c - rp_m) / hm;
             let sp = (rp_p - rp_c) / hp;
             if sm * sp > 0.0 {
@@ -246,8 +256,8 @@ impl<B: BulkFloat> Core3D<B> {
         {
             let h0 = (z_mid[1] - z_mid[0]).max(1.0e-9);
             let h1 = (z_mid[2] - z_mid[1]).max(1.0e-9);
-            let s0 = (rho_prime[off + 1].to_f64() - rho_prime[off].to_f64()) / h0;
-            let s1 = (rho_prime[off + 2].to_f64() - rho_prime[off + 1].to_f64()) / h1;
+            let s0 = (rp(1) - rp(0)) / h0;
+            let s1 = (rp(2) - rp(1)) / h1;
             let d0 = ((2.0 * h0 + h1) * s0 - h0 * s1) / (h0 + h1);
             d_out[0] = if d0 * s0 <= 0.0 {
                 0.0
@@ -261,8 +271,8 @@ impl<B: BulkFloat> Core3D<B> {
             let km = nz - 1;
             let h0 = (z_mid[km] - z_mid[km - 1]).max(1.0e-9);
             let h1 = (z_mid[km - 1] - z_mid[km - 2]).max(1.0e-9);
-            let s0 = (rho_prime[off + km].to_f64() - rho_prime[off + km - 1].to_f64()) / h0;
-            let s1 = (rho_prime[off + km - 1].to_f64() - rho_prime[off + km - 2].to_f64()) / h1;
+            let s0 = (rp(km) - rp(km - 1)) / h0;
+            let s1 = (rp(km - 1) - rp(km - 2)) / h1;
             let dt = ((2.0 * h0 + h1) * s0 - h0 * s1) / (h0 + h1);
             d_out[km] = if dt * s0 <= 0.0 {
                 0.0
@@ -280,11 +290,14 @@ impl<B: BulkFloat> Core3D<B> {
     /// quadrature with monotone vertical slopes `d_out`, preserving lake-at-rest to `<= 1e-14` for
     /// linear, quadratic, and cubic stratifications and cutting nonlinear pycnocline PG error by 10x-100x.
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn integrate_baroclinic_pressure(
         rho_prime: &[B],
+        bg: &VerticalBgProfile,
         off: usize,
         dz: &[f64],
         z_mid: &[f64],
+        z_mid_bg: &[f64],
         nz: usize,
         g: f64,
         cubic_spline: bool,
@@ -294,16 +307,17 @@ impl<B: BulkFloat> Core3D<B> {
         if nz == 0 {
             return;
         }
+        let rp = |k: usize| -> f64 { rho_prime[off + k].to_f64() + bg.eval_rho(z_mid_bg[k]) };
         if cubic_spline && nz >= 3 {
-            Self::compute_rho_slopes(rho_prime, off, z_mid, nz, d_out);
+            Self::compute_rho_slopes(rho_prime, bg, off, z_mid, z_mid_bg, nz, d_out);
             let top = nz - 1;
-            let rp_top = rho_prime[off + top].to_f64();
+            let rp_top = rp(top);
             let dz_top = dz[top];
             p_out[top] = g * (0.5 * dz_top * rp_top + 0.125 * dz_top * dz_top * d_out[top]);
             let mut rp_above = rp_top;
             let mut d_above = d_out[top];
             for k in (0..top).rev() {
-                let rp_k = rho_prime[off + k].to_f64();
+                let rp_k = rp(k);
                 let d_k = d_out[k];
                 let dz_mid = (z_mid[k + 1] - z_mid[k]).max(0.0);
                 p_out[k] = p_out[k + 1]
@@ -317,10 +331,10 @@ impl<B: BulkFloat> Core3D<B> {
         for d in d_out.iter_mut().take(nz) {
             *d = 0.0;
         }
-        let mut rp_above = rho_prime[off + nz - 1].to_f64();
+        let mut rp_above = rp(nz - 1);
         p_out[nz - 1] = 0.5 * g * rp_above * dz[nz - 1];
         for k in (0..(nz - 1)).rev() {
-            let rp_k = rho_prime[off + k].to_f64();
+            let rp_k = rp(k);
             let dz_mid = 0.5 * (dz[k + 1] + dz[k]);
             p_out[k] = p_out[k + 1] + 0.5 * g * (rp_above + rp_k) * dz_mid;
             rp_above = rp_k;
@@ -447,11 +461,18 @@ impl<B: BulkFloat> Core3D<B> {
                         &mut self.scratch.dz_nb,
                         &mut self.scratch.z_mid_l,
                     );
+                    let mut zm0_l = vec![0.0_f64; nz_l];
+                    if self.bg_profile.enabled {
+                        let mut dz0 = vec![0.0_f64; nz_l];
+                        self.csr.column_dz_and_z((h[it_l] - eta[it_l]).max(1.0e-4), 0.0, nz_l, kb_l, &mut dz0, &mut zm0_l);
+                    }
                     Self::integrate_baroclinic_pressure(
                         &self.rho_prime,
+                        &self.bg_profile,
                         off_l,
                         &self.scratch.dz_nb,
                         &self.scratch.z_mid_l,
+                        &zm0_l,
                         nz_l,
                         g,
                         cubic_pg,
@@ -462,6 +483,11 @@ impl<B: BulkFloat> Core3D<B> {
                     let nz_r = self.csr.col_nz[it_r] as usize;
                     let off_r = self.csr.col_offset[it_r] as usize;
                     let kb_r = self.csr.col_k_bot[it_r] as usize;
+                    let mut zm0_r = vec![0.0_f64; nz_r];
+                    if self.bg_profile.enabled {
+                        let mut dz0 = vec![0.0_f64; nz_r];
+                        self.csr.column_dz_and_z((h[it_r] - eta[it_r]).max(1.0e-4), 0.0, nz_r, kb_r, &mut dz0, &mut zm0_r);
+                    }
                     self.csr.column_dz_and_z(
                         h[it_r],
                         eta[it_r],
@@ -472,9 +498,11 @@ impl<B: BulkFloat> Core3D<B> {
                     );
                     Self::integrate_baroclinic_pressure(
                         &self.rho_prime,
+                        &self.bg_profile,
                         off_r,
                         &self.scratch.dz_nb,
                         &self.scratch.z_mid_r,
+                        &zm0_r,
                         nz_r,
                         g,
                         cubic_pg,
@@ -493,7 +521,9 @@ impl<B: BulkFloat> Core3D<B> {
                             let pr = self.scratch.p_right[kr];
                             let rp_avg = 0.5
                                 * (self.rho_prime[off_l + kl].to_f64()
-                                    + self.rho_prime[off_r + kr].to_f64());
+                                    + self.bg_profile.eval_rho(zm0_l[kl])
+                                    + self.rho_prime[off_r + kr].to_f64()
+                                    + self.bg_profile.eval_rho(zm0_r[kr]));
                             let dz_lr = self.scratch.z_mid_r[kr] - self.scratch.z_mid_l[kl];
                             let cubic_corr = if cubic_pg {
                                 (dz_lr * dz_lr / 12.0)
@@ -516,7 +546,9 @@ impl<B: BulkFloat> Core3D<B> {
                         let pr = self.scratch.p_right[kr];
                         let rp_avg = 0.5
                             * (self.rho_prime[off_l + kl].to_f64()
-                                + self.rho_prime[off_r + kr].to_f64());
+                                + self.bg_profile.eval_rho(zm0_l[kl])
+                                + self.rho_prime[off_r + kr].to_f64()
+                                + self.bg_profile.eval_rho(zm0_r[kr]));
                         let dz_lr = self.scratch.z_mid_r[kr] - self.scratch.z_mid_l[kl];
                         let cubic_corr = if cubic_pg {
                             (dz_lr * dz_lr / 12.0)
@@ -726,11 +758,18 @@ impl<B: BulkFloat> Core3D<B> {
                         &mut self.scratch.dz_nb,
                         &mut self.scratch.z_mid_l,
                     );
+                    let mut zm0_s = vec![0.0_f64; nz_s];
+                    if self.bg_profile.enabled {
+                        let mut dz0 = vec![0.0_f64; nz_s];
+                        self.csr.column_dz_and_z((h[it_s] - eta[it_s]).max(1.0e-4), 0.0, nz_s, kb_s, &mut dz0, &mut zm0_s);
+                    }
                     Self::integrate_baroclinic_pressure(
                         &self.rho_prime,
+                        &self.bg_profile,
                         off_s,
                         &self.scratch.dz_nb,
                         &self.scratch.z_mid_l,
+                        &zm0_s,
                         nz_s,
                         g,
                         cubic_pg,
@@ -741,6 +780,11 @@ impl<B: BulkFloat> Core3D<B> {
                     let nz_n = self.csr.col_nz[it_n] as usize;
                     let off_n = self.csr.col_offset[it_n] as usize;
                     let kb_n = self.csr.col_k_bot[it_n] as usize;
+                    let mut zm0_n = vec![0.0_f64; nz_n];
+                    if self.bg_profile.enabled {
+                        let mut dz0 = vec![0.0_f64; nz_n];
+                        self.csr.column_dz_and_z((h[it_n] - eta[it_n]).max(1.0e-4), 0.0, nz_n, kb_n, &mut dz0, &mut zm0_n);
+                    }
                     self.csr.column_dz_and_z(
                         h[it_n],
                         eta[it_n],
@@ -751,9 +795,11 @@ impl<B: BulkFloat> Core3D<B> {
                     );
                     Self::integrate_baroclinic_pressure(
                         &self.rho_prime,
+                        &self.bg_profile,
                         off_n,
                         &self.scratch.dz_nb,
                         &self.scratch.z_mid_r,
+                        &zm0_n,
                         nz_n,
                         g,
                         cubic_pg,
@@ -772,7 +818,9 @@ impl<B: BulkFloat> Core3D<B> {
                             let pn = self.scratch.p_right[kn];
                             let rp_avg = 0.5
                                 * (self.rho_prime[off_s + ks].to_f64()
-                                    + self.rho_prime[off_n + kn].to_f64());
+                                    + self.bg_profile.eval_rho(zm0_s[ks])
+                                    + self.rho_prime[off_n + kn].to_f64()
+                                    + self.bg_profile.eval_rho(zm0_n[kn]));
                             let dz_sn = self.scratch.z_mid_r[kn] - self.scratch.z_mid_l[ks];
                             let cubic_corr = if cubic_pg {
                                 (dz_sn * dz_sn / 12.0)
@@ -795,7 +843,9 @@ impl<B: BulkFloat> Core3D<B> {
                         let pn = self.scratch.p_right[kn];
                         let rp_avg = 0.5
                             * (self.rho_prime[off_s + ks].to_f64()
-                                + self.rho_prime[off_n + kn].to_f64());
+                                + self.bg_profile.eval_rho(zm0_s[ks])
+                                + self.rho_prime[off_n + kn].to_f64()
+                                + self.bg_profile.eval_rho(zm0_n[kn]));
                         let dz_sn = self.scratch.z_mid_r[kn] - self.scratch.z_mid_l[ks];
                         let cubic_corr = if cubic_pg {
                             (dz_sn * dz_sn / 12.0)

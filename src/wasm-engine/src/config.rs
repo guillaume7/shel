@@ -1407,6 +1407,12 @@ pub struct Stage2Config {
     /// `"mixed_f64_f32"` (default: 2x less 3D RAM, exact f64 conservation/Thomas) or `"strict_f64"`.
     #[serde(default = "default_stage2_precision")]
     pub precision_mode: String,
+    /// Track 3 precision-cure ablation mode for `mixed_f64_f32`:
+    /// `"none"` (M0: v5.4 baseline), `"sr_only"` (unbiased PCG32 stochastic rounding),
+    /// `"bg_split"` (M1: 1D vertical background-profile splitting T_0(z), S_0(z), rho_0(z)),
+    /// or `"bg_split_sr"` (M2/M3: vertical splitting + stochastic rounding).
+    #[serde(default = "default_precision_cure_mode")]
+    pub precision_cure_mode: String,
     /// Pack active water columns in CSR column-first order skipping land/rock (default true).
     #[serde(default = "default_true_flag")]
     pub csr_active_water_packing: bool,
@@ -1452,6 +1458,7 @@ impl Default for Stage2Config {
         Self {
             enabled: false,
             precision_mode: default_stage2_precision(),
+            precision_cure_mode: default_precision_cure_mode(),
             csr_active_water_packing: true,
             vertical_grid: VerticalGridConfig::default(),
             vertical_mixing: VerticalMixingConfig::default(),
@@ -1469,6 +1476,10 @@ impl Default for Stage2Config {
 
 fn default_stage2_precision() -> String {
     "mixed_f64_f32".to_string()
+}
+
+fn default_precision_cure_mode() -> String {
+    "none".to_string()
 }
 
 fn default_advection_order_3d() -> u8 {
