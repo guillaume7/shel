@@ -6,6 +6,7 @@ authors:
   - given-names: Guillaume
     family-names: Riflet
 version: "5.4.1"
+doi: "10.5281/zenodo.25645140"
 date-released: "2026-12-26"
 license: GPL-2.0-or-later
 repository-code: "https://github.com/guillaume7/shel"
