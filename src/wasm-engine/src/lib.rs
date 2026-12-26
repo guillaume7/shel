@@ -21,6 +21,7 @@ pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
 pub mod hydro3d;
+pub mod hydro3d_bench_kernel;
 pub mod ic;
 pub mod live_perturb;
 pub mod momentum;
