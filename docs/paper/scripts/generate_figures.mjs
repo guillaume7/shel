@@ -93,10 +93,10 @@ const t1 = parseCsv(path.join(dataDir, 'track1_steep_margin_matrix.csv'));
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, Arial, Helvetica, sans-serif">
   <rect width="${W}" height="${H}" fill="#ffffff"/>
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">Figure 1 — Ilicak 3D Lock-Exchange: Numerical Diapycnal Mixing vs. Advection Order</text>
-  ${drawPanel(70, 68, 310, 230, '(a) Irreversible Mixing |ΔRPE| (100 steps)', '|ΔRPE| (MJ)', drpeMJ, maxDrpe, (v) => v.toFixed(2))}
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Ilıcak 3D Lock-Exchange: |ΔRPE| Diapycnal Mixing &amp; Step Cost vs. Advection Order</text>
+  ${drawPanel(70, 68, 310, 230, '(a) Mixing Magnitude |ΔRPE| (U5 < 0)', '|ΔRPE| (MJ)', drpeMJ, maxDrpe, (v) => v.toFixed(2))}
   ${drawPanel(470, 68, 310, 230, '(b) Wall-Clock Cost (Rust WASM CPU)', 'ms / step', msStep, maxMs, (v) => v.toFixed(2))}
-  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="10" fill="#64748b">Source: docs/paper/data/track2_verification_ladder.csv (48×12×10 σ-grid, UNESCO-1983 EOS, GOTM k–ε)</text>
+  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="9.8" fill="#64748b">48×12×10 σ-grid · 100 steps · UNESCO-1983 EOS · U5 (MP5) has negative ΔRPE (−3.36 MJ, non-TVD smooth extrema)</text>
 </svg>
 `;
   fs.writeFileSync(path.join(figDir, 'fig1_ilicak_mixing_advection.svg'), svg, 'utf8');
@@ -173,10 +173,10 @@ const t1 = parseCsv(path.join(dataDir, 'track1_steep_margin_matrix.csv'));
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, Arial, Helvetica, sans-serif">
   <rect width="${W}" height="${H}" fill="#ffffff"/>
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">Figure 2 — Vertical Coordinate Trade-offs on Real Iberian Steep Margins (U3, strict f64 oracle)</text>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Vertical Coordinate Trade-offs on Real Iberian Steep Margins (U3, strict f64 oracle)</text>
   ${drawGrouped(62, 68, 240, 235, '(a) CSR Step Runtime', 'ms / step', (r) => Number(r?.ms_per_step ?? 0), (v) => v.toFixed(1))}
   ${drawGrouped(368, 68, 240, 235, '(b) Peak 3D Speed', 'max |u₃D| (m/s)', (r) => Number(r?.max_spd_3d_ms ?? 0), (v) => v.toFixed(3))}
-  ${drawGrouped(676, 68, 240, 235, '(c) Mixing Magnitude |ΔRPE|', '|ΔRPE| (GJ)', (r) => Math.abs(Number(r?.delta_rpe_j ?? 0)) / 1e9, (v) => v.toFixed(0))}
+  ${drawGrouped(676, 68, 240, 235, '(c) |ΔRPE| (Gibraltar: bnd. export)', '|ΔRPE| (GJ)', (r) => Math.abs(Number(r?.delta_rpe_j ?? 0)) / 1e9, (v) => v.toFixed(0))}
   ${legend}
   <text x="${W / 2}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#64748b">Source: docs/paper/data/track1_steep_margin_matrix.csv (64×64×8, UNESCO-1983 EOS, live wind &amp; M2 tides)</text>
 </svg>
@@ -269,10 +269,10 @@ if (fs.existsSync(rpeCsvPath)) {
   const pw = 690;
   const ph = 280;
 
-  // Log10 axes: x = log10(Q_RPE) in [-2, 7], y = log10(rel_err_drpe_pct) in [-3, 2.5]
+  // Log10 axes: x = log10(Q_RPE) in [-2, 7], y = log10(rel_err_drpe_pct) in [-4, 2.4]
   const xMin = -2.0;
   const xMax = 7.0;
-  const yMin = -3.0; // 0.001%
+  const yMin = -4.0; // 0.0001%
   const yMax = 2.4;  // 250%
   const sx = (lx) => ox + ((Math.max(xMin, Math.min(xMax, lx)) - xMin) / (xMax - xMin)) * pw;
   const sy = (ly) => oy + ph - ((Math.max(yMin, Math.min(yMax, ly)) - yMin) / (yMax - yMin)) * ph;
@@ -288,6 +288,7 @@ if (fs.existsSync(rpeCsvPath)) {
     grid += `<text x="${x.toFixed(1)}" y="${oy + ph + 18}" text-anchor="middle" font-size="10.5" fill="#475569">10^${lx}</text>`;
   }
   const yTicks = [
+    { v: 0.0001, lbl: '0.0001%' },
     { v: 0.001, lbl: '0.001%' },
     { v: 0.01, lbl: '0.01%' },
     { v: 0.1, lbl: '0.1%' },
@@ -299,13 +300,13 @@ if (fs.existsSync(rpeCsvPath)) {
   for (const yt of yTicks) {
     const y = sy(Math.log10(yt.v));
     grid += `<line x1="${ox}" y1="${y.toFixed(1)}" x2="${ox + pw}" y2="${y.toFixed(1)}" stroke="${yt.v === 5 ? '#f59e0b' : '#e2e8f0'}" stroke-width="${yt.v === 5 ? '1.3' : '1'}" ${yt.v === 5 ? 'stroke-dasharray="5,4"' : ''}/>`;
-    grid += `<text x="${ox - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="${yt.v === 5 ? '#b45309' : '#475569'}">${yt.lbl}</text>`;
+    grid += `<text x="${ox - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${yt.v === 5 ? '#b45309' : '#475569'}">${yt.lbl}</text>`;
   }
 
   let pts = '';
   sweep.forEach((r) => {
     const q = Math.max(1e-2, Number(r.q_rpe_ratio));
-    const errPct = Math.max(0.0015, Number(r.rel_err_drpe) * 100);
+    const errPct = Math.max(0.00015, Number(r.rel_err_drpe) * 100);
     const px = sx(Math.log10(q));
     const py = sy(Math.log10(errPct));
     const isReal = r.regime === 'real_iberian_margin';
@@ -322,18 +323,25 @@ if (fs.existsSync(rpeCsvPath)) {
       .replace('nazare-canyon_', 'Nazaré ')
       .replace('ideal_', '');
     if (isReal || r.case_id === 'ideal_lock_20m' || r.case_id === 'ideal_linear_200m' || r.case_id === 'ideal_pycno_ultra_1500m') {
-      const dxLbl = px > ox + pw - 110 ? -10 : 9;
+      const dxLbl = px > ox + pw - 110 ? -10 : r.case_id === 'ideal_lock_20m' ? 10 : 9;
       const anchor = px > ox + pw - 110 ? 'end' : 'start';
-      const dyLbl = r.case_id.includes('sigma_top') ? 13 : -7;
-      pts += `<text x="${(px + dxLbl).toFixed(1)}" y="${(py + dyLbl).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="${isReal ? '700' : '500'}" fill="#0f172a">${esc(shortLbl)}</text>`;
+      const dyLbl =
+        r.case_id === 'ideal_linear_200m'
+          ? 16
+          : r.case_id === 'gibraltar-strait_sigma_top'
+            ? -11
+            : r.case_id.includes('sigma_top')
+              ? 14
+              : -7;
+      pts += `<text x="${(px + dxLbl).toFixed(1)}" y="${(py + dyLbl).toFixed(1)}" text-anchor="${anchor}" font-size="9.2" font-weight="${isReal ? '700' : '500'}" fill="#0f172a">${esc(shortLbl)}</text>`;
     }
   });
 
   const svg4 = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, Arial, Helvetica, sans-serif">
   <rect width="${W}" height="${H}" fill="#ffffff"/>
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">Figure 4 — Universal Q_RPE Threshold for Mixed-Precision (f32/f64) ΔRPE Fidelity</text>
-  <text x="${W / 2}" y="44" text-anchor="middle" font-size="10.8" fill="#475569">All 14 cases preserve bulk salinity to L₂ ≤ 1.3×10⁻⁷, yet ΔRPE breaks down sharply for Q_RPE ≥ 0.1–1.0</text>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="14.2" font-weight="700" fill="#0f172a">Order-of-Magnitude Q_RPE Precision Threshold for Mixed-Precision (f32/f64) ΔRPE Fidelity</text>
+  <text x="${W / 2}" y="44" text-anchor="middle" font-size="10.5" fill="#475569">Operational salinity stays ≤ 1.3×10⁻⁷, while ΔRPE degrades across Warning (0.1–1) and Breakdown (≥ 1.0)</text>
   <!-- Shaded Regimes -->
   <rect x="${ox}" y="${oy}" width="${(xSafeEnd - ox).toFixed(1)}" height="${ph}" fill="#ecfdf5"/>
   <rect x="${xSafeEnd.toFixed(1)}" y="${oy}" width="${(xWarnEnd - xSafeEnd).toFixed(1)}" height="${ph}" fill="#fffbeb"/>

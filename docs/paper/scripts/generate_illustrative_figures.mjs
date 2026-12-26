@@ -79,21 +79,21 @@ function bathyColor(depth, maxDepth) {
     {
       file: 'tagus-estuary-shelf.asc',
       title: '(a) Tagus Estuary &amp; Lisbon Shelf',
-      sub: 'H_max = 337 m · 56× depth jump · M₂ + 350 m³/s river',
+      sub: 'H_bathy = 337 m (grid 338 m) · M₂ + 350 m³/s river',
       tag: 'Mar da Palha',
       tagPos: [0.68, 0.36],
     },
     {
       file: 'gibraltar-strait.asc',
       title: '(b) Strait of Gibraltar &amp; Camarinal Sill',
-      sub: 'H_max = 930 m · Sill ~280 m · Atlantic ↔ Med exchange',
+      sub: 'H_bathy = 930 m (grid 935 m) · Atlantic ↔ Med',
       tag: 'Camarinal Sill',
       tagPos: [0.46, 0.54],
     },
     {
       file: 'nazare-canyon.asc',
       title: '(c) Nazaré Submarine Canyon',
-      sub: 'H_max = 1,500 m · 250× jump · V-shaped gorge',
+      sub: 'H_bathy = 1,500 m (grid 1,505 m) · V-shaped gorge',
       tag: 'Canyon Axis',
       tagPos: [0.38, 0.52],
     },
@@ -252,8 +252,8 @@ function bathyColor(depth, maxDepth) {
       vcoordSvg += `<text x="${ox + 48}" y="${oy + schH - 7}" text-anchor="middle" font-size="7.8" fill="#44403c">(0 bytes stored)</text>`;
     }
     vcoordSvg += `<rect x="${ox}" y="${oy}" width="${schW}" height="${schH}" fill="none" stroke="#334155" stroke-width="1.1"/>`;
-    vcoordSvg += `<text x="${ox + 5}" y="${oy + 11}" font-size="8" fill="#1e293b">Shallow Shelf</text>`;
-    vcoordSvg += `<text x="${ox + schW - 5}" y="${oy + 11}" text-anchor="end" font-size="8" fill="#1e293b">Deep Canyon / Abyss</text>`;
+    vcoordSvg += `<text x="${ox + 2}" y="${oy + schH + 12}" font-size="8" font-weight="600" fill="#1e293b">← Shallow Shelf</text>`;
+    vcoordSvg += `<text x="${ox + schW - 2}" y="${oy + schH + 12}" text-anchor="end" font-size="8" font-weight="600" fill="#1e293b">Deep Canyon / Abyss →</text>`;
   });
 
   const svg0a = `<?xml version="1.0" encoding="UTF-8"?>
@@ -263,11 +263,24 @@ function bathyColor(depth, maxDepth) {
       <rect width="8" height="8" fill="#d6d3d1"/>
       <line x1="0" y1="0" x2="0" y2="8" stroke="#78716c" stroke-width="1.4"/>
     </pattern>
+    <linearGradient id="bathyBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="rgb(196,238,245)"/>
+      <stop offset="25%" stop-color="rgb(92,194,214)"/>
+      <stop offset="55%" stop-color="rgb(29,118,178)"/>
+      <stop offset="82%" stop-color="rgb(16,62,128)"/>
+      <stop offset="100%" stop-color="rgb(9,24,68)"/>
+    </linearGradient>
   </defs>
   <text x="${W / 2}" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">Iberian Steep-Margin Domains (Real Bathymetry) and CSR Vertical Coordinate Discretizations</text>
   ${mapsSvg}
+  <!-- Normalized bathymetry depth colorbar -->
+  <rect x="270" y="256" width="16" height="10" fill="#b8b29e" stroke="#475569" stroke-width="0.7"/>
+  <text x="291" y="264" font-size="8.4" fill="#334155">Land</text>
+  <text x="338" y="264" text-anchor="end" font-size="8.4" fill="#334155">0 m</text>
+  <rect x="344" y="256" width="210" height="10" fill="url(#bathyBar)" stroke="#475569" stroke-width="0.7"/>
+  <text x="560" y="264" font-size="8.4" fill="#334155">H_max (normalized per panel: 337 / 930 / 1,500 m)</text>
   ${vcoordSvg}
-  <text x="${W / 2}" y="${H - 12}" text-anchor="middle" font-size="9.2" fill="#475569">Top: Real bathymetry grids (beige = land, light cyan = shallow shelf, deep navy = abyssal floor). Bottom: σ vs. lopped z-level vs. MOHID hybrid sigma_top.</text>
+  <text x="${W / 2}" y="${H - 8}" text-anchor="middle" font-size="9" fill="#475569">Top: Real bathymetry grids (C-grid overlay). Bottom: σ vs. lopped z-level (hFacMin = 0.25) vs. MOHID hybrid sigma_top.</text>
 </svg>
 `;
   fs.writeFileSync(path.join(outDir, 'fig0_iberian_bathymetry_vcoords.svg'), svg0a, 'utf8');
