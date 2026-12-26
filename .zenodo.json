@@ -4,7 +4,8 @@
   "description": "Open-source, zero-install browser-native geophysical fluid dynamics laboratory compiled from Rust to deterministic WebAssembly (WASM) with optional WebGPU (WGSL f32) 2D shallow-water acceleration. Unifies 2D SWE, 3D multi-coordinate baroclinic oceanography (sigma, lopped z-level, MOHID hybrid sigma-top, UNESCO-1983 EOS, exact Winters 1995 RPE/APE energetics), spherical cubed-sphere (C_N x 6) planetary 2D/3D GCM/OGCM, online EnKF, and exact discrete adjoint.",
   "creators": [
     {
-      "name": "Riflet, Guillaume"
+      "name": "Riflet, Guillaume",
+      "orcid": "0000-0002-5111-8100"
     }
   ],
   "license": "GPL-2.0-or-later",
