@@ -15,16 +15,104 @@ interface HeadToHeadRow {
   gridN: number;
   gridLabel: string;
   steps: number;
+  replicates: number;
   wasmF64StepsPerSec: number;
   wasmF64Mcells: number;
+  cpuF64StepsPerSec: number;
+  cpuF64Mcells: number;
   cpuF32StepsPerSec: number;
   cpuF32Mcells: number;
   webgpuStepsPerSec: number | null;
   webgpuMcells: number | null;
   speedupVsWasm: number | null;
+  speedupVsCpuF32: number | null;
+  speedupVsCpuF64: number | null;
+  l2RelEtaGpuVsF64: number | null;
 }
 
 const GRID_SIZES = [128, 256, 512, 1024] as const;
+
+function median(vals: number[]): number {
+  const s = [...vals].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[m] : 0.5 * (s[m - 1] + s[m]);
+}
+
+function runSameKernelCpuF64(cfg: SweComputeConfig, steps: number): {
+  eta: Float64Array;
+  stepsPerSec: number;
+  mcellsPerSec: number;
+} {
+  const { nx, ny, dx, dy, dt, g, f0, drag, nu, depth0 } = cfg;
+  const n = nx * ny;
+  const eta = new Float64Array(n);
+  const etaNext = new Float64Array(n);
+  const u = new Float64Array(n);
+  const uNext = new Float64Array(n);
+  const v = new Float64Array(n);
+  const vNext = new Float64Array(n);
+  const cx = 0.5 * nx;
+  const cy = 0.5 * ny;
+  const sig2 = Math.pow(Math.min(nx, ny) * 0.08, 2);
+  for (let j = 1; j < ny - 1; j += 1) {
+    for (let i = 1; i < nx - 1; i += 1) {
+      const d2 = (i - cx) * (i - cx) + (j - cy) * (j - cy);
+      eta[j * nx + i] = 0.8 * Math.exp(-d2 / (2 * sig2));
+    }
+  }
+  const invDx = 1 / dx;
+  const invDy = 1 / dy;
+  const invDx2 = invDx * invDx;
+  const invDy2 = invDy * invDy;
+  const damp = Math.max(0, 1 - dt * drag);
+  const stepOnce = () => {
+    for (let j = 1; j < ny - 1; j += 1) {
+      const row = j * nx;
+      for (let i = 1; i < nx - 1; i += 1) {
+        const idx = row + i;
+        const dEtaDx = (eta[idx + 1] - eta[idx]) * invDx;
+        const dEtaDy = (eta[idx + nx] - eta[idx]) * invDy;
+        const vBar = 0.25 * (v[idx] + v[idx + 1] + v[idx - nx] + v[idx - nx + 1]);
+        const uBar = 0.25 * (u[idx] + u[idx - 1] + u[idx + nx] + u[idx + nx - 1]);
+        const lapU = (u[idx - 1] + u[idx + 1] - 2 * u[idx]) * invDx2 + (u[idx - nx] + u[idx + nx] - 2 * u[idx]) * invDy2;
+        const lapV = (v[idx - 1] + v[idx + 1] - 2 * v[idx]) * invDx2 + (v[idx - nx] + v[idx + nx] - 2 * v[idx]) * invDy2;
+        uNext[idx] = damp * u[idx] + dt * (-g * dEtaDx + f0 * vBar + nu * lapU);
+        vNext[idx] = damp * v[idx] + dt * (-g * dEtaDy - f0 * uBar + nu * lapV);
+      }
+    }
+    for (let j = 1; j < ny - 1; j += 1) {
+      const row = j * nx;
+      for (let i = 1; i < nx - 1; i += 1) {
+        const idx = row + i;
+        const hTot = Math.max(0.5, depth0 + eta[idx]);
+        const div = (uNext[idx] - uNext[idx - 1]) * invDx + (vNext[idx] - vNext[idx - nx]) * invDy;
+        etaNext[idx] = eta[idx] - dt * hTot * div;
+      }
+    }
+    u.set(uNext);
+    v.set(vNext);
+    eta.set(etaNext);
+  };
+  stepOnce();
+  stepOnce();
+  const t0 = performance.now();
+  for (let s = 0; s < steps; s += 1) stepOnce();
+  const ms = Math.max(0.05, performance.now() - t0);
+  const stepsPerSec = (steps / ms) * 1000;
+  return { eta, stepsPerSec, mcellsPerSec: (stepsPerSec * n) / 1e6 };
+}
+
+function l2RelEta(a: Float32Array, b: Float64Array): number {
+  let num = 0;
+  let den = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i += 1) {
+    const d = a[i] - b[i];
+    num += d * d;
+    den += b[i] * b[i];
+  }
+  return den > 1e-24 ? Math.sqrt(num / den) : Math.sqrt(num);
+}
 
 function makeComputeConfig(n: number): SweComputeConfig {
   const dx = 160000 / n;
@@ -71,60 +159,102 @@ export function WebGpuComputeWorkspace() {
         wasmInitRef.current = true;
       }
       const rows: HeadToHeadRow[] = [];
+      const replicates = 3;
       for (const n of GRID_SIZES) {
-        const steps = n === 1024 ? 6 : n === 512 ? 12 : n === 256 ? 25 : 60;
+        const wasmSteps = n === 1024 ? 10 : n === 512 ? 20 : n === 256 ? 40 : 100;
+        const gpuSteps = n === 1024 ? 100 : n === 512 ? 200 : n === 256 ? 300 : 400;
         const cfg = makeComputeConfig(n);
 
-        // 1. Rust/WASM (f64) ShelEngine
+        // 1. Full Nonlinear Rust/WASM (f64) ShelEngine (median of replicates)
         const base = createDefaultScenario();
         const sc = {
           ...base,
           id: `bench-${n}`,
           grid: { nx: n, ny: n, dx: cfg.dx, dy: cfg.dy, xOrigin: 0, yOrigin: 0 },
-          time: { dt: cfg.dt, numSteps: steps + 10, asselinNu: 0, integrator: 'forward_backward' as const },
+          time: { dt: cfg.dt, numSteps: wasmSteps + 10, asselinNu: 0, integrator: 'forward_backward' as const },
           bathymetry: { preset: 'flat' as const, params: { depth0: 100 } },
           initialElevation: { preset: 'gaussian' as const, params: { amp: 0.5, sigma: 12000 } },
         };
-        const wasmEng = new ShelEngine(JSON.stringify(sc));
-        wasmEng.step_n(2); // warmup
-        const tw0 = performance.now();
-        wasmEng.step_n(steps);
-        const twMs = Math.max(0.05, performance.now() - tw0);
-        wasmEng.free();
-        const wasmF64StepsPerSec = (steps / twMs) * 1000;
+        const wasmSpsRuns: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          const wasmEng = new ShelEngine(JSON.stringify(sc));
+          wasmEng.step_n(2);
+          const tw0 = performance.now();
+          wasmEng.step_n(wasmSteps);
+          const twMs = Math.max(0.05, performance.now() - tw0);
+          wasmEng.free();
+          wasmSpsRuns.push((wasmSteps / twMs) * 1000);
+        }
+        const wasmF64StepsPerSec = median(wasmSpsRuns);
         const wasmF64Mcells = (wasmF64StepsPerSec * n * n) / 1e6;
 
-        // 2. JS Typed-Array CPU (f32)
-        const cpuEng = await HybridSweComputeEngine.create(cfg, false);
-        await cpuEng.stepN(2); // warmup
-        const cpuStats = await cpuEng.stepN(steps);
-        cpuEng.dispose();
+        // 2. Same-Kernel CPU (f64) reference + accuracy oracle
+        const cpuF64Ref = runSameKernelCpuF64(cfg, gpuSteps);
+        const cpuF64StepsPerSec = cpuF64Ref.stepsPerSec;
+        const cpuF64Mcells = cpuF64Ref.mcellsPerSec;
 
-        // 3. WebGPU Compute (f32) — only when hardware WebGPU is actually available
+        // 3. Same-Kernel JS Typed-Array CPU (f32)
+        const cpuSpsRuns: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          const cpuEng = await HybridSweComputeEngine.create(cfg, false);
+          await cpuEng.stepN(2);
+          const cs = await cpuEng.stepN(wasmSteps * 2);
+          cpuEng.dispose();
+          cpuSpsRuns.push(cs.stepsPerSec);
+        }
+        const cpuF32StepsPerSec = median(cpuSpsRuns);
+        const cpuF32Mcells = (cpuF32StepsPerSec * n * n) / 1e6;
+
+        // 4. Hardware WebGPU Compute (WGSL f32, long window + L2_rel(eta) parity vs CPU f64)
         let webgpuStepsPerSec: number | null = null;
         let webgpuMcells: number | null = null;
         let speedupVsWasm: number | null = null;
-        const gpuEng = await HybridSweComputeEngine.create(cfg, true);
-        if (gpuEng.backend === 'webgpu') {
-          await gpuEng.stepN(2); // warmup
-          const gpuStats = await gpuEng.stepN(steps);
-          webgpuStepsPerSec = gpuStats.stepsPerSec;
-          webgpuMcells = gpuStats.mcellsPerSec;
-          speedupVsWasm = gpuStats.stepsPerSec / Math.max(1e-6, wasmF64StepsPerSec);
+        let speedupVsCpuF32: number | null = null;
+        let speedupVsCpuF64: number | null = null;
+        let l2RelEtaGpuVsF64: number | null = null;
+        const gpuProbe = await HybridSweComputeEngine.create(cfg, true);
+        if (gpuProbe.backend === 'webgpu') {
+          // Parity run (exact same 2 + gpuSteps as cpuF64Ref)
+          await gpuProbe.stepN(2);
+          await gpuProbe.stepN(gpuSteps);
+          l2RelEtaGpuVsF64 = l2RelEta(gpuProbe.eta, cpuF64Ref.eta);
+          gpuProbe.dispose();
+
+          // Timed replicates (with 20-step warmup)
+          const gpuSpsRuns: number[] = [];
+          for (let rep = 0; rep < replicates; rep += 1) {
+            const gpuEng = await HybridSweComputeEngine.create(cfg, true);
+            await gpuEng.stepN(20);
+            const gs = await gpuEng.stepN(gpuSteps);
+            gpuEng.dispose();
+            gpuSpsRuns.push(gs.stepsPerSec);
+          }
+          webgpuStepsPerSec = median(gpuSpsRuns);
+          webgpuMcells = (webgpuStepsPerSec * n * n) / 1e6;
+          speedupVsWasm = webgpuStepsPerSec / Math.max(1e-6, wasmF64StepsPerSec);
+          speedupVsCpuF32 = webgpuStepsPerSec / Math.max(1e-6, cpuF32StepsPerSec);
+          speedupVsCpuF64 = webgpuStepsPerSec / Math.max(1e-6, cpuF64StepsPerSec);
+        } else {
+          gpuProbe.dispose();
         }
-        gpuEng.dispose();
 
         rows.push({
           gridN: n,
           gridLabel: `${n}×${n}`,
-          steps,
+          steps: gpuSteps,
+          replicates,
           wasmF64StepsPerSec,
           wasmF64Mcells,
-          cpuF32StepsPerSec: cpuStats.stepsPerSec,
-          cpuF32Mcells: cpuStats.mcellsPerSec,
+          cpuF64StepsPerSec,
+          cpuF64Mcells,
+          cpuF32StepsPerSec,
+          cpuF32Mcells,
           webgpuStepsPerSec,
           webgpuMcells,
           speedupVsWasm,
+          speedupVsCpuF32,
+          speedupVsCpuF64,
+          l2RelEtaGpuVsF64,
         });
       }
       setBenchRows(rows);
@@ -144,13 +274,19 @@ export function WebGpuComputeWorkspace() {
       'grid_label',
       'cells',
       'steps',
+      'replicates',
       'wasm_f64_steps_s',
       'wasm_f64_mcells_s',
+      'cpu_f64_steps_s',
+      'cpu_f64_mcells_s',
       'cpu_f32_steps_s',
       'cpu_f32_mcells_s',
       'webgpu_f32_steps_s',
       'webgpu_f32_mcells_s',
-      'speedup_gpu_vs_wasm',
+      'speedup_gpu_vs_wasm_f64',
+      'speedup_gpu_vs_cpu_f32',
+      'speedup_gpu_vs_cpu_f64',
+      'l2_rel_eta_gpu_vs_f64',
       'adapter_vendor',
       'adapter_arch',
       'adapter_name',
@@ -161,13 +297,19 @@ export function WebGpuComputeWorkspace() {
         r.gridLabel,
         r.gridN * r.gridN,
         r.steps,
+        r.replicates,
         r.wasmF64StepsPerSec.toFixed(3),
         r.wasmF64Mcells.toFixed(4),
+        r.cpuF64StepsPerSec.toFixed(3),
+        r.cpuF64Mcells.toFixed(4),
         r.cpuF32StepsPerSec.toFixed(3),
         r.cpuF32Mcells.toFixed(4),
         r.webgpuStepsPerSec !== null ? r.webgpuStepsPerSec.toFixed(3) : '',
         r.webgpuMcells !== null ? r.webgpuMcells.toFixed(4) : '',
         r.speedupVsWasm !== null ? r.speedupVsWasm.toFixed(3) : '',
+        r.speedupVsCpuF32 !== null ? r.speedupVsCpuF32.toFixed(3) : '',
+        r.speedupVsCpuF64 !== null ? r.speedupVsCpuF64.toFixed(3) : '',
+        r.l2RelEtaGpuVsF64 !== null ? r.l2RelEtaGpuVsF64.toExponential(4) : '',
         `"${vendor}"`,
         `"${arch}"`,
         `"${adapter}"`,

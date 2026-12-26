@@ -10,17 +10,23 @@
  *   - docs/paper/tables/paper_tables.md
  */
 import { describe, expect, it } from 'vitest';
-import { initSync, ShelEngine, type InitOutput } from '../../wasm-pkg/shel_wasm_engine.js';
+import {
+  DataAssimilationLab,
+  initSync,
+  ShelEngine,
+  type InitOutput,
+} from '../../wasm-pkg/shel_wasm_engine.js';
 import { PLANETARY_FLAGSHIP_PRESETS } from '../planetary';
 import {
   buildLiveRealOceanScenario,
   LIVE_OCEAN_SITES,
 } from '../bathy-import/liveOceanCoupler';
 import { BUILT_IN_DUEL_PRESETS, cloneScenarioConfig } from '../twin-diff/duelPresets';
-import type {
-  Planetary3DTelemetrySummary,
-  PlanetaryTelemetrySummary,
-  ScenarioConfig,
+import {
+  createDefaultScenario,
+  type Planetary3DTelemetrySummary,
+  type PlanetaryTelemetrySummary,
+  type ScenarioConfig,
 } from '../../contracts';
 
 const ENABLED = Boolean(
@@ -321,6 +327,67 @@ describe.skipIf(!ENABLED)('SHEL Track 1 + Track 2 Headless Paper Benchmark Suite
         resF32.ok && resF64.ok ? 'PASS' : 'FAIL',
       ]);
 
+      // A5. Exact Discrete Adjoint Dot-Product Verification (<M dx, y> = <dx, M^T y>)
+      {
+        const daSc = createDefaultScenario();
+        daSc.grid = { nx: 48, ny: 48, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 };
+        daSc.time = { dt: 20, numSteps: 200, asselinNu: 0, integrator: 'rk2_heun' };
+        const daLab = new DataAssimilationLab(JSON.stringify(daSc), '');
+        const t0 = performance.now();
+        const adj = JSON.parse(daLab.run_surge_adjoint_json(24, 24, 40)) as Record<string, number>;
+        const wallMs = performance.now() - t0;
+        daLab.free();
+        const dotErr = adj.dotProductRelErr ?? adj.dot_product_rel_err ?? 0;
+        const peakSens = adj.peakSensitivity ?? adj.peak_sensitivity ?? 0;
+        t2Rows.push([
+          'adjoint_dot_product_test',
+          'inverse_adjoint',
+          '48x48',
+          40,
+          Number(wallMs.toFixed(1)),
+          Number((wallMs / 40).toFixed(3)),
+          'dot_product_rel_err',
+          dotErr.toExponential(3),
+          'peak_sensitivity',
+          peakSens.toExponential(3),
+          dotErr < 1e-12 ? 'PASS' : 'FAIL',
+        ]);
+      }
+
+      // A6. Online Stochastic EnKF Twin-Experiment (Gaspari-Cohn Localization)
+      {
+        const daSc = createDefaultScenario();
+        daSc.grid = { nx: 48, ny: 48, dx: 2000, dy: 2000, xOrigin: 0, yOrigin: 0 };
+        daSc.time = { dt: 20, numSteps: 200, asselinNu: 0, integrator: 'rk2_heun' };
+        const daLab = new DataAssimilationLab(JSON.stringify(daSc), '');
+        const t0 = performance.now();
+        for (let cyc = 0; cyc < 4; cyc += 1) {
+          daLab.step_n(15);
+          daLab.assimilate_now();
+        }
+        const wallMs = performance.now() - t0;
+        const enkfTel = JSON.parse(daLab.telemetry_json()) as Record<string, number>;
+        daLab.free();
+        const rmseRed =
+          enkfTel.errorReductionPct ??
+          enkfTel.error_reduction_pct ??
+          0;
+        const enkfRmse = enkfTel.rmseEnkfEta ?? enkfTel.rmse_enkf_eta ?? 0;
+        t2Rows.push([
+          'enkf_twin_assimilation',
+          'data_assimilation',
+          '48x48',
+          60,
+          Number(wallMs.toFixed(1)),
+          Number((wallMs / 60).toFixed(3)),
+          'rmse_reduction_pct',
+          Number(rmseRed.toFixed(2)),
+          'enkf_rmse_m',
+          enkfRmse.toExponential(3),
+          Number.isFinite(enkfRmse) && rmseRed > 0 ? 'PASS' : 'FAIL',
+        ]);
+      }
+
       // =========================================================================
       // PART B: TRACK 1 — REAL IBERIAN STEEP-MARGIN FACTORIAL MATRIX
       // (Tagus Estuary, Strait of Gibraltar, Nazaré Canyon × 3 vcoords × 2 prec × 2 adv)
@@ -403,6 +470,91 @@ describe.skipIf(!ENABLED)('SHEL Track 1 + Track 2 Headless Paper Benchmark Suite
         }
       }
 
+      // =========================================================================
+      // PART C: TRACK 1 — CLOSED-BASIN ZERO-DIFFUSIVITY HPGE ON REAL IBERIAN BATHYMETRY
+      // (Strict f64, horizontal rho=rho(z), zero forcing, zero explicit kv -> exact ΔRPE >= 0)
+      // =========================================================================
+      const hpgeHeaders = [
+        'site',
+        'vcoord_mode',
+        'grid',
+        'dt_s',
+        'steps',
+        'ms_per_step',
+        'spurious_max_spd3d_ms',
+        'delta_rpe_j',
+        'm_num_w',
+        'stable',
+      ];
+      const hpgeRows: Array<Array<string | number | boolean>> = [];
+      const hpgeModes: Array<{
+        label: string;
+        vcoord: 'sigma' | 'cartesian' | 'sigma_top';
+        cubicSplinePg: boolean;
+      }> = [
+        { label: 'sigma_linear_pg', vcoord: 'sigma', cubicSplinePg: false },
+        { label: 'sigma_cubic_spline_pg', vcoord: 'sigma', cubicSplinePg: true },
+        { label: 'cartesian_zlevel', vcoord: 'cartesian', cubicSplinePg: true },
+        { label: 'mohid_sigma_top', vcoord: 'sigma_top', cubicSplinePg: true },
+      ];
+
+      for (const site of LIVE_OCEAN_SITES) {
+        for (const mode of hpgeModes) {
+          const { scenario } = await buildLiveRealOceanScenario(site, localFetch as typeof fetch, {
+            mode: '3d_baroclinic',
+            verticalGridKind: mode.vcoord,
+            precisionMode: 'strict_f64',
+            advectionOrder3d: 3,
+          });
+          // Strictly closed, unforced, resting horizontally stratified ocean (rho = rho(z))
+          for (const sideKey of ['north', 'south', 'east', 'west'] as const) {
+            const curSide = scenario.boundaryConditions.sides[sideKey];
+            scenario.boundaryConditions.sides[sideKey] = {
+              ...curSide,
+              kind: 'closed_freeslip',
+              sponge: { ...curSide.sponge, enabled: false },
+            };
+          }
+          scenario.physics.wind.enabled = false;
+          scenario.physics.wind.uWind = 0;
+          scenario.physics.wind.vWind = 0;
+          if (scenario.stage2) {
+            scenario.stage2.cubicSplinePg = mode.cubicSplinePg;
+            scenario.stage2.verticalMixing = {
+              scheme: 'constant',
+              nuV0: 1e-4,
+              kvBg: 0.0,
+              implicitThomasVertical: true,
+            };
+            scenario.stage2.baroclinic3D = {
+              ...scenario.stage2.baroclinic3D!,
+              initial3dPreset: 'taylor_column',
+              initialTempC: 14.0,
+              tempStratDeltaC: 8.0,
+              initialSaltPsu: 35.5,
+              saltStratDeltaPsu: 0.0,
+              horizontalDiffusivityK: 0.0,
+              solarIrradianceWM2: 0.0,
+              surfaceHeatFluxWM2: 0.0,
+              coareHeatFlux: false,
+            };
+          }
+          const res = run3DScenario(scenario, 100, wasm);
+          hpgeRows.push([
+            site.tileId,
+            mode.label,
+            `${scenario.grid.nx}x${scenario.grid.ny}x${scenario.stage2!.verticalGrid!.nz}`,
+            scenario.time.dt,
+            100,
+            Number(res.msPerStep.toFixed(3)),
+            res.maxSpd3d.toExponential(3),
+            res.deltaRpeJ.toExponential(3),
+            res.mNumW.toExponential(3),
+            res.ok && Number.isFinite(res.deltaRpeJ),
+          ]);
+        }
+      }
+
       // Write CSV datasets
       fs.writeFileSync(
         new URL('track2_verification_ladder.csv', dataDir),
@@ -412,6 +564,11 @@ describe.skipIf(!ENABLED)('SHEL Track 1 + Track 2 Headless Paper Benchmark Suite
       fs.writeFileSync(
         new URL('track1_steep_margin_matrix.csv', dataDir),
         toCsv(t1Headers, t1Rows),
+        'utf8',
+      );
+      fs.writeFileSync(
+        new URL('track1_closed_hpge_iberian.csv', dataDir),
+        toCsv(hpgeHeaders, hpgeRows),
         'utf8',
       );
 

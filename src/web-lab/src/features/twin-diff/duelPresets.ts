@@ -532,7 +532,7 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
       precisionMode: 'mixed_f64_f32' | 'strict_f64';
       advectionOrder3d: 1 | 2 | 3 | 5;
       cubicSplinePg?: boolean;
-      initial3dPreset: 'lock_exchange' | 'stratified_linear' | 'salt_wedge';
+      initial3dPreset: 'lock_exchange' | 'stratified_linear' | 'salt_wedge' | 'taylor_column';
       initialTempC?: number;
       tempStratDeltaC?: number;
       initialSaltPsu?: number;
@@ -636,7 +636,7 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
       precisionMode: 'strict_f64',
       advectionOrder3d: 3,
       cubicSplinePg: true,
-      initial3dPreset: 'stratified_linear',
+      initial3dPreset: 'taylor_column',
       initialTempC: 14.0,
       tempStratDeltaC: 8.0,
       initialSaltPsu: 35.0,

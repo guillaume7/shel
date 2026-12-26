@@ -356,7 +356,61 @@ describe.skipIf(!ENABLED)('S_32 & Q_RPE Precision-Fidelity Validation Sweep', ()
       const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n') + '\n';
       fs.writeFileSync(new URL('rpe_precision_sweep.csv', dataDir), csv, 'utf8');
       expect(rows).toHaveLength(14);
+
+      // Multi-N_steps scaling validation sweep (tests sqrt(N_steps) vs ULP stagnation!)
+      const nStepsList = [40, 80, 160, 320, 640];
+      const nStepsHeaders = [
+        'case_id',
+        'h_max_m',
+        'steps',
+        'q_rpe_ratio',
+        'drpe_f64_j',
+        'drpe_f32_j',
+        'rel_err_drpe',
+        'l2_rel_salt',
+        'l2_rel_spd',
+      ];
+      const nStepsRows: Array<Array<string | number>> = [];
+      const nStepsTargets = cases.filter(
+        (c) => c.id === 'ideal_linear_200m' || c.id === 'tagus-estuary-shelf_cartesian',
+      );
+      for (const c of nStepsTargets) {
+        for (const nSt of nStepsList) {
+          const cfg64 = cloneScenarioConfig(c.cfg);
+          cfg64.stage2!.precisionMode = 'strict_f64';
+          const cfg32 = cloneScenarioConfig(c.cfg);
+          cfg32.stage2!.precisionMode = 'mixed_f64_f32';
+          const r64 = runSingle(cfg64, nSt, wasm);
+          const r32 = runSingle(cfg32, nSt, wasm);
+          const deltaRho32 = EPS_F32 * r64.rhoScale;
+          const qRpe =
+            (G * deltaRho32 * r64.volM3 * c.hMaxM * Math.sqrt(nSt)) /
+            Math.max(Math.abs(r64.deltaRpeJ), 1.0);
+          const relErrDrpe =
+            Math.abs(r32.deltaRpeJ - r64.deltaRpeJ) / Math.max(Math.abs(r64.deltaRpeJ), 1.0);
+          const l2Salt = l2Rel(r32.saltVol, r64.saltVol);
+          const l2Spd = l2Rel(r32.spdVol, r64.spdVol);
+          console.log(
+            `[N_steps ${c.id.padEnd(28)}] N=${String(nSt).padStart(3)} Q_RPE=${qRpe.toExponential(2)} relErr=${(relErrDrpe * 100).toFixed(3)}% l2_S=${l2Salt.toExponential(2)}`,
+          );
+          nStepsRows.push([
+            c.id,
+            c.hMaxM,
+            nSt,
+            qRpe.toExponential(3),
+            r64.deltaRpeJ.toExponential(3),
+            r32.deltaRpeJ.toExponential(3),
+            relErrDrpe.toExponential(3),
+            l2Salt.toExponential(3),
+            l2Spd.toExponential(3),
+          ]);
+        }
+      }
+      const nStepsCsv =
+        [nStepsHeaders.join(','), ...nStepsRows.map((r) => r.join(','))].join('\n') + '\n';
+      fs.writeFileSync(new URL('rpe_nsteps_sweep.csv', dataDir), nStepsCsv, 'utf8');
+      expect(nStepsRows).toHaveLength(10);
     },
-    120_000,
+    240_000,
   );
 });
