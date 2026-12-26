@@ -121,7 +121,7 @@ const t1 = parseCsv(path.join(dataDir, 'track1_steep_margin_matrix.csv'));
       (r) =>
         r.site === siteId &&
         r.vcoord === vcoord &&
-        r.precision === 'mixed_f64_f32' &&
+        r.precision === 'strict_f64' &&
         r.adv_order === '3',
     );
 
@@ -173,7 +173,7 @@ const t1 = parseCsv(path.join(dataDir, 'track1_steep_margin_matrix.csv'));
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, Arial, Helvetica, sans-serif">
   <rect width="${W}" height="${H}" fill="#ffffff"/>
-  <text x="${W / 2}" y="24" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">Figure 2 — Vertical Coordinate Trade-offs on Real Iberian Steep Margins (U3, mixed f64/f32)</text>
+  <text x="${W / 2}" y="24" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">Figure 2 — Vertical Coordinate Trade-offs on Real Iberian Steep Margins (U3, strict f64 oracle)</text>
   ${drawGrouped(62, 68, 240, 235, '(a) CSR Step Runtime', 'ms / step', (r) => Number(r?.ms_per_step ?? 0), (v) => v.toFixed(1))}
   ${drawGrouped(368, 68, 240, 235, '(b) Peak 3D Speed', 'max |u₃D| (m/s)', (r) => Number(r?.max_spd_3d_ms ?? 0), (v) => v.toFixed(3))}
   ${drawGrouped(676, 68, 240, 235, '(c) Mixing Magnitude |ΔRPE|', '|ΔRPE| (GJ)', (r) => Math.abs(Number(r?.delta_rpe_j ?? 0)) / 1e9, (v) => v.toFixed(0))}
