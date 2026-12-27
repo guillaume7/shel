@@ -134,6 +134,7 @@ To guarantee exact bit-for-bit reproducibility for manuscripts under review whil
 
 | Track | Focus | Protected Branch & Tag | Archival Reference |
 |-------|-------|------------------------|--------------------|
+| **Track 1 (Ocean Modelling)** | 3D baroclinic vertical-coordinate HPGE intercomparison ($\sigma$, lopped $z$, MOHID hybrid $\sigma$-top) & 14-regime mixed-precision $Q_{\mathrm{RPE}}$ threshold | `v5.4.1` (`8871710`, shared with `protected/track2-gmd`) | Zenodo DOI [`10.5281/zenodo.25645140`](https://doi.org/10.5281/zenodo.25645140) · `npm run benchmark:paper` & `npm run benchmark:rpe-precision` |
 | **Track 2 (GMD)** | SHEL v5.4 browser-native Rust/WASM + WebGPU GFD architecture & multi-coordinate ocean core | `protected/track2-gmd` · `v5.4.1-track2-gmd` (`8871710`) | Zenodo DOI [`10.5281/zenodo.25645140`](https://doi.org/10.5281/zenodo.25645140) |
 | **Track 3 (CPC)** | Pure-`f32` precision cure (1D vertical BG-split + Knuth TwoSum PCG32 SR) & 3D WebGPU WGSL core | `protected/track3-comphy` · `v6.0.0-track3-comphy` (`ff02c35`) | Reproducible via `npm run benchmark:track3-cure` |
 | **Track 4 (JCP)** | 4th-order skew-symmetric Kronecker Coriolis + Beckers Vandermonde advection & anisotropy benchmarks | `protected/track4-jcp` · `v6.1.0-track4-jcp` (`1c87e3c`) | Reproducible via `cargo test --test track4_coriolis4_tests` |
