@@ -1116,6 +1116,69 @@ export function createShelLabBridge(
     },
   });
 
+  registerHandle({
+    name: 'scenario.setRigidLid3d',
+    category: 'scenario',
+    description:
+      'Toggle 3D baroclinic rigid-lid mode ON (barotropicCoupling = false, 2D divergence-free transport projection for rotating-tank vortices) or OFF (barotropicCoupling = true, coupled free-surface elevation).',
+    mutatesState: true,
+    parameters: {
+      type: 'object',
+      required: ['enabled'],
+      additionalProperties: false,
+      properties: {
+        enabled: {
+          type: 'boolean',
+          description: 'true = Rigid Lid ON (barotropicCoupling: false); false = Free Surface coupled (barotropicCoupling: true).',
+        },
+        enableStage2IfNeeded: {
+          type: 'boolean',
+          description: 'Optional: if true, initializes a default Stage 2 3D config when the current scenario is 2D.',
+        },
+      },
+    },
+    execute: (args) => {
+      const enabled = Boolean(args.enabled);
+      const enableStage2IfNeeded = Boolean(args.enableStage2IfNeeded);
+      const prev = adapter.getScenario();
+
+      if (!prev.stage2?.enabled && !enableStage2IfNeeded) {
+        return {
+          ok: false,
+          error:
+            'Current scenario does not have 3D Stage 2 enabled. Load a 3D baroclinic preset first or pass enableStage2IfNeeded: true.',
+        };
+      }
+
+      const prevStage2 = prev.stage2 ?? {
+        enabled: true,
+        precisionMode: 'strict_f64' as const,
+        verticalGrid: { kind: 'sigma' as const, nz: 20, domainDepthM: 20 },
+        verticalMixing: { scheme: 'constant' as const, nuV0: 0, nuVMax: 0, kvBg: 0, implicitThomasVertical: true },
+        barotropicCoupling: !enabled,
+      };
+
+      const next: ScenarioConfig = {
+        ...prev,
+        stage2: {
+          ...prevStage2,
+          enabled: true,
+          barotropicCoupling: !enabled,
+        },
+      };
+
+      adapter.setScenario(next);
+      return {
+        ok: true,
+        data: {
+          rigidLid: enabled,
+          barotropicCoupling: !enabled,
+          mode: enabled ? 'rigid_lid' : 'free_surface',
+        },
+      };
+    },
+  });
+
   // =========================================================================
   // 3. Simulation Execution Handles (6)
   // =========================================================================

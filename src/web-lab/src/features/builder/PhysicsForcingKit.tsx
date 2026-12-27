@@ -682,6 +682,49 @@ export function PhysicsForcingKit({
               </p>
             </div>
 
+            {/* 3D Baroclinic Surface Lid Mode (Free Surface vs. Rigid Lid) */}
+            <div className="space-y-1.5 border-t border-cyan-500/20 pt-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-200">3D Surface Lid Mode</span>
+                <span className="font-mono text-[10px] text-emerald-300">
+                  {s2.barotropicCoupling === false
+                    ? 'Rigid Lid (∂η/∂t = 0, 2D div-free projection)'
+                    : 'Free Surface (Coupled 2D/3D barotropic)'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-shel-handle="builder.stage2-rigid-lid-off"
+                  onClick={() => updateStage2({ barotropicCoupling: true })}
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    s2.barotropicCoupling !== false
+                      ? 'border-cyan-400 bg-cyan-500/25 text-white shadow-sm'
+                      : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  Free Surface (Coupled)
+                </button>
+                <button
+                  type="button"
+                  data-shel-handle="builder.stage2-rigid-lid-on"
+                  onClick={() => updateStage2({ barotropicCoupling: false })}
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    s2.barotropicCoupling === false
+                      ? 'border-emerald-400 bg-emerald-500/25 text-white shadow-sm'
+                      : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  Rigid Lid (Rotating-Tank)
+                </button>
+              </div>
+              <p className="text-[10px] leading-relaxed text-slate-400">
+                {s2.barotropicCoupling === false
+                  ? 'Rigid-lid Boussinesq mode (barotropicCoupling = false): removes fast external gravity waves via 2D divergence-free transport projection, ideal for baroclinic vortices (Tartinville 1998, Verzicco 1997, Mahdinia 2017).'
+                  : 'Coupled free-surface mode (barotropicCoupling = true): evolves 2D surface elevation η(x, y, t) alongside 3D baroclinic currents for tides, storm surges, and internal tides.'}
+              </p>
+            </div>
+
             {/* 3D Momentum Advection & Explicit Diffusion Knobs */}
             <div className="grid grid-cols-1 gap-2 border-t border-cyan-500/20 pt-2 sm:grid-cols-3">
               <label className="flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-[11px] text-slate-200">
