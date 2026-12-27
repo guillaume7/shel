@@ -5,6 +5,7 @@ import {
   Compass,
   Cpu,
   Download,
+  FileSpreadsheet,
   GraduationCap,
   Grid3X3,
   Pencil,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ScenarioConfig } from '../../contracts';
 import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
+import { ExperimentSheetModal } from '../experiment-sheets';
 import {
   DIMENSION_FILTERS,
   listAtlasEntries,
@@ -72,6 +74,7 @@ export function ExperimentAtlasWorkspace({
   const [onlySaved, setOnlySaved] = useState(false);
   const [query, setQuery] = useState('');
   const [editingPreset, setEditingPreset] = useState<UserSavedPreset | null>(null);
+  const [sheetScenario, setSheetScenario] = useState<ScenarioConfig | null>(null);
   const [exportFlash, setExportFlash] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(() => {
     const match = entries.find((e) => e.id === activeScenarioId);
@@ -515,10 +518,20 @@ export function ExperimentAtlasWorkspace({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
+                  data-testid="atlas-setup-sheet-btn"
+                  onClick={() => setSheetScenario(selectedEntry.create())}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/35 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-900/50"
+                  title="Preview & export model-agnostic Experiment Setup Sheet (.md, .html, .tex, PDF)"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Setup Sheet
+                </button>
+                <button
+                  type="button"
                   data-testid="atlas-export-mohid-btn"
                   onClick={() => handleExportMohid(selectedEntry)}
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-900/50"
-                  title="Download this preset as a runnable MOHID Water project ZIP"
+                  title="Download this experiment as a runnable MOHID Water project ZIP"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {exportFlash ? exportFlash : 'Export MOHID .zip'}
@@ -561,6 +574,13 @@ export function ExperimentAtlasWorkspace({
           editingPreset={editingPreset}
           onSaved={(saved) => setSelectedId(saved.id)}
           onClose={() => setEditingPreset(null)}
+        />
+      )}
+      {sheetScenario && (
+        <ExperimentSheetModal
+          open={Boolean(sheetScenario)}
+          scenario={sheetScenario}
+          onClose={() => setSheetScenario(null)}
         />
       )}
     </div>

@@ -9,6 +9,7 @@ import {
   Download,
   FastForward,
   FileArchive,
+  FileSpreadsheet,
   Gauge,
   HelpCircle,
   Layers,
@@ -43,6 +44,7 @@ import {
   type PerturbToolSettings,
 } from '../drifters-perturb';
 import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
+import { ExperimentSheetModal } from '../experiment-sheets';
 import { Globe3DViewport, MeridionalSlicePanel, ZonalMeanPanel } from '../planetary';
 import { GfdTheoryBadge } from '../presets-gfd';
 import { ForceBalanceDrawer } from '../rhs-inspector';
@@ -158,6 +160,7 @@ export function TelemetryLabWorkspace({
   const [activeDrawer, setActiveDrawer] = useState<ActiveSideDrawer>('none');
   const [analysisMenuOpen, setAnalysisMenuOpen] = useState<boolean>(false);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+  const [sheetModalOpen, setSheetModalOpen] = useState<boolean>(false);
   const analysisMenuRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -1146,6 +1149,18 @@ export function TelemetryLabWorkspace({
                 </button>
                 <button
                   type="button"
+                  data-testid="live-export-setup-sheet-btn"
+                  onClick={() => {
+                    setSheetModalOpen(true);
+                    setExportMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-cyan-200 transition hover:bg-slate-800"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-cyan-400" />
+                  Setup Sheet (.md/.html/.tex/PDF)
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     handleExportJson();
                     setExportMenuOpen(false);
@@ -1562,6 +1577,11 @@ export function TelemetryLabWorkspace({
           trackLabFeatureUsed('snapshot_exported', { format: 'user_preset', use_case_id: saved.id });
         }}
         onClose={() => setSaveModalOpen(false)}
+      />
+      <ExperimentSheetModal
+        open={sheetModalOpen}
+        scenario={scenario}
+        onClose={() => setSheetModalOpen(false)}
       />
     </div>
   );

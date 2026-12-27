@@ -3,6 +3,7 @@ import {
   Check,
   Compass,
   Droplets,
+  FileSpreadsheet,
   Gauge,
   Layers,
   LayoutGrid,
@@ -15,6 +16,7 @@ import {
 import type { LexiconStencilLink, ScenarioConfig } from '../../contracts';
 import { labExtensionRegistry } from '../../app/labExtensionRegistry';
 import { TwoLayerBuilderKit } from '../baroclinic';
+import { ExperimentSheetModal } from '../experiment-sheets';
 import { SCENARIO_PRESETS } from './presets';
 import { BathymetryKit } from './BathymetryKit';
 import { CflGuardBanner } from './CflGuardBanner';
@@ -67,6 +69,7 @@ export function ModelBuilderWorkspace({
   const [activeTab, setActiveTab] = useState<BuilderTab>(initialTab);
   const [activeLayer, setActiveLayer] = useState<PreviewLayer>('bathymetry');
   const [activeTool, setActiveTool] = useState<SculptTool>('inspect');
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const depthField = useMemo(() => evaluateBathymetry(scenario), [scenario]);
   const etaField = useMemo(() => evaluateInitialElevation(scenario, depthField), [scenario, depthField]);
@@ -190,6 +193,16 @@ export function ModelBuilderWorkspace({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="builder-setup-sheet-btn"
+            onClick={() => setSheetOpen(true)}
+            title="Export model-agnostic Experiment Setup Sheet (.md, .html, .tex, PDF)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/35 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-900/50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-cyan-400" />
+            <span>Setup Sheet</span>
+          </button>
           {onShareScenario && (
             <button
               type="button"
@@ -380,6 +393,11 @@ export function ModelBuilderWorkspace({
           />
         </div>
       </div>
+      <ExperimentSheetModal
+        open={sheetOpen}
+        scenario={scenario}
+        onClose={() => setSheetOpen(false)}
+      />
     </div>
   );
 }

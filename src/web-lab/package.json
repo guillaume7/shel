@@ -13,6 +13,7 @@
     "benchmark:paper": "RUN_PAPER_BENCHMARK=1 vitest run src/features/benchmarks/paperBenchmark.test.ts",
     "benchmark:rpe-precision": "RUN_RPE_SWEEP=1 vitest run src/features/benchmarks/rpePrecisionSweep.test.ts",
     "benchmark:track3-cure": "RUN_TRACK3_CURE=1 vitest run src/features/benchmarks/track3PrecisionCure.test.ts",
+    "export:sheets": "node scripts/exportExperimentSheets.mjs",
     "paper:figures": "node ../../docs/paper/scripts/generate_figures.mjs"
   },
   "dependencies": {
