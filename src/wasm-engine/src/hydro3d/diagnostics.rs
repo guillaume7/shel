@@ -3,7 +3,7 @@
 use crate::config::ScenarioConfig;
 use crate::csr3d::BulkFloat;
 use crate::grid::Grid;
-use crate::rpe_ape::compute_3d_pe_rpe_ape;
+use crate::rpe_ape::compute_3d_pe_rpe_ape_with_bg;
 use super::{Core3D, Hydro3DColumnProfile, Hydro3DTelemetry};
 use super::numerics::CP_SEAWATER;
 
@@ -421,10 +421,11 @@ impl<B: BulkFloat> Core3D<B> {
         };
 
         let rpe_ape = if self.baroclinic_enabled {
-            compute_3d_pe_rpe_ape(
+            compute_3d_pe_rpe_ape_with_bg(
                 &self.csr,
                 &self.rho_prime,
                 self.rho_ref,
+                Some(&self.bg_profile),
                 eta,
                 h,
                 grid,
@@ -503,7 +504,7 @@ impl<B: BulkFloat> Core3D<B> {
     ///
     /// Returns `false` without allocating if `prop_id > 8` or `nz_max * ny * nx > 1_200_000`
     /// (protecting `wasm32` RAM on giant `512x512x30` benchmarks).
-    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, dst: &mut Vec<f32>) -> bool {
+    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, h: &[f64], eta: &[f64], dst: &mut Vec<f32>) -> bool {
         if prop_id > 8 {
             return false;
         }
@@ -586,21 +587,48 @@ impl<B: BulkFloat> Core3D<B> {
                         }
                         4 => {
                             if self.baroclinic_enabled {
-                                self.temp_ref + self.temp[off + k_loc].to_f64()
+                                let zk = if self.bg_profile.enabled {
+                                    let kb = self.csr.col_k_bot[it] as usize;
+                                    let mut dz_t = vec![0.0_f64; nz];
+                                    let mut zm_t = vec![0.0_f64; nz];
+                                    self.csr.column_dz_and_z((h[it] - eta[it]).max(1.0e-4), 0.0, nz, kb, &mut dz_t, &mut zm_t);
+                                    zm_t[k_loc]
+                                } else {
+                                    0.0
+                                };
+                                self.bg_profile.eval_t(zk) + self.temp[off + k_loc].to_f64()
                             } else {
                                 0.0
                             }
                         }
                         5 => {
                             if self.baroclinic_enabled {
-                                self.salt_ref + self.salt[off + k_loc].to_f64()
+                                let zk = if self.bg_profile.enabled {
+                                    let kb = self.csr.col_k_bot[it] as usize;
+                                    let mut dz_t = vec![0.0_f64; nz];
+                                    let mut zm_t = vec![0.0_f64; nz];
+                                    self.csr.column_dz_and_z((h[it] - eta[it]).max(1.0e-4), 0.0, nz, kb, &mut dz_t, &mut zm_t);
+                                    zm_t[k_loc]
+                                } else {
+                                    0.0
+                                };
+                                self.bg_profile.eval_s(zk) + self.salt[off + k_loc].to_f64()
                             } else {
                                 0.0
                             }
                         }
                         6 => {
                             if self.baroclinic_enabled {
-                                self.rho_prime[off + k_loc].to_f64()
+                                let zk = if self.bg_profile.enabled {
+                                    let kb = self.csr.col_k_bot[it] as usize;
+                                    let mut dz_t = vec![0.0_f64; nz];
+                                    let mut zm_t = vec![0.0_f64; nz];
+                                    self.csr.column_dz_and_z((h[it] - eta[it]).max(1.0e-4), 0.0, nz, kb, &mut dz_t, &mut zm_t);
+                                    zm_t[k_loc]
+                                } else {
+                                    0.0
+                                };
+                                self.bg_profile.eval_rho(zk) + self.rho_prime[off + k_loc].to_f64()
                             } else {
                                 0.0
                             }

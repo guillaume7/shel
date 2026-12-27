@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::csr3d::{BulkFloat, CsrGrid3D};
+use crate::csr3d::{BulkFloat, CsrGrid3D, VerticalBgProfile};
 use crate::grid::Grid;
 
 /// Exact modified Bessel function of the first kind `I_0(x)` for `x >= 0` in `f64` (`rel_err < 1e-13`).
@@ -328,6 +328,20 @@ pub fn compute_3d_pe_rpe_ape<B: BulkFloat>(
     grid: &Grid,
     g: f64,
 ) -> DiscreteRpeApe {
+    compute_3d_pe_rpe_ape_with_bg(csr, rho_prime, rho_ref, None, eta, h, grid, g)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_3d_pe_rpe_ape_with_bg<B: BulkFloat>(
+    csr: &CsrGrid3D,
+    rho_prime: &[B],
+    rho_ref: f64,
+    bg_profile: Option<&VerticalBgProfile>,
+    eta: &[f64],
+    h: &[f64],
+    grid: &Grid,
+    g: f64,
+) -> DiscreteRpeApe {
     let n_cells = csr.total_t_cells;
     if n_cells == 0 || rho_prime.len() != n_cells {
         return DiscreteRpeApe::default();
@@ -429,11 +443,17 @@ pub fn compute_3d_pe_rpe_ape<B: BulkFloat>(
                 }
                 let off = csr.col_offset[it] as usize;
                 let kb = csr.col_k_bot[it] as usize;
+                let mut zm0_tmp = vec![0.0_f64; nz];
+                if bg_profile.is_some_and(|bg| bg.enabled) {
+                    let mut dz0_tmp = vec![0.0_f64; nz];
+                    csr.column_dz_and_z((h[it] - eta[it]).max(1.0e-4), 0.0, nz, kb, &mut dz0_tmp, &mut zm0_tmp);
+                }
                 csr.column_dz_and_z(h[it], eta[it], nz, kb, &mut dz_tmp, &mut zm_tmp);
                 for k in 0..nz {
                     let dv = dz_tmp[k] * cell_area;
                     let z_up = zm_tmp[k] - z_min_bed;
-                    let rp = rho_prime[off + k].to_f64();
+                    let rp = rho_prime[off + k].to_f64()
+                        + bg_profile.map_or(0.0, |bg| bg.eval_rho(zm0_tmp[k]));
                     pe_anom_j += g * rp * z_up * dv;
                     pe_bg_moment += z_up * dv;
                     parcels.push((rp, dv));
@@ -497,11 +517,17 @@ pub fn compute_3d_pe_rpe_ape<B: BulkFloat>(
                 }
                 let off = csr.col_offset[it] as usize;
                 let kb = csr.col_k_bot[it] as usize;
+                let mut zm0_tmp = vec![0.0_f64; nz];
+                if bg_profile.is_some_and(|bg| bg.enabled) {
+                    let mut dz0_tmp = vec![0.0_f64; nz];
+                    csr.column_dz_and_z((h[it] - eta[it]).max(1.0e-4), 0.0, nz, kb, &mut dz0_tmp, &mut zm0_tmp);
+                }
                 csr.column_dz_and_z(h[it], eta[it], nz, kb, &mut dz_tmp, &mut zm_tmp);
                 for k in 0..nz {
                     let dv = dz_tmp[k] * cell_area;
                     let z_up = zm_tmp[k] - z_min_bed;
-                    let rp = rho_prime[off + k].to_f64();
+                    let rp = rho_prime[off + k].to_f64()
+                        + bg_profile.map_or(0.0, |bg| bg.eval_rho(zm0_tmp[k]));
                     pe_anom_j += g * rp * z_up * dv;
                     pe_bg_moment += z_up * dv;
                     let b = (((rp - rp_min) * inv_span).round() as isize).clamp(0, (NBINS - 1) as isize) as usize;

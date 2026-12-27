@@ -128,6 +128,20 @@ export const DOM_HANDLES = {
     label: 'Physics Parameters',
     description: 'Coriolis rotation, horizontal viscosity, nonlinear advection, bottom drag, and wind.',
   },
+  'builder.stage2-rigid-lid-on': {
+    id: 'builder.stage2-rigid-lid-on',
+    space: 'builder',
+    tab: 'builder',
+    label: '3D Rigid-Lid Mode (ON)',
+    description: 'Enable rigid-lid Boussinesq divergence projection (barotropicCoupling = false) for 3D baroclinic experiments.',
+  },
+  'builder.stage2-rigid-lid-off': {
+    id: 'builder.stage2-rigid-lid-off',
+    space: 'builder',
+    tab: 'builder',
+    label: '3D Free-Surface Mode (Rigid-Lid OFF)',
+    description: 'Disable rigid lid and couple 2D free-surface barotropic elevation (barotropicCoupling = true) with 3D baroclinic flow.',
+  },
   'builder.obc-compass': {
     id: 'builder.obc-compass',
     space: 'builder',

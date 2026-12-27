@@ -1,4 +1,5 @@
 export * from './scenario';
+export * from './experimentContract';
 export * from './worker';
 export * from './stencils';
 export * from './lexicon';

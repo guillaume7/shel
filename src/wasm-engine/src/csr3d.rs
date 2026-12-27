@@ -14,6 +14,223 @@ use std::fmt::Debug;
 use crate::config::VerticalGridConfig;
 use crate::grid::Grid;
 
+/// Deterministic 64->32-bit PCG-style mixer returning a uniform `u in [0, 1)`.
+/// Translates 1:1 to WGSL `u32` bitwise operations for WebGPU stochastic rounding.
+#[inline(always)]
+pub fn pcg_uniform_f64(seed: u64) -> f64 {
+    let mut s = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    s ^= s >> 30;
+    s = s.wrapping_mul(0xbf58476d1ce4e5b9);
+    s ^= s >> 27;
+    s = s.wrapping_mul(0x94d049bb133111eb);
+    s ^= s >> 31;
+    // Top 53 bits mapped into [0, 1)
+    ((s >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+}
+
+/// Exact unbiased IEEE-754 `f64 -> f32` stochastic rounding (Klöwer et al. 2020):
+/// E[stochastic_round_f32(v)] == v for all finite normal/subnormal values.
+#[inline(always)]
+pub fn stochastic_round_f32(v: f64, seed: u64) -> f32 {
+    if !v.is_finite() || v == 0.0 {
+        return v as f32;
+    }
+    let f0 = v as f32;
+    let f0_64 = f0 as f64;
+    if f0_64 == v || !f0.is_finite() {
+        return f0;
+    }
+    // Find exact adjacent representable f32 bracket [lo, hi] containing v
+    let (lo, hi) = if f0_64 < v {
+        let next = next_up_f32(f0);
+        (f0, next)
+    } else {
+        let prev = next_down_f32(f0);
+        (prev, f0)
+    };
+    let lo64 = lo as f64;
+    let hi64 = hi as f64;
+    let span = hi64 - lo64;
+    if span <= 0.0 || !span.is_finite() {
+        return f0;
+    }
+    let p = ((v - lo64) / span).clamp(0.0, 1.0);
+    if pcg_uniform_f64(seed) < p {
+        hi
+    } else {
+        lo
+    }
+}
+
+#[inline(always)]
+fn next_up_f32(x: f32) -> f32 {
+    if x.is_nan() || x == f32::INFINITY {
+        return x;
+    }
+    if x == 0.0 {
+        return f32::from_bits(1);
+    }
+    let bits = x.to_bits();
+    if x > 0.0 {
+        f32::from_bits(bits + 1)
+    } else {
+        f32::from_bits(bits - 1)
+    }
+}
+
+#[inline(always)]
+fn next_down_f32(x: f32) -> f32 {
+    if x.is_nan() || x == f32::NEG_INFINITY {
+        return x;
+    }
+    if x == 0.0 {
+        return f32::from_bits(0x8000_0001);
+    }
+    let bits = x.to_bits();
+    if x > 0.0 {
+        f32::from_bits(bits - 1)
+    } else {
+        f32::from_bits(bits + 1)
+    }
+}
+
+/// 1D depth-dependent vertical background profile `(T_0(z), S_0(z), rho'_0(z))` strictly in `f64`
+/// (~1.5 KB total, zero extra 3D RAM). When `enabled == false`, reduces identically to constant
+/// scalar `(temp_ref, salt_ref, 0.0)` for bit-identical `v5.4.1` behavior.
+#[derive(Debug, Clone)]
+pub struct VerticalBgProfile {
+    pub enabled: bool,
+    pub h_max: f64,
+    pub temp_ref: f64,
+    pub salt_ref: f64,
+    pub t_bins: Vec<f64>,
+    pub s_bins: Vec<f64>,
+    pub rho_bins: Vec<f64>,
+}
+
+impl VerticalBgProfile {
+    pub const N_BINS: usize = 64;
+
+    pub fn constant(temp_ref: f64, salt_ref: f64) -> Self {
+        Self {
+            enabled: false,
+            h_max: 1.0,
+            temp_ref,
+            salt_ref,
+            t_bins: Vec::new(),
+            s_bins: Vec::new(),
+            rho_bins: Vec::new(),
+        }
+    }
+
+    /// Build a 64-bin piecewise-linear vertical background profile from initial `(z_mid, T, S, rho')` samples.
+    pub fn from_samples(
+        samples: &[(f64, f64, f64, f64)],
+        h_max: f64,
+        temp_ref: f64,
+        salt_ref: f64,
+    ) -> Self {
+        let nb = Self::N_BINS;
+        let hm = h_max.max(1.0);
+        let mut t_sum = vec![0.0_f64; nb];
+        let mut s_sum = vec![0.0_f64; nb];
+        let mut r_sum = vec![0.0_f64; nb];
+        let mut cnt = vec![0usize; nb];
+        for &(z, tk, sk, rp) in samples {
+            let frac = ((-z) / hm).clamp(0.0, 1.0);
+            let b = ((frac * ((nb - 1) as f64)).round() as usize).min(nb - 1);
+            t_sum[b] += tk;
+            s_sum[b] += sk;
+            r_sum[b] += rp;
+            cnt[b] += 1;
+        }
+        let mut t_bins = vec![temp_ref; nb];
+        let mut s_bins = vec![salt_ref; nb];
+        let mut rho_bins = vec![0.0_f64; nb];
+        for b in 0..nb {
+            if cnt[b] > 0 {
+                let inv = 1.0 / (cnt[b] as f64);
+                t_bins[b] = t_sum[b] * inv;
+                s_bins[b] = s_sum[b] * inv;
+                rho_bins[b] = r_sum[b] * inv;
+            }
+        }
+        // Fill any empty bins by linear interpolation between nearest populated bins
+        let populated: Vec<usize> = (0..nb).filter(|&b| cnt[b] > 0).collect();
+        if !populated.is_empty() {
+            for b in 0..nb {
+                if cnt[b] == 0 {
+                    let pos = populated.partition_point(|&p| p < b);
+                    if pos == 0 {
+                        let p = populated[0];
+                        t_bins[b] = t_bins[p];
+                        s_bins[b] = s_bins[p];
+                        rho_bins[b] = rho_bins[p];
+                    } else if pos >= populated.len() {
+                        let p = populated[populated.len() - 1];
+                        t_bins[b] = t_bins[p];
+                        s_bins[b] = s_bins[p];
+                        rho_bins[b] = rho_bins[p];
+                    } else {
+                        let p0 = populated[pos - 1];
+                        let p1 = populated[pos];
+                        let w = ((b - p0) as f64) / ((p1 - p0) as f64);
+                        t_bins[b] = t_bins[p0] * (1.0 - w) + t_bins[p1] * w;
+                        s_bins[b] = s_bins[p0] * (1.0 - w) + s_bins[p1] * w;
+                        rho_bins[b] = rho_bins[p0] * (1.0 - w) + rho_bins[p1] * w;
+                    }
+                }
+            }
+        }
+        Self {
+            enabled: true,
+            h_max: hm,
+            temp_ref,
+            salt_ref,
+            t_bins,
+            s_bins,
+            rho_bins,
+        }
+    }
+
+    #[inline(always)]
+    fn interp(bins: &[f64], z: f64, h_max: f64) -> f64 {
+        let nb = bins.len();
+        let pos = ((-z) / h_max).clamp(0.0, 1.0) * ((nb - 1) as f64);
+        let b0 = (pos.floor() as usize).min(nb - 1);
+        let b1 = (b0 + 1).min(nb - 1);
+        let w = pos - (b0 as f64);
+        bins[b0] * (1.0 - w) + bins[b1] * w
+    }
+
+    #[inline(always)]
+    pub fn eval_t(&self, z: f64) -> f64 {
+        if self.enabled {
+            Self::interp(&self.t_bins, z, self.h_max)
+        } else {
+            self.temp_ref
+        }
+    }
+
+    #[inline(always)]
+    pub fn eval_s(&self, z: f64) -> f64 {
+        if self.enabled {
+            Self::interp(&self.s_bins, z, self.h_max)
+        } else {
+            self.salt_ref
+        }
+    }
+
+    #[inline(always)]
+    pub fn eval_rho(&self, z: f64) -> f64 {
+        if self.enabled {
+            Self::interp(&self.rho_bins, z, self.h_max)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Monomorphized storage precision for bulk 3D CSR arrays (`u, v, w, T, S, rho', nu_v, k_v`).
 ///
 /// Always `f32` in `mixed_f64_f32` mode (2x less 3D RAM, 4x SIMD lanes) and `f64` in
@@ -26,6 +243,7 @@ pub trait BulkFloat: Copy + Clone + Default + Debug + PartialOrd + 'static {
 
     fn to_f64(self) -> f64;
     fn from_f64(v: f64) -> Self;
+    fn from_f64_sr(v: f64, seed: u64) -> Self;
 }
 
 impl BulkFloat for f32 {
@@ -43,6 +261,11 @@ impl BulkFloat for f32 {
     fn from_f64(v: f64) -> Self {
         v as f32
     }
+
+    #[inline(always)]
+    fn from_f64_sr(v: f64, seed: u64) -> Self {
+        stochastic_round_f32(v, seed)
+    }
 }
 
 impl BulkFloat for f64 {
@@ -58,6 +281,11 @@ impl BulkFloat for f64 {
 
     #[inline(always)]
     fn from_f64(v: f64) -> Self {
+        v
+    }
+
+    #[inline(always)]
+    fn from_f64_sr(v: f64, _seed: u64) -> Self {
         v
     }
 }

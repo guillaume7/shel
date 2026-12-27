@@ -419,7 +419,7 @@ describe('ShelLabAiBridge (`createShelLabBridge`)', () => {
 
     expect(bridge.schemaVersion).toBe('shel-ai-handles/v1');
     const handles = bridge.listHandles();
-    expect(handles.length).toBe(30);
+    expect(handles.length).toBe(31);
 
     for (const h of handles) {
       expect(h.name).toMatch(/^(lab|scenario|sim|telemetry|data)\./);
@@ -438,7 +438,7 @@ describe('ShelLabAiBridge (`createShelLabBridge`)', () => {
     expect(snap.stability.cMaxMs).toBeGreaterThan(0);
     expect(snap.stability.suggestedSafeDt).toBeGreaterThan(0);
     expect(snap.telemetry?.step).toBe(0);
-    expect(snap.availableHandles).toHaveLength(30);
+    expect(snap.availableHandles).toHaveLength(31);
   });
 
   it('enforces strict JSON Schema argument validation and rejects unknown handles', async () => {
@@ -945,5 +945,44 @@ describe('SpotlightOverlay component', () => {
       await bridge.invoke('lab.clearHighlights');
     });
     expect(container.querySelector('[data-testid="shel-spotlight-overlay"]')).toBeNull();
+  });
+});
+
+
+describe('scenario.setRigidLid3d AI handle (v6.1.0)', () => {
+  it('toggles 3D baroclinic rigid-lid mode ON/OFF and guards non-3D scenarios cleanly', async () => {
+    const { adapter, state } = createMockHarness();
+    const bridge = createShelLabBridge(adapter);
+
+    // 1. Rejects 2D scenario when enableStage2IfNeeded is omitted/false
+    const failRes = await bridge.invoke('scenario.setRigidLid3d', { enabled: true });
+    expect(failRes.ok).toBe(false);
+
+    // 2. Enables Stage 2 with rigid-lid ON (barotropicCoupling = false) when requested
+    const onRes = await bridge.invoke<{ rigidLid: boolean; barotropicCoupling: boolean; mode: string }>(
+      'scenario.setRigidLid3d',
+      { enabled: true, enableStage2IfNeeded: true },
+    );
+    expect(onRes.ok).toBe(true);
+    expect(onRes.data?.rigidLid).toBe(true);
+    expect(onRes.data?.barotropicCoupling).toBe(false);
+    expect(onRes.data?.mode).toBe('rigid_lid');
+    expect(state.scenario.stage2?.enabled).toBe(true);
+    expect(state.scenario.stage2?.barotropicCoupling).toBe(false);
+
+    // 3. Toggles rigid-lid OFF -> coupled free-surface (barotropicCoupling = true)
+    const offRes = await bridge.invoke<{ rigidLid: boolean; barotropicCoupling: boolean; mode: string }>(
+      'scenario.setRigidLid3d',
+      { enabled: false },
+    );
+    expect(offRes.ok).toBe(true);
+    expect(offRes.data?.rigidLid).toBe(false);
+    expect(offRes.data?.barotropicCoupling).toBe(true);
+    expect(offRes.data?.mode).toBe('free_surface');
+    expect(state.scenario.stage2?.barotropicCoupling).toBe(true);
+
+    // 4. DOM handles are registered for SpotlightOverlay
+    expect(DOM_HANDLE_IDS).toContain('builder.stage2-rigid-lid-on');
+    expect(DOM_HANDLE_IDS).toContain('builder.stage2-rigid-lid-off');
   });
 });

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Code2, Cpu, Download, Gauge, Pause, Play, RefreshCw, Zap } from 'lucide-react';
-import initWasm, { LinearSweF32Kernel, ShelEngine } from '../../wasm-pkg/shel_wasm_engine.js';
+import { Code2, Cpu, Download, Gauge, Layers, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import initWasm, {
+  Hydro3dBenchKernelF32,
+  Hydro3dBenchKernelF64,
+  LinearSweF32Kernel,
+  ShelEngine,
+} from '../../wasm-pkg/shel_wasm_engine.js';
 import { createDefaultScenario } from '../../contracts';
 import { getColormapLUT } from '../telemetry/colormaps';
 import { detectWebGpuCapabilities, type WebGpuCapabilities } from './webgpuDetect';
@@ -9,7 +14,12 @@ import {
   type ComputeStepStats,
   type SweComputeConfig,
 } from './webgpuSweEngine';
+import {
+  HybridHydro3dComputeEngine,
+  makeDefaultHydro3dConfig,
+} from './webgpuHydro3dEngine';
 import { SWE_CONTINUITY_WGSL, SWE_MOMENTUM_WGSL } from './sweComputeWgsl';
+import { HYDRO3D_EOS_PG_WGSL, HYDRO3D_TRACERS_WGSL } from './hydro3dWgsl';
 
 interface HeadToHeadRow {
   gridN: number;
@@ -39,7 +49,40 @@ interface HeadToHeadRow {
   l2RelEtaWasmF32VsF64: number;
 }
 
+interface HeadToHead3dRow {
+  nx: number;
+  ny: number;
+  nz: number;
+  gridLabel: string;
+  cells: number;
+  replicates: number;
+  wasmF64StepsPerSec: number;
+  wasmF64Mcells: number;
+  wasmF64IqrMcells: number;
+  wasmF32StepsPerSec: number;
+  wasmF32Mcells: number;
+  wasmF32IqrMcells: number;
+  webgpuStepsPerSec: number | null;
+  webgpuMcells: number | null;
+  webgpuIqrMcells: number | null;
+  speedupVsWasmF64: number | null;
+  speedupVsWasmF32: number | null;
+  relErrDeltaRpeWasmNaivePct: number;
+  relErrDeltaRpeWasmCuredPct: number;
+  l2RelTempWasmCuredVsF64: number;
+  relErrDeltaRpeGpuNaivePct: number | null;
+  relErrDeltaRpeGpuCuredPct: number | null;
+  l2RelTempGpuCuredVsF64: number | null;
+}
+
 const GRID_SIZES = [128, 256, 512, 1024] as const;
+
+const GRID_SIZES_3D = [
+  { nx: 64, ny: 64, nz: 16, wasmSteps: 20, gpuSteps: 80, paritySteps: 40 },
+  { nx: 128, ny: 128, nz: 16, wasmSteps: 10, gpuSteps: 60, paritySteps: 20 },
+  { nx: 256, ny: 256, nz: 16, wasmSteps: 4, gpuSteps: 40, paritySteps: 10 },
+  { nx: 256, ny: 256, nz: 32, wasmSteps: 2, gpuSteps: 20, paritySteps: 6 },
+] as const;
 
 function quantile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -162,6 +205,8 @@ export function WebGpuComputeWorkspace() {
   const [stepCount, setStepCount] = useState<number>(0);
   const [benchRunning, setBenchRunning] = useState<boolean>(false);
   const [benchRows, setBenchRows] = useState<HeadToHeadRow[]>([]);
+  const [bench3dRunning, setBench3dRunning] = useState<boolean>(false);
+  const [bench3dRows, setBench3dRows] = useState<HeadToHead3dRow[]>([]);
 
   const engineRef = useRef<HybridSweComputeEngine | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -423,13 +468,312 @@ export function WebGpuComputeWorkspace() {
     URL.revokeObjectURL(url);
   }, [benchRows, caps]);
 
+  const run3dBaroclinicBenchmark = useCallback(async () => {
+    if (bench3dRunning) return;
+    setRunning(false);
+    setBench3dRunning(true);
+    try {
+      if (!wasmInitRef.current) {
+        const wasmUrl = new URL('../../wasm-pkg/shel_wasm_engine_bg.wasm', import.meta.url);
+        await initWasm({ module_or_path: wasmUrl });
+        wasmInitRef.current = true;
+      }
+      const rows: HeadToHead3dRow[] = [];
+      const replicates = 10;
+      for (const spec of GRID_SIZES_3D) {
+        const { nx, ny, nz, wasmSteps, gpuSteps, paritySteps } = spec;
+        const cells = nx * ny * nz;
+        const cfgCured = makeDefaultHydro3dConfig(nx, ny, nz, true, true);
+        const cfgNaive = makeDefaultHydro3dConfig(nx, ny, nz, false, false);
+
+        // 1. Same-Kernel Compiled Rust/WASM 3D (f64 oracle)
+        const wasmF64Runs: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          const k = new Hydro3dBenchKernelF64(
+            cfgCured.nx,
+            cfgCured.ny,
+            cfgCured.nz,
+            cfgCured.dx,
+            cfgCured.dy,
+            cfgCured.depth0,
+            cfgCured.dt,
+            cfgCured.tempDeltaC,
+            cfgCured.pycnoDepthM,
+            cfgCured.pycnoWidthM,
+            cfgCured.tauX,
+          );
+          k.step_n(1);
+          const t0 = performance.now();
+          k.step_n(wasmSteps);
+          const ms = Math.max(0.05, performance.now() - t0);
+          k.free();
+          wasmF64Runs.push((wasmSteps / ms) * 1000);
+        }
+        const wasmF64Stats = medianAndIqr(wasmF64Runs);
+        const wasmF64StepsPerSec = wasmF64Stats.median;
+        const wasmF64Mcells = (wasmF64StepsPerSec * cells) / 1e6;
+        const wasmF64IqrMcells = (wasmF64Stats.iqr * cells) / 1e6;
+
+        // 2. Same-Kernel Compiled Rust/WASM 3D (f32 BG-split + PCG32 SR)
+        const wasmF32Runs: number[] = [];
+        for (let rep = 0; rep < replicates; rep += 1) {
+          const k = new Hydro3dBenchKernelF32(
+            cfgCured.nx,
+            cfgCured.ny,
+            cfgCured.nz,
+            cfgCured.dx,
+            cfgCured.dy,
+            cfgCured.depth0,
+            cfgCured.dt,
+            cfgCured.tempDeltaC,
+            cfgCured.pycnoDepthM,
+            cfgCured.pycnoWidthM,
+            cfgCured.tauX,
+            true,
+            true,
+          );
+          k.step_n(1);
+          const t0 = performance.now();
+          k.step_n(wasmSteps);
+          const ms = Math.max(0.05, performance.now() - t0);
+          k.free();
+          wasmF32Runs.push((wasmSteps / ms) * 1000);
+        }
+        const wasmF32Stats = medianAndIqr(wasmF32Runs);
+        const wasmF32StepsPerSec = wasmF32Stats.median;
+        const wasmF32Mcells = (wasmF32StepsPerSec * cells) / 1e6;
+        const wasmF32IqrMcells = (wasmF32Stats.iqr * cells) / 1e6;
+
+        // 3. Exact f64 Delta-RPE & T parity at paritySteps
+        const kF64 = new Hydro3dBenchKernelF64(
+          cfgCured.nx,
+          cfgCured.ny,
+          cfgCured.nz,
+          cfgCured.dx,
+          cfgCured.dy,
+          cfgCured.depth0,
+          cfgCured.dt,
+          cfgCured.tempDeltaC,
+          cfgCured.pycnoDepthM,
+          cfgCured.pycnoWidthM,
+          cfgCured.tauX,
+        );
+        kF64.step_n(paritySteps);
+        const refDeltaRpe = kF64.delta_rpe_j();
+        const refTemp = kF64.temp_total_copy();
+        kF64.free();
+        const denomRpe = Math.max(Math.abs(refDeltaRpe), 1e-12);
+
+        const kNaive = new Hydro3dBenchKernelF32(
+          cfgNaive.nx,
+          cfgNaive.ny,
+          cfgNaive.nz,
+          cfgNaive.dx,
+          cfgNaive.dy,
+          cfgNaive.depth0,
+          cfgNaive.dt,
+          cfgNaive.tempDeltaC,
+          cfgNaive.pycnoDepthM,
+          cfgNaive.pycnoWidthM,
+          cfgNaive.tauX,
+          false,
+          false,
+        );
+        kNaive.step_n(paritySteps);
+        const relErrDeltaRpeWasmNaivePct =
+          (Math.abs(kNaive.delta_rpe_j() - refDeltaRpe) / denomRpe) * 100;
+        kNaive.free();
+
+        const kCured = new Hydro3dBenchKernelF32(
+          cfgCured.nx,
+          cfgCured.ny,
+          cfgCured.nz,
+          cfgCured.dx,
+          cfgCured.dy,
+          cfgCured.depth0,
+          cfgCured.dt,
+          cfgCured.tempDeltaC,
+          cfgCured.pycnoDepthM,
+          cfgCured.pycnoWidthM,
+          cfgCured.tauX,
+          true,
+          true,
+        );
+        kCured.step_n(paritySteps);
+        const relErrDeltaRpeWasmCuredPct =
+          (Math.abs(kCured.delta_rpe_j() - refDeltaRpe) / denomRpe) * 100;
+        const l2RelTempWasmCuredVsF64 = l2RelEta(kCured.temp_total_copy(), refTemp);
+        kCured.free();
+
+        // 4. Hardware WebGPU 3D Compute (WGSL f32 BG-split + Knuth TwoSum PCG32 SR)
+        let webgpuStepsPerSec: number | null = null;
+        let webgpuMcells: number | null = null;
+        let webgpuIqrMcells: number | null = null;
+        let speedupVsWasmF64: number | null = null;
+        let speedupVsWasmF32: number | null = null;
+        let relErrDeltaRpeGpuNaivePct: number | null = null;
+        let relErrDeltaRpeGpuCuredPct: number | null = null;
+        let l2RelTempGpuCuredVsF64: number | null = null;
+
+        const gpuProbe = await HybridHydro3dComputeEngine.create(cfgCured, true);
+        if (gpuProbe.backend === 'webgpu') {
+          await gpuProbe.stepN(paritySteps, true);
+          relErrDeltaRpeGpuCuredPct =
+            (Math.abs(gpuProbe.computeDeltaRpeJ() - refDeltaRpe) / denomRpe) * 100;
+          l2RelTempGpuCuredVsF64 = l2RelEta(gpuProbe.getTotalTempCopy(), refTemp);
+          gpuProbe.dispose();
+
+          const gpuNaive = await HybridHydro3dComputeEngine.create(cfgNaive, true);
+          await gpuNaive.stepN(paritySteps, true);
+          relErrDeltaRpeGpuNaivePct =
+            (Math.abs(gpuNaive.computeDeltaRpeJ() - refDeltaRpe) / denomRpe) * 100;
+          gpuNaive.dispose();
+
+          const gpuRuns: number[] = [];
+          for (let rep = 0; rep < replicates; rep += 1) {
+            const gEng = await HybridHydro3dComputeEngine.create(cfgCured, true);
+            await gEng.stepN(4, false);
+            const gs = await gEng.stepN(gpuSteps, false);
+            gEng.dispose();
+            gpuRuns.push(gs.stepsPerSec);
+          }
+          const gpuStats = medianAndIqr(gpuRuns);
+          webgpuStepsPerSec = gpuStats.median;
+          webgpuMcells = (webgpuStepsPerSec * cells) / 1e6;
+          webgpuIqrMcells = (gpuStats.iqr * cells) / 1e6;
+          speedupVsWasmF64 = webgpuStepsPerSec / Math.max(1e-6, wasmF64StepsPerSec);
+          speedupVsWasmF32 = webgpuStepsPerSec / Math.max(1e-6, wasmF32StepsPerSec);
+        } else {
+          gpuProbe.dispose();
+        }
+
+        rows.push({
+          nx,
+          ny,
+          nz,
+          gridLabel: `${nx}×${ny}×${nz}`,
+          cells,
+          replicates,
+          wasmF64StepsPerSec,
+          wasmF64Mcells,
+          wasmF64IqrMcells,
+          wasmF32StepsPerSec,
+          wasmF32Mcells,
+          wasmF32IqrMcells,
+          webgpuStepsPerSec,
+          webgpuMcells,
+          webgpuIqrMcells,
+          speedupVsWasmF64,
+          speedupVsWasmF32,
+          relErrDeltaRpeWasmNaivePct,
+          relErrDeltaRpeWasmCuredPct,
+          l2RelTempWasmCuredVsF64,
+          relErrDeltaRpeGpuNaivePct,
+          relErrDeltaRpeGpuCuredPct,
+          l2RelTempGpuCuredVsF64,
+        });
+      }
+      setBench3dRows(rows);
+      return rows;
+    } finally {
+      setBench3dRunning(false);
+    }
+  }, [bench3dRunning]);
+
+  const export3dBenchmarkCsv = useCallback(() => {
+    if (bench3dRows.length === 0) return;
+    const vendor = (caps?.vendor ?? 'unknown').replace(/,/g, ';');
+    const arch = (caps?.architecture ?? 'unknown').replace(/,/g, ';');
+    const adapter = (caps?.adapterName ?? 'unknown').replace(/,/g, ';');
+    const hostCores = navigator.hardwareConcurrency ?? 0;
+    const hostPlatform = (navigator.platform || 'unknown').replace(/,/g, ';');
+    const hostUa = (navigator.userAgent || 'unknown').replace(/,/g, ';').replace(/"/g, "'");
+    const header = [
+      'nx',
+      'ny',
+      'nz',
+      'grid_label',
+      'cells_3d',
+      'replicates',
+      'wasm3d_f64_steps_s',
+      'wasm3d_f64_mcells_s',
+      'wasm3d_f64_iqr_mcells_s',
+      'wasm3d_f32_steps_s',
+      'wasm3d_f32_mcells_s',
+      'wasm3d_f32_iqr_mcells_s',
+      'webgpu3d_f32_steps_s',
+      'webgpu3d_f32_mcells_s',
+      'webgpu3d_f32_iqr_mcells_s',
+      'speedup_gpu_vs_wasm3d_f64',
+      'speedup_gpu_vs_wasm3d_f32',
+      'rel_err_drpe_wasm_naive_pct',
+      'rel_err_drpe_wasm_cured_pct',
+      'l2_rel_temp_wasm_cured_vs_f64',
+      'rel_err_drpe_gpu_naive_pct',
+      'rel_err_drpe_gpu_cured_pct',
+      'l2_rel_temp_gpu_cured_vs_f64',
+      'adapter_vendor',
+      'adapter_arch',
+      'adapter_name',
+      'host_cpu_threads',
+      'host_platform',
+      'host_user_agent',
+    ].join(',');
+    const lines = bench3dRows.map((r) =>
+      [
+        r.nx,
+        r.ny,
+        r.nz,
+        r.gridLabel,
+        r.cells,
+        r.replicates,
+        r.wasmF64StepsPerSec.toFixed(3),
+        r.wasmF64Mcells.toFixed(4),
+        r.wasmF64IqrMcells.toFixed(4),
+        r.wasmF32StepsPerSec.toFixed(3),
+        r.wasmF32Mcells.toFixed(4),
+        r.wasmF32IqrMcells.toFixed(4),
+        r.webgpuStepsPerSec !== null ? r.webgpuStepsPerSec.toFixed(3) : '',
+        r.webgpuMcells !== null ? r.webgpuMcells.toFixed(4) : '',
+        r.webgpuIqrMcells !== null ? r.webgpuIqrMcells.toFixed(4) : '',
+        r.speedupVsWasmF64 !== null ? r.speedupVsWasmF64.toFixed(3) : '',
+        r.speedupVsWasmF32 !== null ? r.speedupVsWasmF32.toFixed(3) : '',
+        r.relErrDeltaRpeWasmNaivePct.toFixed(4),
+        r.relErrDeltaRpeWasmCuredPct.toFixed(4),
+        r.l2RelTempWasmCuredVsF64.toExponential(4),
+        r.relErrDeltaRpeGpuNaivePct !== null ? r.relErrDeltaRpeGpuNaivePct.toFixed(4) : '',
+        r.relErrDeltaRpeGpuCuredPct !== null ? r.relErrDeltaRpeGpuCuredPct.toFixed(4) : '',
+        r.l2RelTempGpuCuredVsF64 !== null ? r.l2RelTempGpuCuredVsF64.toExponential(4) : '',
+        `"${vendor}"`,
+        `"${arch}"`,
+        `"${adapter}"`,
+        hostCores,
+        `"${hostPlatform}"`,
+        `"${hostUa}"`,
+      ].join(','),
+    );
+    const csv = [header, ...lines].join('\n') + '\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'track3_webgpu_3d_speedup.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [bench3dRows, caps]);
+
   useEffect(() => {
-    (window as unknown as { __shelRunWebGpuBenchmark?: () => Promise<HeadToHeadRow[] | undefined> }).__shelRunWebGpuBenchmark =
-      runHeadToHeadBenchmark;
-    return () => {
-      delete (window as unknown as { __shelRunWebGpuBenchmark?: unknown }).__shelRunWebGpuBenchmark;
+    const win = window as unknown as {
+      __shelRunWebGpuBenchmark?: () => Promise<HeadToHeadRow[] | undefined>;
+      __shelRunTrack3WebGpu3dBenchmark?: () => Promise<HeadToHead3dRow[] | undefined>;
     };
-  }, [runHeadToHeadBenchmark]);
+    win.__shelRunWebGpuBenchmark = runHeadToHeadBenchmark;
+    win.__shelRunTrack3WebGpu3dBenchmark = run3dBaroclinicBenchmark;
+    return () => {
+      delete win.__shelRunWebGpuBenchmark;
+      delete win.__shelRunTrack3WebGpu3dBenchmark;
+    };
+  }, [runHeadToHeadBenchmark, run3dBaroclinicBenchmark]);
 
   useEffect(() => {
     detectWebGpuCapabilities().then(setCaps);
@@ -610,11 +954,20 @@ export function WebGpuComputeWorkspace() {
           </button>
           <button
             type="button"
-            disabled={benchRunning}
+            disabled={benchRunning || bench3dRunning}
             onClick={() => void runHeadToHeadBenchmark()}
             className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
           >
-            <Gauge className="h-3.5 w-3.5" /> {benchRunning ? 'Benchmarking…' : 'Head-to-Head Benchmark'}
+            <Gauge className="h-3.5 w-3.5" /> {benchRunning ? 'Benchmarking 2D…' : '2D Head-to-Head'}
+          </button>
+          <button
+            type="button"
+            disabled={benchRunning || bench3dRunning}
+            onClick={() => void run3dBaroclinicBenchmark()}
+            className="inline-flex items-center gap-1 rounded-lg border border-violet-500/50 bg-violet-500/15 px-2.5 py-1.5 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
+          >
+            <Layers className="h-3.5 w-3.5" />{' '}
+            {bench3dRunning ? 'Benchmarking 3D…' : '3D Baroclinic Benchmark (Track 3)'}
           </button>
           <button
             type="button"
@@ -760,6 +1113,64 @@ export function WebGpuComputeWorkspace() {
               </table>
             </div>
           )}
+
+          {bench3dRows.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-violet-500/35 bg-slate-950 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="font-mono text-[10px] font-semibold text-violet-300">
+                  Track 3 — 3D Baroclinic WebGPU (WGSL f32 BG+SR) vs Compiled Rust/WASM 3D (n=10)
+                </div>
+                <button
+                  type="button"
+                  onClick={export3dBenchmarkCsv}
+                  className="inline-flex items-center gap-1 rounded border border-violet-500/40 bg-violet-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-200 hover:bg-violet-500/25"
+                >
+                  <Download className="h-3 w-3" />
+                  Export Track 3 3D CSV
+                </button>
+              </div>
+              <table className="w-full text-left font-mono text-[10px]">
+                <thead className="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th className="py-1 pr-2">3D Grid</th>
+                    <th className="py-1 pr-2">WASM f64</th>
+                    <th className="py-1 pr-2">WASM f32</th>
+                    <th className="py-1 pr-2">WebGPU 3D</th>
+                    <th className="py-1 pr-2">GPU/f32</th>
+                    <th className="py-1">ΔRPE Err (Naive → BG+SR)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-900 text-slate-200">
+                  {bench3dRows.map((r) => {
+                    const naivePct = r.relErrDeltaRpeGpuNaivePct ?? r.relErrDeltaRpeWasmNaivePct;
+                    const curedPct = r.relErrDeltaRpeGpuCuredPct ?? r.relErrDeltaRpeWasmCuredPct;
+                    return (
+                      <tr key={r.gridLabel}>
+                        <td className="py-1 pr-2 font-semibold text-violet-300">{r.gridLabel}</td>
+                        <td className="py-1 pr-2">
+                          {r.wasmF64Mcells.toFixed(1)} ±{(r.wasmF64IqrMcells / 2).toFixed(1)} Mc/s
+                        </td>
+                        <td className="py-1 pr-2 text-sky-300">
+                          {r.wasmF32Mcells.toFixed(1)} ±{(r.wasmF32IqrMcells / 2).toFixed(1)} Mc/s
+                        </td>
+                        <td className="py-1 pr-2 text-emerald-300">
+                          {r.webgpuMcells !== null && r.webgpuIqrMcells !== null
+                            ? `${r.webgpuMcells.toFixed(1)} ±${(r.webgpuIqrMcells / 2).toFixed(1)} Mc/s`
+                            : 'No HW GPU'}
+                        </td>
+                        <td className="py-1 pr-2 font-semibold text-amber-300">
+                          {r.speedupVsWasmF32 !== null ? `${r.speedupVsWasmF32.toFixed(1)}×` : '—'}
+                        </td>
+                        <td className="py-1 text-emerald-300">
+                          {naivePct.toFixed(1)}% → <strong>{curedPct.toFixed(3)}%</strong>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 
@@ -779,6 +1190,22 @@ export function WebGpuComputeWorkspace() {
             </div>
             <pre className="max-h-72 overflow-auto rounded bg-slate-950 p-2.5 font-mono text-[10px] text-slate-300">
               {SWE_CONTINUITY_WGSL.trim()}
+            </pre>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+            <div className="mb-1.5 font-mono text-[11px] font-semibold text-emerald-300">
+              3D WGSL Pass 1 — EOS &amp; Downward Hydrostatic PG (Track 3)
+            </div>
+            <pre className="max-h-72 overflow-auto rounded bg-slate-950 p-2.5 font-mono text-[10px] text-slate-300">
+              {HYDRO3D_EOS_PG_WGSL.trim()}
+            </pre>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+            <div className="mb-1.5 font-mono text-[11px] font-semibold text-amber-300">
+              3D WGSL Pass 4 — Advection + Thomas Diffusion + BG-Split + Knuth TwoSum SR
+            </div>
+            <pre className="max-h-72 overflow-auto rounded bg-slate-950 p-2.5 font-mono text-[10px] text-slate-300">
+              {HYDRO3D_TRACERS_WGSL.trim()}
             </pre>
           </div>
         </div>
