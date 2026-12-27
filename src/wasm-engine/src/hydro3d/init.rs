@@ -1,9 +1,9 @@
 //! Core3D initialization: CSR allocation, 3D/2DV/1DV preset initial conditions & initial RPE/APE baselines.
 
 use crate::config::{ScenarioConfig, Stage2Config};
-use crate::csr3d::{BulkFloat, CsrGrid3D};
+use crate::csr3d::{BulkFloat, CsrGrid3D, VerticalBgProfile};
 use crate::grid::Grid;
-use crate::rpe_ape::{analytical_cylinder_adjustment_with_profile, compute_3d_pe_rpe_ape};
+use crate::rpe_ape::{analytical_cylinder_adjustment_with_profile, compute_3d_pe_rpe_ape_with_bg};
 use super::{ColumnScratch, Core3D, NhCellStencil};
 use super::numerics::eos_density_anomaly_kg_m3;
 
@@ -43,6 +43,9 @@ impl<B: BulkFloat> Core3D<B> {
         let mut scratch = ColumnScratch::new(csr.nz_max);
 
         // Initialize optional baroclinic T', S', rho' anomalies & k_v
+        let cure_lc = s2.precision_cure_mode.to_ascii_lowercase();
+        let use_bg_split = cure_lc == "bg_split" || cure_lc == "bg_split_sr";
+        let sr_enabled = cure_lc == "sr_only" || cure_lc == "bg_split_sr";
         let temp_ref = bc_cfg.map(|b| b.initial_temp_c).unwrap_or(15.0);
         let salt_ref = bc_cfg.map(|b| b.initial_salt_psu).unwrap_or(35.0);
         let rho_ref = if let Some(bc) = bc_cfg {
@@ -50,12 +53,24 @@ impl<B: BulkFloat> Core3D<B> {
         } else {
             cfg.physics.rho0.max(1.0)
         };
+        let mut bg_profile = VerticalBgProfile::constant(temp_ref, salt_ref);
         let (temp, salt, rho_prime, k_v) = if let Some(bc) = bc_cfg {
             let mut temp = vec![B::ZERO; csr.total_t_cells];
             let mut salt = vec![B::ZERO; csr.total_t_cells];
             let mut rho_prime = vec![B::ZERO; csr.total_t_cells];
             let kv_init = B::from_f64(s2.vertical_mixing.kv_bg.max(1.0e-8));
             let k_v = vec![kv_init; csr.total_t_cells];
+            let mut bg_samples: Vec<(f64, f64, f64, f64)> = if use_bg_split {
+                Vec::with_capacity(csr.total_t_cells)
+            } else {
+                Vec::new()
+            };
+            let mut init_tsr_f64: Vec<(usize, f64, f64, f64, f64)> = if use_bg_split {
+                Vec::with_capacity(csr.total_t_cells)
+            } else {
+                Vec::new()
+            };
+            let mut h_max_bg = 1.0_f64;
 
             let x_mid = grid.x_origin + 0.5 * (grid.nx as f64) * grid.dx;
             let y_mid = grid.y_origin + 0.5 * (grid.ny as f64) * grid.dy;
@@ -434,10 +449,26 @@ impl<B: BulkFloat> Core3D<B> {
                         };
 
                         let rp = eos_density_anomaly_kg_m3(tk, sk, rho_ref, &bc.eos);
-                        temp[off + k] = B::from_f64(tk - temp_ref);
-                        salt[off + k] = B::from_f64(sk - salt_ref);
-                        rho_prime[off + k] = B::from_f64(rp);
+                        if use_bg_split {
+                            let zk_val = scratch.z_mid[k];
+                            h_max_bg = h_max_bg.max(-zk_val).max(d[it].max(1.0));
+                            bg_samples.push((zk_val, tk, sk, rp));
+                            init_tsr_f64.push((off + k, zk_val, tk, sk, rp));
+                        } else {
+                            temp[off + k] = B::from_f64(tk - temp_ref);
+                            salt[off + k] = B::from_f64(sk - salt_ref);
+                            rho_prime[off + k] = B::from_f64(rp);
+                        }
                     }
+                }
+            }
+
+            if use_bg_split && !bg_samples.is_empty() {
+                bg_profile = VerticalBgProfile::from_samples(&bg_samples, h_max_bg, temp_ref, salt_ref);
+                for &(idx_m, zk_val, tk, sk, rp) in &init_tsr_f64 {
+                    temp[idx_m] = B::from_f64(tk - bg_profile.eval_t(zk_val));
+                    salt[idx_m] = B::from_f64(sk - bg_profile.eval_s(zk_val));
+                    rho_prime[idx_m] = B::from_f64(rp - bg_profile.eval_rho(zk_val));
                 }
             }
 
@@ -702,10 +733,11 @@ impl<B: BulkFloat> Core3D<B> {
                     n_wet += 1;
                 }
             }
-            let rpe0 = compute_3d_pe_rpe_ape(
+            let rpe0 = compute_3d_pe_rpe_ape_with_bg(
                 &csr,
                 &rho_prime,
                 rho_ref,
+                Some(&bg_profile),
                 eta,
                 &h_init,
                 grid,
@@ -766,6 +798,9 @@ impl<B: BulkFloat> Core3D<B> {
             temp_ref,
             salt_ref,
             rho_ref,
+            bg_profile,
+            sr_enabled,
+            sr_step_counter: 0,
             rpe_0_anom_j,
             ape_0_j,
             analytical_cylinder,

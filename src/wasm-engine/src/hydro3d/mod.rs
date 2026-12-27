@@ -28,7 +28,7 @@ mod step;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ScenarioConfig;
-use crate::csr3d::{BulkFloat, CsrGrid3D};
+use crate::csr3d::{BulkFloat, CsrGrid3D, VerticalBgProfile};
 use crate::grid::Grid;
 use crate::rpe_ape::CylinderAdjustmentAnalytical;
 
@@ -216,6 +216,13 @@ pub struct Core3D<B: BulkFloat> {
     pub temp_ref: f64,
     pub salt_ref: f64,
     pub rho_ref: f64,
+    /// Track 3 precision-cure 1D vertical background profile `(T_0(z), S_0(z), rho'_0(z))` in `f64`
+    /// (`enabled == false` for `M0`/`sr_only`, reducing identically to constant `(temp_ref, salt_ref, 0.0)`).
+    pub bg_profile: VerticalBgProfile,
+    /// Track 3 unbiased deterministic PCG32 stochastic rounding flag (`true` for `sr_only`/`bg_split_sr`).
+    pub sr_enabled: bool,
+    /// Monotonic baroclinic step counter for deterministic reproducible stochastic-rounding seeds.
+    pub sr_step_counter: u64,
     /// Initial discrete 3D sorted RPE anomaly & APE recorded at `t = 0` for `M_num = d(RPE)/dt`.
     pub rpe_0_anom_j: f64,
     pub ape_0_j: f64,
@@ -327,10 +334,10 @@ impl Hydro3DState {
         }
     }
 
-    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, dst: &mut Vec<f32>) -> bool {
+    pub fn pack_volume_f32(&self, prop_id: u32, grid: &Grid, h: &[f64], eta: &[f64], dst: &mut Vec<f32>) -> bool {
         match self {
-            Self::MixedF32(c) => c.pack_volume_f32(prop_id, grid, dst),
-            Self::StrictF64(c) => c.pack_volume_f32(prop_id, grid, dst),
+            Self::MixedF32(c) => c.pack_volume_f32(prop_id, grid, h, eta, dst),
+            Self::StrictF64(c) => c.pack_volume_f32(prop_id, grid, h, eta, dst),
         }
     }
 

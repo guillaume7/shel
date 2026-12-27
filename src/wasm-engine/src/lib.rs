@@ -21,6 +21,7 @@ pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
 pub mod hydro3d;
+pub mod hydro3d_bench_kernel;
 pub mod ic;
 pub mod live_perturb;
 pub mod momentum;
@@ -1180,7 +1181,7 @@ impl ShelEngine {
         let ok = self
             .hydro3d
             .as_ref()
-            .map(|h3| h3.pack_volume_f32(prop_id, &self.grid, &mut self.f32_volume_scratch))
+            .map(|h3| h3.pack_volume_f32(prop_id, &self.grid, &self.h, &self.eta, &mut self.f32_volume_scratch))
             .unwrap_or(false);
         if !ok {
             self.f32_volume_scratch.clear();
