@@ -1,61 +1,142 @@
-# SHEL — Geophysical Fluid Dynamics & Inverse Data Assimilation Laboratory (`v5.1`)
+# SHEL — Shallow-Water & Hydrostatic Equations Laboratory (`v6.2.0`)
 
-> **From regional C-grid shallow water to full 3D planetary cubed-sphere climates and inverse data assimilation:** an interactive **Rust/WebAssembly + WebGL2/Three.js browser laboratory**, a **machine-precision calibrated Python solver**, and the **original 2010 MATLAB reference implementation**.
+[![License: GPL v2+](https://img.shields.io/badge/License-GPLv2+-blue.svg)](COPYING)
+[![Zenodo DOI](https://img.shields.io/badge/Zenodo-10.5281%2Fzenodo.25645140-0369a1.svg)](https://doi.org/10.5281/zenodo.25645140)
+[![Live Lab](https://img.shields.io/badge/Live%20Lab-Zero%20Install-0ea5e9.svg)](https://guillaume7.github.io/shel/)
+
+> **A zero-install, browser-native Geophysical Fluid Dynamics & Ocean Modeling Laboratory compiled from Rust to WebAssembly + WebGPU (WGSL):** unifying **1D water columns**, **2D barotropic shallow water**, **2.5D multi-isopycnal layers**, **3D hydrostatic & non-hydrostatic baroclinic oceans**, **2D & 3D planetary cubed-sphere climates**, **EnKF / exact discrete adjoints**, and **model-agnostic Experiment Setup Sheets** for cross-model reproducibility (ROMS, MOHID, NEMO, MITgcm, GOTM).
+>
+> *Looking for the historical 2010 MATLAB reference implementation and legacy Python port notes? See **[README-matlab.md](README-matlab.md)**.*
 
 <div align="center">
-  <img src="docs/markdown/figs/bump-4.svg" alt="Water level simulation from original MATLAB SHEL" width="600"/>
-  <p><em>Classic SHEL benchmark: gravity-wave radiation and geostrophic adjustment of a Gaussian surface elevation on an Arakawa C-grid (original MATLAB reference footage).</em></p>
+  <img src="docs/images/mode-3d-planetary-ogcm.png" alt="SHEL 3D Global Baroclinic Ocean OGCM with NOAA ETOPO1 bathymetry and coastlines" width="820"/>
+  <p><em>SHEL v6.2.0 Live Laboratory — 3D Global Baroclinic Ocean OGCM on an equiangular gnomonic cubed-sphere (<code>6 × 24 × 24 × 6</code>) with real NOAA ETOPO1 bathymetry, Natural Earth coastlines, semi-implicit barotropic Helmholtz PCG, and wind-driven gyres &amp; Antarctic Circumpolar Current at Day 14.5.</em></p>
 </div>
 
 ---
 
-## Live Interactive Numerical Laboratory (Zero Install)
+## Launch SHEL Instantly (Zero Install)
 
-Run SHEL directly in any modern browser — compiled from **Rust to WebAssembly (`~210 KB` gzipped)** inside a dedicated Web Worker, running **450+ steps/s** on a `128 × 128` grid with real-time **WebGL2 2D colormaps**, **Three.js 3D displaced surface/seabed**, **uPlot 60 FPS diagnostics**, an interactive **Arakawa C-Grid Stencil Inspector**, **Twin-Engine A/B Diff**, **von Neumann Dispersion Lab**, **Finite-Volume HLL/Rusanov Shock Capturing**, **Live RHS Force-Balance**, **Real Bathymetry Import**, **Live Perturbations & RK4 Drifters**, **Two-Layer Baroclinic Mode**, and an embedded **KaTeX Mathematical Lexicon**:
-
-- **Production (Cloudflare Workers):** https://shel-wasm-lab.guillaume-riflet.workers.dev
-- **GitHub Pages Mirror (corporate-VPN friendly):** https://guillaume7.github.io/shel/
-- **Preview (`develop` branch):** https://shel-wasm-lab-preview.guillaume-riflet.workers.dev
-- **Start Learning:** Read the **[SHEL User Guide](docs/USER_GUIDE.md)**, the **[EnKF & Discrete Adjoint Beginner's Guide](docs/ENKF_ADJOINT_GUIDE.md)**, the **[Planetary Cubed-Sphere v5.0 Spec](docs/wasm-lab/PLANETARY_V5_SPEC.md)**, or the **[Scientific Documentation](docs/markdown/README.md)**.
+- **GitHub Pages (Production Mirror, VPN-friendly):** https://guillaume7.github.io/shel/
+- **Cloudflare Workers (Production):** https://shel-wasm-lab.guillaume-riflet.workers.dev
+- **Cloudflare Workers (Preview / `develop`):** https://shel-wasm-lab-preview.guillaume-riflet.workers.dev
+- **Guides & Docs:** [User Guide](docs/USER_GUIDE.md) · [EnKF & Discrete Adjoint Guide](docs/ENKF_ADJOINT_GUIDE.md) · [Planetary v5 Spec](docs/wasm-lab/PLANETARY_V5_SPEC.md) · [Scientific Report](docs/markdown/README.md) · [Legacy MATLAB & Python README](README-matlab.md)
 
 ---
 
-## What Makes SHEL Special?
+## Six Canonical Modeling Modes — Live Simulation Gallery
 
-**SHEL** (*SHallow-water equations modEL*) is an open-source educational and research laboratory for exploring **2D barotropic shallow-water dynamics** — gravity waves, Rossby geostrophic adjustment, Coriolis vorticity, open-boundary radiation (Sommerfeld/GWE & Flather), wetting-and-drying coastal run-up, passive tracer advection, and numerical dispersion/diffusion.
+Every SHEL experiment belongs univocally to one of **six canonical physical modes**, all executed natively in the browser via deterministic Rust/WASM (`f64` / mixed `f64–f32`) with optional WebGPU (`WGSL f32`) acceleration:
 
-Unlike black-box ocean models, SHEL exposes every term and stencil transparently:
-
-1. **Experiment Atlas & Model Builder Kit (`56` Presets)** — Browse 56 calibrated physical regimes spanning 2D barotropic shallow water, 3D hydrostatic/non-hydrostatic baroclinic oceans, planetary cubed-sphere atmospheres/oceans, and inverse GFD — paired with an interactive **Bathymetry & Mask Sculptor**, live **CFL Stability Guard**, **Vaschy–Buckingham $\Pi$-Theorem GFD Scales**, and a **4-Edge Open-Boundary Compass** (Closed / Free-Slip / GWE / Flather / Active Tidal / Cosine Sponge).
-2. **Live Lab (Dual-Colormap 2D WebGL2 + 3D Three.js + 60 FPS Telemetry)** — Inspect **two independent colormaps simultaneously** (e.g., 2D Relative Vorticity $\zeta$ with velocity quivers/streamlines alongside 3D displaced Water Surface $\eta$ over exposed seabed bathymetry), slice 1D cross-sections, drop interactive **Mooring Probes**, and monitor real-time `TE / KE / PE`, Volume, Enstrophy, Potential Vorticity, and Okubo–Weiss ($Q$) time series.
-3. **Planetary Cubed-Sphere GFD Observatory (`v5.0`, Phases 1–3)** — Zero-polar-singularity **Equiangular Gnomonic Cubed-Sphere (`C24`/`C36 × 6`)** in Rust/WASM with 12 planetary presets: **Williamson Test 2 & 6 (Rossby–Haurwitz $m=4$)**, **Galewsky Jet**, **Jupiter Banded Jets (Rhines scale $L_\beta$)**, **Earth Global Tsunami**, **3D $\sigma$-coordinate Held–Suarez (1994) Atmospheric GCM** with Hadley/Ferrel overturning $\Psi(\phi,\sigma)$, **Tidally Locked Exoplanet**, **3D Boussinesq Earth Global Ocean (OGCM)**, **Clausius–Clapeyron Moist ITCZ**, and **Budyko–Sellers Snowball Earth Ice–Albedo Hysteresis** with a live Solar Constant $S/S_0$ slider and clickable 3D altitude/depth meridional slices!
-4. **Inverse GFD: EnKF Data Assimilation & Exact Discrete Adjoint Studio (`v5.1`)** — Open **`Tools → DA / Adjoint`** to run a live **Observing System Simulation Experiment (OSSE)** with a **Serial Stochastic Ensemble Kalman Filter (EnKF)** featuring **Gaspari–Cohn (1999) compact-support localization**, **multiplicative covariance inflation**, **Mooring Buoys** vs. **Satellite Altimetry Swath**, and **cross-variate reconstruction** of unobserved currents $(u, v)$ from $\eta$-only observations — plus **Exact Discrete Adjoints ($\mathcal{M}^T$)** verified live to machine precision ($\epsilon_{\mathrm{adj}} \sim 10^{-14}$) for **Coastal Surge Sensitivity** and **Backward Pollutant Source Inversion**. New to EnKF? Start with **[docs/ENKF_ADJOINT_GUIDE.md](docs/ENKF_ADJOINT_GUIDE.md)**!
-5. **2D Arakawa C-Grid Stencil Lab** — Visually inspect all **484 discrete finite-difference stencil combinations** across `Continuity`, `Zonal Momentum (U)`, `Meridional Momentum (V)`, and `Tracer` equations for interior cells, all 15 closed-wall bitmasks (no-slip & free-slip), all 15 open-boundary topologies across 5 OBC schemes, and wet/dry coastal interfaces — with exact live KaTeX equations and color-coded active/masked grid nodes.
-6. **Embedded Scientific Lexicon (`54+` KaTeX Entries)** — Click any `?` badge anywhere in the UI to open a contextual **KaTeX reference drawer** covering every physical parameter, Vaschy–Buckingham dimensionless number ($\text{Fr}$, $\text{Ro}$, $\text{Bu}$, $\text{Re}$, $\text{Ek}$, $\text{Ri}$, $R_d$), numerical scheme, cubed-sphere metric, Held–Suarez GCM, Snowball Earth hysteresis, EnKF localization, and exact discrete adjoints.
-7. **Built-In Client-Side BYOK AI Tutor & Persistent Second Brain (`34` Curated Notes)** — Click **AI Tutor** (or press `Ctrl/Cmd+K`) to open a 100% client-side scientific copilot with **dynamic model discovery** for **Google Gemini**, **OpenAI / Codex**, **Anthropic Claude**, **GitHub Models / Copilot**, or any custom OpenAI-compatible endpoint (Ollama, LM Studio, `shel-lab relay`). It operates SHEL's live `window.__SHEL_LAB__` AI handles, coaches EnKF beginners step-by-step, and maintains a browser-persisted **IndexedDB Second Brain** pre-loaded with 34 tutorials, GFD science notes, planetary/EnKF guides, numerical recipes, and Obsidian Markdown export.
-8. **Portable AI Skill & `shel-lab` CLI (`skills/shel-lab/`, `tools/shel-lab-cli/`)** — Scriptable zero-dependency Node.js CLI running the compiled Rust WASM engine headlessly (`1,000+ steps/s`) for batch runs, parameter sweeps, `#scenario=` URL generation, live CDP browser control, and optional localhost BYOK CORS relay.
-9. **Numerical Algorithms & 3D/Baroclinic Physics Sandboxes (Waves 3 & 4)** — **Twin-Engine Split-Screen A/B Diff**, **von Neumann Stability & Arakawa A/B/C/D Dispersion Lab**, **Shock-Capturing Finite-Volume Godunov (`HLL`/`Rusanov`)**, **Live Momentum RHS Force-Balance**, **3D Hydrostatic & Non-Hydrostatic Line-PCG Baroclinic Solver** with **Beckers–Vandermonde `U5`/`MP5`**, **$\beta$-Plane Stommel/Munk Gyres**, **Real-World Bathymetry Importer**, **Live Mid-Run Perturbations & RK4 Drifters**, and **Reproducible `#scenario=` URL Sharing**.
+### 1. `1d_column` — 1D Vertical Water Column (GOTM $k$–$\varepsilon$ / MY2.5)
+Unconditionally stable implicit Thomas vertical diffusion, UNESCO-1983 / TEOS-10 EOS, Jerlov shortwave penetration, COARE air–sea heat fluxes, and GOTM $k$–$\varepsilon$ turbulence closure.
 
 <div align="center">
-  <img src="docs/markdown/figs/arakawaCgrid.svg" alt="Arakawa C-grid staggered mesh" width="420"/>
-  <p><em>Arakawa C-grid staggered mesh: elevation/depth $(\eta, H)$ at T-cell centres, zonal velocity $u$ on West/East faces, meridional velocity $v$ on South/North faces.</em></p>
+  <img src="docs/images/mode-1d-ows-papa.png" alt="SHEL 1D OWS Papa vertical mixing and mixed-layer deepening" width="760"/>
+  <p><em><strong>1D Column — OWS Papa (50°N, 145°W):</strong> 50 σ-layers deepening the seasonal mixed layer under 14 m/s autumn storm winds and surface cooling (Day 6.8).</em></p>
+</div>
+
+### 2. `2d_barotropic` — 2D Barotropic Shallow Water (Arakawa C-Grid & Godunov FV)
+Leapfrog–Asselin, RK2/Heun, Semi-Implicit ADI, and hydrostatic well-balanced Finite-Volume (`HLL` / `Rusanov` + MUSCL) solvers with 4-sided Flather/Radiative/Sponge OBCs, wetting & drying, Peregrine Boussinesq dispersion, MP5/TVD tracers, and RK4 drifters.
+
+<div align="center">
+  <img src="docs/images/mode-2d-von-karman.png" alt="SHEL 2D Barotropic Von Karman vortex street with MP5 dye wake" width="760"/>
+  <p><em><strong>2D Barotropic — Sustained Von Kármán Vortex Street:</strong> alternating wake shedding past a coastal island with no-slip wall shear and 5th-order MP5 passive dye advection.</em></p>
+</div>
+
+### 3. `2.5d_isopycnal` — 2.5D Multi-Isopycnal Layers (Reduced-Gravity Baroclinic)
+Stacked isopycnal shallow-water layers $(\rho_k, h_k, \mathbf{u}_k)$ resolving first-mode internal Rossby adjustment, coastally trapped internal Kelvin waves, and Phillips baroclinic shear instability via Beckers 5th-order `U5/MP5` + `SSP-RK3`.
+
+<div align="center">
+  <img src="docs/images/mode-2.5d-baroclinic-shear.png" alt="SHEL 2.5D Baroclinic Shear Jet mesoscale eddies" width="760"/>
+  <p><em><strong>2.5D Multi-Isopycnal — Baroclinic Shear Jet:</strong> vertically sheared zonal jet releasing Available Potential Energy (APE) into crisp mesoscale meanders and eddies (11.4 hr).</em></p>
+</div>
+
+### 4. `3d_baroclinic` — 3D Baroclinic Ocean (Hydrostatic CSR & Non-Hydrostatic Line-PCG)
+Full 3D Boussinesq ocean core with $\sigma$, lopped Cartesian $z$, and MOHID hybrid $\sigma$-top coordinates, CSR active-water packing, Shchepetkin & McWilliams (2003) 4th-order cubic-spline Density-Jacobian PG, **Track 3** `f32` precision cure (vertical background splitting + Knuth TwoSum PCG32 stochastic rounding), **Track 4** 4th-order skew-symmetric Kronecker Coriolis + Beckers Vandermonde advection, rigid-lid vs. free-surface toggle, Winters (1995) RPE/APE energetics, and full 2DV/3D non-hydrostatic Poisson projection.
+
+<div align="center">
+  <img src="docs/images/mode-3d-lock-exchange-kh.png" alt="SHEL 3D/2DV Non-Hydrostatic Lock-Exchange Kelvin-Helmholtz billows" width="760"/>
+  <p><em><strong>3D / 2DV Non-Hydrostatic Baroclinic — Lock-Exchange Kelvin–Helmholtz Billows (288 × 88):</strong> fractional-step Line-PCG non-hydrostatic Poisson solver capturing overturning shear billows and velocity vectors along the density interface.</em></p>
+</div>
+
+### 5. `2d_planetary` — 2D Planetary Shallow Water (Gnomonic Cubed-Sphere)
+Zero-polar-singularity equiangular gnomonic cubed-sphere (`6 × N_c × N_c`) with 6-face vector halo exchange, 4th-order hyperdiffusion, Williamson #2/#5/#6 benchmarks, Galewsky mid-latitude jet instability, Jupiter banded jets, and astronomical $M_2$ lunar tides.
+
+<div align="center">
+  <img src="docs/images/mode-2d-planetary-rh4.png" alt="SHEL 2D Planetary Williamson #6 Rossby-Haurwitz wavenumber-4 wave" width="760"/>
+  <p><em><strong>2D Planetary — Williamson #6 Rossby–Haurwitz Wave (m = 4):</strong> spherical planetary vorticity wave propagating eastward across the 6-panel cubed-sphere mesh (Day 4.6).</em></p>
+</div>
+
+### 6. `3d_planetary` — 3D Planetary Baroclinic GCM / OGCM (`6 × N_c × N_c × N_z`)
+Full 3D spherical primitive equations supporting both **$\sigma$-coordinate atmospheric GCMs** (Held–Suarez 1994, Showman–Polvani tidally locked exoplanet, Clausius–Clapeyron moist ITCZ, Budyko–Sellers Snowball Earth ice–albedo hysteresis) and **3D Boussinesq global ocean OGCMs** (NOAA ETOPO1 seabed, semi-implicit barotropic Helmholtz solver, global wind stress curl & MOC — shown in the hero banner above).
+
+---
+
+## Model-Agnostic Experiment Setup Sheets (`v6.2.0`)
+
+Every experiment in SHEL projects deterministically into a frozen **`shel-experiment-contract/v1`** setup contract with a unique canonical fingerprint (`shel-exp-<hash>`), **ROMS / MOHID / NEMO** equivalence crosswalk, and derived physical scales ($c_0, c_1, R_d, \mathrm{CFL}_0$):
+
+- **Baseline Sheet**: Full univocal specification of every parameter for the mode.
+- **Simplified Sheet**: Compact delta table listing only the **non-default parameters** relative to the mode's published baseline defaults.
+- **Export Formats**: **Markdown (`.md`)**, print-ready **HTML (`.html`)**, publication-grade **LaTeX (`booktabs`/`longtable`, `.tex`)**, and **PDF** (browser Print-to-PDF or local `pdflatex` batch CLI for Zenodo DOI artefacts).
+
+<div align="center">
+  <img src="docs/images/experiment-setup-sheet.png" alt="SHEL Experiment Setup Sheet exporter modal" width="760"/>
+  <p><em>Interactive Experiment Setup Sheet modal available from Experiment Atlas, Model Builder, and Live Laboratory — switch between Simplified, Baseline, and Mode Defaults across HTML, Markdown, LaTeX, and PDF.</em></p>
 </div>
 
 ---
 
-## Verified Three-Engine Calibration (`MATLAB / Octave ↔ Python ↔ Rust WASM`)
+## Additional Interactive Studios & Scientific Tools
 
-Every core solver in SHEL is cross-verified against GNU Octave / MATLAB reference trajectories to near IEEE-754 double-precision machine epsilon (`<= 8.7e-15`):
+- **WebGPU Compute Accelerator & Twin-Engine A/B Diff**: Run lock-step CPU (`f64`/`f32`) vs. WebGPU (`WGSL f32`) duels (including Track 3 3D baroclinic WGSL with delta-form BG-split + TwoSum stochastic rounding) and export paper-ready CSV/JSON telemetry.
+- **Inverse GFD Studio (`Tools → DA / Adjoint`)**: Live **Serial Stochastic EnKF** (Gaspari–Cohn localization, multiplicative inflation, mooring vs. satellite swath OSSEs) and **Exact Discrete Adjoints ($\mathcal{M}^T$)** verified to machine precision ($\sim 10^{-14}$).
+- **Arakawa C-Grid Stencil Lab & Embedded KaTeX Lexicon**: Inspect all 484 discrete C-grid stencils (walls, OBCs, wet/dry interfaces) and 54+ interactive KaTeX GFD entries.
+- **MOHID Water Bidirectional Bridge**: Import & export runnable MOHID Water `.zip` projects directly from the browser.
+- **Client-Side BYOK AI Tutor & Second Brain**: Optional Gemini / OpenAI / Anthropic / GitHub Models / Ollama copilot operating live `window.__SHEL_LAB__` handles with an IndexedDB scientific notebook.
 
-| Benchmark | Physical Phenomenon | Octave ↔ Python Parity | Octave ↔ Rust WASM Parity |
-|-----------|---------------------|------------------------|---------------------------|
-| **IC-B** | Gaussian bump with Coriolis & open boundaries | `OK` (`~1e-15`) | `OK` (`<= 8.7e-15`) |
-| **IC-G** | Closed-basin symmetric wave reflection | `OK` (`~1e-15`) | `OK` (`<= 5.0e-15`) |
-| **D-OB** | 4-edge GWE + Flather radiation | `OK` (`~1e-15`) | `OK` (`<= 8.7e-15`) |
-| **C-SU** | Wind-driven coastal set-up & bottom drag | `OK` (`~1e-14`) | `OK` (`<= 8.7e-15`) |
-| **T-FT** | Flat-top Gaussian tracer advection | `OK` (`~1e-15`) | `OK` (`<= 5.0e-15`) |
-| **DIAG / PV / ORCH** | Energy (`TE/KE/PE`), Enstrophy, Okubo–Weiss, PV | `OK` (`~1e-15`) | `OK` (`8/8` Rust tests pass) |
-| **Wetting & Drying** | Positive-depth flux-limited coastal run-up | — | Mass drift `2.55e-15` |
+---
+
+## Quickstart: Running SHEL Locally & Exporting Zenodo Setup Sheets
+
+Requirements: **Node.js 20+**, **Rust stable** (`rustup target add wasm32-unknown-unknown`), and **`wasm-pack`** (plus `pdflatex` for CLI PDF compilation).
+
+```bash
+# 1. Build & test the Rust WebAssembly engine
+cd src/wasm-engine
+cargo test --release
+wasm-pack build --target web --release --out-dir ../web-lab/src/wasm-pkg
+
+# 2. Launch the interactive SHEL Web Lab locally
+cd ../web-lab
+npm install
+npm run dev
+# -> Open http://localhost:5173/
+
+# 3. Run typecheck, unit tests & compiled-WASM physics audit
+npm run typecheck && npm run test
+
+# 4. Batch-export model-agnostic Experiment Setup Sheets (Markdown, HTML, LaTeX & PDF)
+npm run export:sheets -- \
+  --baselines \
+  --experiment all \
+  --variant both \
+  --format markdown,html,latex,pdf \
+  --out ../../output/experiment-sheets
+```
+
+---
+
+## Peer-Reviewed Research Tracks & Archival Snapshots
+
+To guarantee exact bit-for-bit reproducibility for manuscripts under review while SHEL continues to evolve on `develop` and `master`, each research track is immutably pinned on its own protected branch and Git tag:
+
+| Track | Focus | Protected Branch & Tag | Archival Reference |
+|-------|-------|------------------------|--------------------|
+| **Track 2 (GMD)** | SHEL v5.4 browser-native Rust/WASM + WebGPU GFD architecture & multi-coordinate ocean core | `protected/track2-gmd` · `v5.4.1-track2-gmd` (`8871710`) | Zenodo DOI [`10.5281/zenodo.25645140`](https://doi.org/10.5281/zenodo.25645140) |
+| **Track 3 (CPC)** | Pure-`f32` precision cure (1D vertical BG-split + Knuth TwoSum PCG32 SR) & 3D WebGPU WGSL core | `protected/track3-comphy` · `v6.0.0-track3-comphy` (`ff02c35`) | Reproducible via `npm run benchmark:track3-cure` |
+| **Track 4 (JCP)** | 4th-order skew-symmetric Kronecker Coriolis + Beckers Vandermonde advection & anisotropy benchmarks | `protected/track4-jcp` · `v6.1.0-track4-jcp` (`1c87e3c`) | Reproducible via `cargo test --test track4_coriolis4_tests` |
 
 ---
 
@@ -63,113 +144,28 @@ Every core solver in SHEL is cross-verified against GNU Octave / MATLAB referenc
 
 | Directory | Contents |
 |-----------|----------|
-| [`src/wasm-engine/`](src/wasm-engine/) | Pure-Rust `f64` SWE + Tracer + Wetting/Drying + OBC + Diagnostics core compiled to WebAssembly (`wasm-pack`) |
-| [`src/web-lab/`](src/web-lab/) | React 19 + TypeScript + Vite 6 + Tailwind v4 interactive browser lab (WebGL2, Three.js, uPlot, KaTeX, ES-module Web Worker) |
-| [`src/python/`](src/python/) | Modular calibrated Python port (`shel.model.solvers`, `boundary_conditions`, `diagnostics`, NetCDF/Parquet/JSON outputs, FastAPI web backend) |
-| [`src/matlab/`](src/matlab/) | Original 2010 MATLAB SHEL implementation (`run.m`, GUI, finite-volume C-grid model) |
-| [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Hands-on handbook for the interactive WASM Lab, presets, OBCs, and diagnostics |
-| [`docs/markdown/`](docs/markdown/) | Full scientific report (corrected 2026 edition: Part 1 Fundamentals, Part 2 Validation, Part 3 Advanced Analysis, References) |
-| [`docs/wasm-lab/`](docs/wasm-lab/) | Architecture, frozen ABI contracts, Cloudflare/PostHog setup, and Wave 3/4 multi-session development roadmap |
-| [`tests/`](tests/) | Python calibration & regression suite (`153` tests) and golden Octave/WASM reference fixtures |
+| [`src/wasm-engine/`](src/wasm-engine/) | Rust `f64`/mixed-precision 1D/2D/2.5D/3D/Planetary/EnKF/Adjoint core compiled to WebAssembly |
+| [`src/web-lab/`](src/web-lab/) | React 19 + TypeScript + Vite 6 + Tailwind v4 interactive browser lab (WebGL2, WebGPU, Three.js, uPlot, KaTeX) |
+| [`src/web-lab/src/features/experiment-sheets/`](src/web-lab/src/features/experiment-sheets/) | Model-agnostic `shel-experiment-contract/v1` engine, mode defaults, and MD/HTML/LaTeX/PDF renderers |
+| [`src/python/`](src/python/) | Calibrated Python reference port & FastAPI dashboard (see [README-matlab.md](README-matlab.md)) |
+| [`src/matlab/`](src/matlab/) | Original 2010 MATLAB SHEL reference implementation (see [README-matlab.md](README-matlab.md)) |
+| [`docs/`](docs/) | User Guide, EnKF/Adjoint Guide, Scientific Report, and captured mode gallery (`docs/images/`) |
+| [`tools/shel-lab-cli/`](tools/shel-lab-cli/) | Headless Node.js CLI running compiled Rust/WASM for batch sweeps and `#scenario=` generation |
 
 ---
 
-## Quickstart: Running Locally
+## Citation & License
 
-### 1. Interactive WASM Numerical Lab (Rust + React)
-
-Requirements: Node.js 20+, Rust stable (`rustup target add wasm32-unknown-unknown`), and `wasm-pack`.
-
-```bash
-# Build the Rust WebAssembly engine into src/web-lab/src/wasm-pkg/
-cd src/wasm-engine
-cargo test --release
-wasm-pack build --target web --release --out-dir ../web-lab/src/wasm-pkg
-
-# Start the interactive web laboratory
-cd ../web-lab
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173` in your browser. Run `npm run typecheck && npm run test` to execute the full TypeScript and compiled-WASM Vitest suite.
-
-### 2. Python Solver & Calibration Suite
-
-Requirements: Python 3.10+.
-
-```bash
-pip install -e .
-PYTHONPATH=src/python pytest -q
-
-# Run a Flather + sponge example
-PYTHONPATH=src/python python3 examples/python/leapfrog_flather_dirichlet_sponge_example.py
-```
-
-The Python port also includes a FastAPI + React legacy dashboard (`src/python/shel/web/` + `src/web/`):
-
-<div align="center">
-  <img src="docs/markdown/figs/web_dashboard.png" alt="SHEL Python Web Dashboard" width="760"/>
-  <p><em>SHEL Python Web Dashboard: real-time 200×200 field visualizations and numerical diagnostics.</em></p>
-</div>
-
-### 3. Original MATLAB SHEL (2010)
-
-```matlab
-cd src/matlab
-run
-```
-
----
-
-## Reference Footage from Original MATLAB SHEL (2010)
-
-SHEL was originally developed during doctoral research at Instituto Superior Técnico (Lisbon) to study geostrophic adjustment, numerical vs. physical viscosity half-lives, and Okubo–Weiss diagnostics of open-boundary reflections:
-
-<div align="center">
-  <img src="docs/markdown/figs/radiate-coriolis-energy.svg" alt="Energy evolution during rotating geostrophic adjustment" width="580"/>
-  <p><em>Rotating Gaussian bump with GWE + Flather open boundaries: ~2/3 of initial total energy radiates outward in the gravity wave while ~1/3 remains locked in geostrophic balance (split 50/50 between KE and PE).</em></p>
-</div>
-
-<div align="center">
-  <img src="docs/markdown/figs/radiate-coriolis-velocity-modulus-sam2p.svg" alt="Velocity modulus field with Coriolis effect" width="580"/>
-  <p><em>Velocity modulus field during geostrophic adjustment of a Gaussian surface elevation on a rotating f-plane.</em></p>
-</div>
-
----
-
-## Documentation & Scientific Report
-
-- **[EnKF & Discrete Adjoint Beginner's Guide (`v5.1`)](docs/ENKF_ADJOINT_GUIDE.md)** — Zero-barrier, mathematically rigorous tutorial for learning Ensemble Kalman Filtering (OSSEs, Kalman Gain, Gaspari–Cohn localization, multiplicative inflation, cross-variate velocity updates) and Exact Discrete Adjoints (coastal surge sensitivity & backward pollutant source inversion) hands-on in SHEL.
-- **[Planetary Cubed-Sphere GFD Specification (`v5.0`)](docs/wasm-lab/PLANETARY_V5_SPEC.md)** — Architecture and physics spec for SHEL's equiangular gnomonic cubed-sphere ($C_N \times 6$), 3D $\sigma$-coordinate Held–Suarez GCM, Earth Global Ocean OGCM, Moist ITCZ, and Snowball Earth hysteresis.
-- **[User Guide](docs/USER_GUIDE.md)** — Practical tutorial for exploring presets, sculpting bathymetry, choosing OBCs, inspecting C-grid stencils, and reading telemetry plots.
-- **[Scientific Documentation (2026 Corrected Edition)](docs/markdown/README.md)**
-  - [Abstract and Keywords](docs/markdown/swe-abstract.md)
-  - [Part 1: Governing Equations, Arakawa C-Grid, Boundary Conditions & CTCS Scheme](docs/markdown/swe-part1.md)
-  - [Part 2: Gaussian Bump Geometry, Energy & Conservation Validation](docs/markdown/swe-part2.md)
-  - [Part 3: Energy Decay Half-Life, Radiation BCs, Geostrophic Equilibrium & Okubo–Weiss Analysis](docs/markdown/swe-part3.md)
-  - [Conclusions & Bibliography](docs/markdown/swe-references.md)
-- **[Transversal AI-Native Agency Roadmap (Wave 2.5 — First)](docs/wasm-lab/WAVE2.5_AI_ROADMAP.md)** — Planned in-browser AI handles (`window.__SHEL_LAB__`) & data exporters (`X1`), portable AI Skill + `shel-lab` CLI (`X2`), client-side IndexedDB Second Brain with built-in space tutorials (`X3`), and zero-backend multi-provider BYOK AI Tutor chat supporting Gemini, OpenAI/Codex, Anthropic, and GitHub Models/Copilot (`X4`).
-- **[Next-Generation Physics & Algorithms Roadmap (Waves 3 & 4)](docs/wasm-lab/WAVE3_ROADMAP.md)** — Planned multi-stream expansion into Twin-Engine A/B Algorithm Diff (`A1`), von Neumann Dispersion Analyzer (`A2`), Finite-Volume HLL/Rusanov Solver (`A3`), Live RHS Force-Balance Inspector (`A4`), $\beta$-Plane Gyres & Kelvin Waves (`B1`), Real Bathymetry Importer (`B2`), Live Perturbation & Drifter Lab (`B3`), and 2-Layer Baroclinic Mode (`B4`).
-
----
-
-## How to Cite
-
-If you use SHEL in academic courses, theses, or research, please cite:
+SHEL is released under the **GNU General Public License v2.0 or later** ([COPYING](COPYING)). If you use SHEL in research or teaching, please cite [CITATION.cff](CITATION.cff):
 
 ```bibtex
-@techreport{riflet2010shel,
-  author      = {Riflet, Guillaume},
-  title       = {{SHEL}, a Shallow-Water Numerical Model: Scientific Documentation},
-  institution = {Instituto Superior T{\'e}cnico, Universidade T{\'e}cnica de Lisboa},
-  year        = {2010},
-  url         = {https://github.com/guillaume7/shel}
+@software{riflet_2026_shel,
+  author       = {Riflet, Guillaume},
+  title        = {{SHEL: Shallow-Water and Hydrostatic Equations Laboratory (Rust/WASM + WebGPU)}},
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {5.4.1},
+  doi          = {10.5281/zenodo.25645140},
+  url          = {https://doi.org/10.5281/zenodo.25645140}
 }
 ```
-
-## Contact & License
-
-- **Author:** Guillaume Riflet (`guillaume.riflet [at] gmail.com`)
-- **License:** See [`COPYING`](COPYING)
-- Issues, classroom case studies, and pull requests are warmly welcome!
