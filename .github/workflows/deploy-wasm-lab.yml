@@ -100,7 +100,7 @@ jobs:
       - name: Build Official Versioned Scientific Documentation (v6.3.0 + legacy)
         run: |
           uv venv docs/scientific/.venv
-          uv pip install --python docs/scientific/.venv/bin/python -e docs/scientific
+          uv pip install --python docs/scientific/.venv/bin/python -r docs/scientific/pyproject.toml
           NO_MKDOCS_2_WARNING=1 ./docs/scientific/build_docs.sh
           rm -rf src/web-lab/dist/docs
           cp -r docs/scientific/site src/web-lab/dist/docs
