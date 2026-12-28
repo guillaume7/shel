@@ -1,0 +1,117 @@
+/* SHEL Scientific Documentation — Academic Theme Enhancements */
+
+:root,
+[data-md-color-scheme="default"] {
+  --shel-ocean: #0c4a6e;
+  --shel-cyan: #0369a1;
+  --shel-slate: #334155;
+  --shel-figure-bg: #f8fafc;
+  --shel-figure-border: #cbd5e1;
+  /* Deeper WCAG-AA/AAA ocean-blue hyperlinks for bright mode */
+  --md-typeset-a-color: #0369a1;
+  --md-accent-fg-color: #075985;
+  --md-primary-fg-color: #0e7490;
+  --md-primary-fg-color--light: #0284c7;
+  --md-primary-fg-color--dark: #0c4a6e;
+}
+
+[data-md-color-scheme="slate"] {
+  --shel-ocean: #38bdf8;
+  --shel-cyan: #7dd3fc;
+  --shel-slate: #cbd5e1;
+  --shel-figure-bg: #1e293b;
+  --shel-figure-border: #334155;
+  --md-typeset-a-color: #38bdf8;
+  --md-accent-fg-color: #7dd3fc;
+}
+
+/* Crisp scientific figures & SVG stencil cards */
+.md-typeset figure {
+  margin: 1.5rem auto;
+  padding: 1rem 1.15rem 0.85rem;
+  background: var(--shel-figure-bg);
+  border: 1px solid var(--shel-figure-border);
+  border-radius: 0.5rem;
+  text-align: center;
+  max-width: 100%;
+}
+
+.md-typeset figure img,
+.md-typeset figure svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto 0.65rem;
+  border-radius: 0.25rem;
+}
+
+/* Ensure legacy light-background SVGs stay legible in dark mode */
+[data-md-color-scheme="slate"] .md-typeset img[src$=".svg"] {
+  background: #ffffff;
+  padding: 0.4rem;
+  border-radius: 0.35rem;
+}
+
+.md-typeset figcaption {
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: var(--md-default-fg-color--light);
+  text-align: left;
+  margin-top: 0.4rem;
+}
+
+/* Zero-sliders policy: never show horizontal scrollbars on equations */
+.md-typeset div.arithmatex {
+  overflow: visible;
+  padding: 0.2rem 0;
+}
+
+.md-typeset span.arithmatex {
+  overflow: visible;
+  display: inline;
+}
+
+.md-typeset mjx-container {
+  overflow: visible !important;
+  max-width: 100%;
+}
+
+.md-typeset mjx-container[display="true"] {
+  margin: 0.75em 0 !important;
+}
+
+.md-typeset mjx-container[display="true"] > svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Mode badges in tables and headers */
+.shel-badge {
+  display: inline-block;
+  font-family: var(--md-code-font-family);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(2, 132, 199, 0.12);
+  color: var(--shel-ocean);
+  border: 1px solid rgba(2, 132, 199, 0.3);
+  vertical-align: middle;
+}
+
+/* Print-friendly scientific report layout */
+@media print {
+  .md-header,
+  .md-sidebar,
+  .md-footer,
+  .md-top {
+    display: none !important;
+  }
+  .md-content {
+    margin: 0 !important;
+  }
+  figure,
+  .admonition {
+    break-inside: avoid;
+  }
+}

@@ -1,0 +1,51 @@
+# Bibliography
+
+Complete list of foundational GFD, numerical oceanography, atmospheric dynamics, and data assimilation references cited across the SHEL v6.3.0 Scientific Documentation.
+
+- **Arakawa, A. & Lamb, V. R. (1977).** Computational design of the basic dynamical processes of the UCLA general circulation model. *Methods in Computational Physics*, 17, 173–265.
+- **Asselin, R. (1972).** Frequency filter for time integrations. *Monthly Weather Review*, 100(6), 487–490.
+- **Audusse, E., Bouchut, F., Bristeau, M.-O., Klein, R. & Perthame, B. (2004).** A fast and stable well-balanced scheme with hydrostatic reconstruction for shallow water flows. *SIAM Journal on Scientific Computing*, 25(6), 2050–2065.
+- **Beckers, J.-M. (1991).** Application of a 3D model to the Western Mediterranean. *Journal of Marine Systems*, 1(4), 315–332.
+- **Beckers, J.-M., Burchard, H., Campin, J.-M., Deleersnijder, E. & Mathieu, P.-P. (1998).** Another reason why simple discretizations of the pressure gradient force in $\sigma$-coordinate ocean models fail. *Journal of Physical Oceanography*, 28(7), 1552–1559.
+- **Bryan, K. (1969).** A numerical method for the study of the circulation of the world ocean. *Journal of Computational Physics*, 4(3), 347–376.
+- **Bryan, K. & Cox, M. D. (1967).** A numerical investigation of the oceanic general circulation. *Tellus*, 19(1), 54–80.
+- **Budyko, M. I. (1969).** The effect of solar radiation variations on the climate of the Earth. *Tellus*, 21(5), 611–619.
+- **Burchard, H., Bolding, K. & Villarreal, M. R. (1999).** *GOTM, a General Ocean Turbulence Model: Theory, Implementation and Test Cases.* European Commission Report EUR 18745 EN.
+- **Canuto, V. M., Howard, A., Cheng, Y. & Dubovikov, M. S. (2001).** Ocean turbulence. Part I: One-point closure model — momentum and heat vertical diffusivities. *Journal of Physical Oceanography*, 31(6), 1413–1426.
+- **Cox, M. D. (1984).** *A Primitive Equation, 3-Dimensional Model of the Ocean.* GFDL Ocean Group Technical Report No. 1, Geophysical Fluid Dynamics Laboratory / NOAA, Princeton.
+- **Cushman-Roisin, B. & Beckers, J.-M. (2011).** *Introduction to Geophysical Fluid Dynamics: Physical and Numerical Aspects* (2nd ed.). Academic Press.
+- **Dukowicz, J. K. & Smith, R. D. (1994).** Implicit free-surface method for the Bryan–Cox–Semtner ocean model. *Journal of Geophysical Research: Oceans*, 99(C4), 7991–8014.
+- **Ekman, V. W. (1905).** On the influence of the Earth's rotation on ocean-currents. *Arkiv för Matematik, Astronomi och Fysik*, 2(11), 1–52.
+- **Evensen, G. (2009).** *Data Assimilation: The Ensemble Kalman Filter* (2nd ed.). Springer.
+- **Flather, R. A. (1976).** A tidal model of the north-west European continental shelf. *Mémoires de la Société Royale des Sciences de Liège*, 6(10), 141–164.
+- **Galewsky, J., Scott, R. K. & Polvani, L. M. (2004).** An initial-value problem for testing numerical models of the global shallow-water equations. *Tellus A*, 56(5), 429–440.
+- **Gaspari, G. & Cohn, S. E. (1999).** Construction of correlation functions in two and three dimensions. *Quarterly Journal of the Royal Meteorological Society*, 125(554), 723–757.
+- **Griffies, S. M. (2004).** *Fundamentals of Ocean Climate Models.* Princeton University Press.
+- **Griffiths, R. W. & Linden, P. F. (1981).** The stability of vortices in a rotating, stratified fluid. *Journal of Fluid Mechanics*, 105, 283–316.
+- **Harten, A., Lax, P. D. & van Leer, B. (1983).** On upstream differencing and Godunov-type schemes for hyperbolic conservation laws. *SIAM Review*, 25(1), 35–61.
+- **Held, I. M. & Suarez, M. J. (1994).** A proposal for the intercomparison of the dynamical cores of atmospheric general circulation models. *Bulletin of the American Meteorological Society*, 75(10), 1825–1830.
+- **Killworth, P. D., Stainforth, D., Webb, D. J. & Paterson, S. M. (1991).** The development of a free-surface Bryan–Cox–Semtner ocean model. *Journal of Physical Oceanography*, 21(9), 1333–1348.
+- **Knuth, D. E. (1969).** *The Art of Computer Programming, Vol. 2: Seminumerical Algorithms.* Addison-Wesley.
+- **Koren, B. (1993).** A robust upwind discretization method for advection, diffusion and source terms. In *Numerical Methods for Advection–Diffusion Problems* (ed. C. B. Vreugdenhil & B. Koren), Vieweg, 117–138.
+- **Large, W. G., McWilliams, J. C. & Doney, S. C. (1994).** Oceanic vertical mixing: A review and a model with a nonlocal boundary layer parameterization. *Reviews of Geophysics*, 32(4), 363–403.
+- **Mahdinia, M., Hassanzadeh, P., Marcus, P. S. & Jiang, C.-H. (2017).** Stability of 3D Gaussian vortices in an unbounded, rotating, vertically stratified, Boussinesq flow: linear analysis. *Journal of Fluid Mechanics*, 824, 97–134.
+- **Marshall, J., Hill, C., Perelman, L. & Adcroft, A. (1997).** Hydrostatic, quasi-hydrostatic, and nonhydrostatic ocean modeling. *Journal of Geophysical Research: Oceans*, 102(C3), 5733–5752.
+- **Martins, F., Leitão, P., Silva, A. & Neves, R. (2001).** 3D modelling in the Sado estuary using a new generic vertical discretization approach. *Oceanologica Acta*, 24(S1), 51–62.
+- **Mellor, G. L. & Yamada, T. (1982).** Development of a turbulence closure model for geophysical fluid problems. *Reviews of Geophysics*, 20(4), 851–875.
+- **Munk, W. H. (1950).** On the wind-driven ocean circulation. *Journal of Meteorology*, 7(2), 80–93.
+- **Orlanski, I. (1976).** A simple boundary condition for unbounded hyperbolic flows. *Journal of Computational Physics*, 21(3), 251–269.
+- **Peregrine, D. H. (1967).** Long waves on a beach. *Journal of Fluid Mechanics*, 27(4), 815–827.
+- **Riflet, G. (2010–2026).** *SHEL — Shallow-Water & Hydrostatic-to-Nonhydrostatic Eulerian Laboratory.* Legacy Scientific Documentation (`legacy` edition) & v6.3.0 Release.
+- **Ronchi, C., Iacono, R. & Paolucci, P. S. (1996).** The "Cubed Sphere": A new method for the solution of partial differential equations in spherical geometry. *Journal of Computational Physics*, 124(1), 93–114.
+- **Semtner, A. J. (1974).** An oceanic general circulation model with bottom topography. *Numerical Simulation of Weather and Climate*, Technical Report No. 9, Department of Meteorology, UCLA.
+- **Shchepetkin, A. F. & McWilliams, J. C. (2003).** A method for computing horizontal pressure-gradient force in an oceanic model with a nonaligned vertical coordinate. *Journal of Geophysical Research: Oceans*, 108(C3), 3090.
+- **Showman, A. P. & Polvani, L. M. (2011).** Equatorial superrotation on tidally locked exoplanets. *The Astrophysical Journal*, 738(1), 71.
+- **Shu, C.-W. & Osher, S. (1988).** Efficient implementation of essentially non-oscillatory shock-capturing schemes. *Journal of Computational Physics*, 77(2), 439–471.
+- **Stommel, H. (1948).** The westward intensification of wind-driven ocean currents. *Eos, Transactions American Geophysical Union*, 29(2), 202–206.
+- **Suresh, A. & Huynh, H. T. (1997).** Accurate monotonicity-preserving schemes with Runge–Kutta time stepping. *Journal of Computational Physics*, 136(1), 83–99.
+- **Tartinville, B., Deleersnijder, E., Lazure, P., Proctor, R., Ruddick, K. G. & Uittenbogaard, R. E. (1998).** A coastal ocean model intercomparison study for a three-dimensional idealised test case. *Applied Mathematical Modelling*, 22(3), 165–182.
+- **Umlauf, L. & Burchard, H. (2003).** A generic length-scale equation for geophysical turbulence models. *Journal of Marine Research*, 61(2), 235–265.
+- **Vallis, G. K. (2017).** *Atmospheric and Oceanic Fluid Dynamics: Fundamentals and Large-Scale Circulation* (2nd ed.). Cambridge University Press.
+- **Verzicco, R., Lalli, F. & Campana, E. (1997).** Dynamics of baroclinic vortices in a rotating, stratified fluid: A numerical study. *Physics of Fluids*, 9(2), 419–432.
+- **Williamson, D. L., Drake, J. B., Hack, J. J., Jakob, R. & Swarztrauber, P. N. (1992).** A standard test set for numerical approximations to the shallow water equations in spherical geometry. *Journal of Computational Physics*, 102(1), 211–224.
+- **Winters, K. B., Lombard, P. N., Riley, J. J. & D'Asaro, E. A. (1995).** Available potential energy and mixing in density-stratified fluids. *Journal of Fluid Mechanics*, 289, 115–128.

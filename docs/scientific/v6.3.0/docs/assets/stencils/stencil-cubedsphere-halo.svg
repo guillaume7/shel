@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 370" width="920" height="370" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrCS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrRedCS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <rect width="920" height="370" fill="#ffffff" rx="8"/>
+
+  <!-- Left Panel: 6-Panel Unfolded Cubed-Sphere Net -->
+  <text x="200" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(a) 6-Panel Equiangular Cubed-Sphere</text>
+  <text x="200" y="46" text-anchor="middle" fill="#475569" font-size="10.5">Zero polar singularity · ξ, η_cs ∈ [−π/4, +π/4]</text>
+
+  <!-- Panel 4 (North Pole) -->
+  <rect x="75" y="64" width="76" height="76" fill="#ccfbf1" stroke="#0d9488" stroke-width="2" rx="3"/>
+  <text x="113" y="96" text-anchor="middle" fill="#134e4a" font-size="11.5" font-weight="700">Panel 4</text>
+  <text x="113" y="114" text-anchor="middle" fill="#0f766e" font-size="10">North (+z)</text>
+
+  <!-- Equatorial strip: Panels 0, 1, 2, 3 -->
+  <rect x="75" y="140" width="76" height="76" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" rx="3"/>
+  <text x="113" y="172" text-anchor="middle" fill="#0c4a6e" font-size="11.5" font-weight="700">Panel 0</text>
+  <text x="113" y="190" text-anchor="middle" fill="#0369a1" font-size="10">Eq (+x)</text>
+
+  <rect x="151" y="140" width="76" height="76" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" rx="3"/>
+  <text x="189" y="172" text-anchor="middle" fill="#0c4a6e" font-size="11.5" font-weight="700">Panel 1</text>
+  <text x="189" y="190" text-anchor="middle" fill="#0369a1" font-size="10">Eq (+y)</text>
+
+  <rect x="227" y="140" width="76" height="76" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" rx="3"/>
+  <text x="265" y="172" text-anchor="middle" fill="#0c4a6e" font-size="11.5" font-weight="700">Panel 2</text>
+  <text x="265" y="190" text-anchor="middle" fill="#0369a1" font-size="10">Eq (−x)</text>
+
+  <rect x="303" y="140" width="76" height="76" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" rx="3"/>
+  <text x="341" y="172" text-anchor="middle" fill="#0c4a6e" font-size="11.5" font-weight="700">Panel 3</text>
+  <text x="341" y="190" text-anchor="middle" fill="#0369a1" font-size="10">Eq (−y)</text>
+
+  <!-- Panel 5 (South Pole) -->
+  <rect x="75" y="216" width="76" height="76" fill="#ccfbf1" stroke="#0d9488" stroke-width="2" rx="3"/>
+  <text x="113" y="248" text-anchor="middle" fill="#134e4a" font-size="11.5" font-weight="700">Panel 5</text>
+  <text x="113" y="266" text-anchor="middle" fill="#0f766e" font-size="10">South (−z)</text>
+
+  <!-- Highlight shared edge between Panel 0 and Panel 1 -->
+  <line x1="151" y1="140" x2="151" y2="216" stroke="#dc2626" stroke-width="3.5"/>
+  <text x="200" y="315" text-anchor="middle" fill="#0f172a" font-size="10.8" font-weight="600">12 shared cube edges · N_g = 2 ghost rings per panel</text>
+  <text x="200" y="333" text-anchor="middle" fill="#64748b" font-size="10">Total cells: 6 × N_c² active · 6 × (N_c + 4)² padded</text>
+
+  <!-- Divider -->
+  <line x1="415" y1="20" x2="415" y2="352" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Right Panel: Cross-Panel 3D Cartesian Vector Halo & 12-Edge Flux Matching -->
+  <text x="668" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(b) Cross-Edge Vector Halo &amp; Exact Flux-Twin Stencil</text>
+  <text x="668" y="46" text-anchor="middle" fill="#0369a1" font-size="10.5" font-weight="600">Lift → 3D Cartesian (v_x, v_y, v_z) → Cubic Lagrange → Project u_α = v · a_α</text>
+
+  <!-- Panel A interior -->
+  <rect x="445" y="74" width="165" height="150" fill="#e0f2fe" fill-opacity="0.55" stroke="#0284c7" stroke-width="1.8"/>
+  <text x="527" y="96" text-anchor="middle" fill="#0c4a6e" font-size="11.5" font-weight="700">Panel A (Interior)</text>
+  <!-- Panel A ghost ring overlapping Panel B -->
+  <rect x="610" y="74" width="68" height="150" fill="#fef3c7" fill-opacity="0.7" stroke="#d97706" stroke-width="1.6" stroke-dasharray="5 3"/>
+  <text x="644" y="96" text-anchor="middle" fill="#92400e" font-size="9.5" font-weight="700">Ghost A</text>
+  <text x="644" y="109" text-anchor="middle" fill="#b45309" font-size="9">(N_g = 2)</text>
+
+  <!-- Panel B interior -->
+  <rect x="678" y="74" width="210" height="150" fill="#dcfce7" fill-opacity="0.45" stroke="#16a34a" stroke-width="1.8"/>
+  <text x="783" y="96" text-anchor="middle" fill="#14532d" font-size="11.5" font-weight="700">Panel B (Neighbor)</text>
+
+  <!-- Shared Cube Edge -->
+  <line x1="610" y1="68" x2="610" y2="232" stroke="#dc2626" stroke-width="3.5"/>
+  <text x="610" y="248" text-anchor="middle" fill="#dc2626" font-size="10.5" font-weight="700">Shared Cube Edge</text>
+
+  <!-- 4 Cubic Lagrange Source Taps on Panel B -->
+  <circle cx="725" cy="118" r="6" fill="#16a34a"/>
+  <circle cx="725" cy="144" r="6" fill="#16a34a"/>
+  <circle cx="725" cy="170" r="6" fill="#16a34a"/>
+  <circle cx="725" cy="196" r="6" fill="#16a34a"/>
+  <text x="802" y="158" text-anchor="middle" fill="#15803d" font-size="10.2" font-weight="700">4-pt Cubic Lagrange</text>
+  <text x="802" y="173" text-anchor="middle" fill="#15803d" font-size="9.8">taps on (v_x, v_y, v_z)</text>
+
+  <!-- Ghost destination point -->
+  <circle cx="644" cy="154" r="7" fill="#d97706"/>
+  <!-- Interpolation rays -->
+  <line x1="719" y1="120" x2="652" y2="152" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <line x1="719" y1="145" x2="652" y2="154" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <line x1="719" y1="169" x2="652" y2="155" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <line x1="719" y1="194" x2="652" y2="157" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="3 2"/>
+
+  <!-- Twin flux arrows across shared edge -->
+  <line x1="560" y1="154" x2="604" y2="154" stroke="#dc2626" stroke-width="2.4" marker-end="url(#arrRedCS)"/>
+  <text x="526" y="150" text-anchor="middle" fill="#b91c1c" font-size="10.2" font-weight="700">F_avg,A = ½(F_A + s·F_B)</text>
+  <text x="526" y="166" text-anchor="middle" fill="#b91c1c" font-size="10">Exact mass conservation</text>
+
+  <!-- Bottom recipe strip -->
+  <rect x="440" y="266" width="452" height="82" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="454" y="287" fill="#0f172a" font-size="10.8" font-weight="700">1. Covariant Vector-Invariant Form:  ∂u₁/∂t = −∂B/∂ξ + √g(f + ζ)u²   (zero Γᵏᵢⱼ!)</text>
+  <text x="454" y="307" fill="#0369a1" font-size="10.5" font-weight="600">2. Halo Exchange:  v = u¹a₁ + u²a₂ ∈ ℝ³  →  cubic Lagrange  →  u_α = v · a_α</text>
+  <text x="454" y="327" fill="#15803d" font-size="10.5" font-weight="600">3. 12-Edge Flux Matching:  F_avg,B = s · F_avg,A  ⇒  ∑ √g Δh Δξ² = 0 to 10⁻¹⁶</text>
+</svg>

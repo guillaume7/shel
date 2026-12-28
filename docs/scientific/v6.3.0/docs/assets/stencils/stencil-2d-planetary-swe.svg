@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" width="920" height="430">
+  <defs>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#0369a1"/>
+    </marker>
+    <marker id="arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#b91c1c"/>
+    </marker>
+    <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="430" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="460" y="30" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#0f172a">
+    Mode 5 (2d_planetary): Vector-Invariant Covariant Spherical SWE Stencil on the Cubed-Sphere
+  </text>
+
+  <!-- Panel A: 4th-order Mass Flux & Exact 12-Edge Telescopic Matching -->
+  <rect x="20" y="48" width="430" height="362" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="235" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0369a1">
+    (A) 4th-Order Mass Flux + 12-Edge Telescopic Symmetrization
+  </text>
+
+  <!-- Panel A / Panel B seam -->
+  <rect x="46" y="102" width="188" height="106" rx="4" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+  <rect x="236" y="102" width="188" height="106" rx="4" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.2"/>
+  <line x1="235" y1="92" x2="235" y2="218" stroke="#b91c1c" stroke-width="3" stroke-dasharray="6,3"/>
+
+  <text x="140" y="96" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#1d4ed8">Panel A (interior)</text>
+  <text x="330" y="96" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#047857">Panel B (neighbor)</text>
+  <text x="235" y="232" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" font-weight="bold" fill="#b91c1c">Shared Cube Edge (1 of 12)</text>
+
+  <!-- 4 cells across seam: LL, L | R, RR -->
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.5" text-anchor="middle">
+    <rect x="64" y="130" width="70" height="50" rx="4" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="99" y="152" font-weight="bold" fill="#1e3a8a">LL</text>
+    <text x="99" y="168" font-size="9.5" fill="#1e40af">F_LL, η_LL</text>
+
+    <rect x="148" y="130" width="76" height="50" rx="4" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="186" y="152" font-weight="bold" fill="#1e3a8a">L</text>
+    <text x="186" y="168" font-size="9.5" fill="#1e40af">F_L, η_L</text>
+
+    <rect x="246" y="130" width="76" height="50" rx="4" fill="#a7f3d0" stroke="#047857" stroke-width="1.5"/>
+    <text x="284" y="152" font-weight="bold" fill="#064e3b">R</text>
+    <text x="284" y="168" font-size="9.5" fill="#065f46">F_R, η_R</text>
+
+    <rect x="336" y="130" width="70" height="50" rx="4" fill="#d1fae5" stroke="#059669"/>
+    <text x="371" y="152" font-weight="bold" fill="#064e3b">RR</text>
+    <text x="371" y="168" font-size="9.5" fill="#065f46">F_RR, η_RR</text>
+  </g>
+
+  <!-- Flux arrows -->
+  <line x1="210" y1="120" x2="260" y2="120" stroke="#0369a1" stroke-width="2.2" marker-end="url(#arr-b)"/>
+  <text x="235" y="114" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" font-weight="bold" fill="#0369a1">F_face</text>
+
+  <!-- Formula box A -->
+  <rect x="36" y="246" width="398" height="148" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.8" fill="#0f172a">
+    <text x="48" y="268" font-weight="bold" fill="#0369a1">Open-Ocean 4th-Order Flux + Wave Dissipation:</text>
+    <text x="48" y="288" font-family="DejaVu Sans Mono, monospace" font-size="10">F_face = [7(F_L+F_R) - (F_LL+F_RR)] / 12</text>
+    <text x="48" y="305" font-family="DejaVu Sans Mono, monospace" font-size="10">       + (c_4/12)·λ·√g_f·(η_RR - 3η_R + 3η_L - η_LL)</text>
+    <text x="48" y="328" font-weight="bold" fill="#b91c1c">12-Edge Telescopic Flux Matching (Machine Mass):</text>
+    <text x="48" y="347" font-family="DejaVu Sans Mono, monospace" font-size="10">F_a ← ½(F_a + s_{b→a} F_b),   F_b ← s_{b→a} F_a</text>
+    <text x="48" y="367" font-size="10" fill="#475569">Guarantees ∑ √g·h·Δξ² constant to &lt; 10⁻¹³ globally.</text>
+    <text x="48" y="384" font-size="10" fill="#475569">Ocean–land faces enforce F_face ≡ 0 (no normal flux).</text>
+  </g>
+
+  <!-- Panel B: Covariant Momentum, Bernoulli Head & Biharmonic Stencil -->
+  <rect x="470" y="48" width="430" height="362" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="685" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f766e">
+    (B) 5-Point Cross Stencil: Vorticity, Bernoulli &amp; ∇⁴
+  </text>
+
+  <!-- 5-point cross stencil centered at (685, 165) -->
+  <g stroke="#94a3b8" stroke-width="1.2">
+    <line x1="565" y1="165" x2="805" y2="165"/>
+    <line x1="685" y1="92" x2="685" y2="238"/>
+  </g>
+  <!-- Nodes -->
+  <g font-family="DejaVu Sans, sans-serif" font-size="10" text-anchor="middle">
+    <!-- Center -->
+    <circle cx="685" cy="165" r="22" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="685" y="162" font-weight="bold" fill="#134e4a">(i, j)</text>
+    <text x="685" y="174" font-size="8.8" fill="#0f766e">+6 (∇⁴)</text>
+
+    <!-- East/West 1 -->
+    <circle cx="628" cy="165" r="16" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+    <text x="628" y="163" font-weight="bold" fill="#0369a1">i−1</text>
+    <text x="628" y="174" font-size="8.5" fill="#0369a1">−4</text>
+
+    <circle cx="742" cy="165" r="16" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+    <text x="742" y="163" font-weight="bold" fill="#0369a1">i+1</text>
+    <text x="742" y="174" font-size="8.5" fill="#0369a1">−4</text>
+
+    <!-- East/West 2 -->
+    <circle cx="575" cy="165" r="14" fill="#f1f5f9" stroke="#64748b"/>
+    <text x="575" y="163" fill="#334155">i−2</text>
+    <text x="575" y="174" font-size="8.5" fill="#475569">+1</text>
+
+    <circle cx="795" cy="165" r="14" fill="#f1f5f9" stroke="#64748b"/>
+    <text x="795" y="163" fill="#334155">i+2</text>
+    <text x="795" y="174" font-size="8.5" fill="#475569">+1</text>
+
+    <!-- North/South 1 -->
+    <circle cx="685" cy="126" r="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+    <text x="685" y="129" font-weight="bold" fill="#0369a1">j+1</text>
+
+    <circle cx="685" cy="204" r="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+    <text x="685" y="207" font-weight="bold" fill="#0369a1">j−1</text>
+
+    <!-- North/South 2 -->
+    <circle cx="685" cy="96" r="12" fill="#f1f5f9" stroke="#64748b"/>
+    <text x="685" y="99" font-size="9" fill="#334155">j+2</text>
+
+    <circle cx="685" cy="234" r="12" fill="#f1f5f9" stroke="#64748b"/>
+    <text x="685" y="237" font-size="9" fill="#334155">j−2</text>
+  </g>
+
+  <!-- Formula box B -->
+  <rect x="486" y="252" width="398" height="142" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#0f172a">
+    <text x="498" y="272" font-weight="bold" fill="#0f766e">Covariant Vector-Invariant Momentum (SSP-RK3):</text>
+    <text x="498" y="291" font-family="DejaVu Sans Mono, monospace" font-size="9.8">∂u₁/∂t = +√g·u²(f+ζ) − ∂E/∂ξ − r·u₁ − ν₄·Δ⁴u₁</text>
+    <text x="498" y="308" font-family="DejaVu Sans Mono, monospace" font-size="9.8">∂u₂/∂t = −√g·u¹(f+ζ) − ∂E/∂η − r·u₂ − ν₄·Δ⁴u₂</text>
+    <text x="498" y="330" font-weight="bold" fill="#0369a1">Bernoulli Head + M₂ Lunar Tidal Potential:</text>
+    <text x="498" y="348" font-family="DejaVu Sans Mono, monospace" font-size="9.8">E = g(h+h_s) + Φ_M2(λ,φ,t) + ½(u₁u¹ + u₂u²)</text>
+    <text x="498" y="368" font-size="10" fill="#475569">4th-order centered ∂/∂ξ, ∂/∂η in open ocean;</text>
+    <text x="498" y="384" font-size="10" fill="#475569">auto-degrades to 2nd/1st-order at masked coastlines.</text>
+  </g>
+</svg>

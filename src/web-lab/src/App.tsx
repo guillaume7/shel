@@ -21,6 +21,7 @@ import { StencilLabWorkspace } from './features/stencil-lab';
 import { LexiconDrawer, LexiconWorkspace } from './features/lexicon';
 import { SHEL_BUILD_INFO } from './app/buildInfo';
 import { CreditsModal } from './app/CreditsModal';
+import { getContextualScientificDocsUrl } from './app/scientificDocsUrl';
 import { labExtensionRegistry } from './app/labExtensionRegistry';
 import { registerWave3Extensions } from './app/registerExtensions';
 import { useShelAiIntegration } from './app/useShelAiIntegration';
@@ -303,6 +304,19 @@ function LabShell() {
             <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
             <span className="hidden md:inline">AI Tutor</span>
           </button>
+
+          <a
+            href={getContextualScientificDocsUrl(tab, scenario)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="global-scientific-docs-link"
+            data-shel-handle="nav.scientific-docs"
+            title="Open Official SHEL Scientific Documentation (v6.3.0 & legacy)"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs font-semibold text-sky-200 transition hover:border-sky-400/70 hover:bg-slate-700 hover:text-white"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden md:inline">Docs</span>
+          </a>
 
           <button
             type="button"

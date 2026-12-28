@@ -74,6 +74,11 @@ import {
 } from './mapScaleWindHelpers';
 import { VerticalSlice2DPanel } from './VerticalSlice2DPanel';
 import {
+  extractCenterColumnProfile,
+  VerticalHovmollerPanel,
+  type HovmollerSample,
+} from './VerticalHovmollerPanel';
+import {
   createMap2DRenderer,
   type Map2DRenderBackend,
 } from './webgl2MapRenderer';
@@ -304,12 +309,22 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
     const [verticalHeroMode, setVerticalHeroMode] = useState<boolean>(
       () => hydro3dEnabled && ny <= 8,
     );
+    const is1DColumnScenario =
+      hydro3dEnabled &&
+      (scenario.stage2?.baroclinic3D?.initial3dPreset === 'ows_papa' || (nx <= 10 && ny <= 10));
+    const [showHovmoller, setShowHovmoller] = useState<boolean>(() => is1DColumnScenario);
+    const [hovmollerProp, setHovmollerProp] = useState<Hydro3DPropertyKey>('temp');
+    const [hovmollerSamples, setHovmollerSamples] = useState<HovmollerSample[]>([]);
+    const lastHovmollerTimeRef = useRef<number>(-1);
     const [pvAnomalyMode, setPvAnomalyMode] = useState<boolean>(true);
     const [activeLayer2D, setActiveLayer2D] = useState<1 | 2>(1);
     const twoLayerEnabled = Boolean(scenario.twoLayer?.enabled);
 
-    // Auto-focus full-height X-Z vertical section on 2DV tanks (ny <= 8, e.g. Non-Hydrostatic Lock Exchange, Salt Wedge, Internal Tide)
+    // Auto-focus full-height X-Z vertical section on 2DV tanks (ny <= 8) and auto-open z-t Hovmöller on 1D water columns
     useEffect(() => {
+      setHovmollerSamples([]);
+      lastHovmollerTimeRef.current = -1;
+      setShowHovmoller(is1DColumnScenario);
       if (hydro3dEnabled && ny <= 8) {
         const midY = (ny - 1) * 0.5;
         setTransect({ x0: 0, y0: midY, x1: Math.max(1, nx - 1), y1: midY });
@@ -319,7 +334,53 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
       }
       // Only re-trigger when switching scenario / dimensionality
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hydro3dEnabled, ny, nx, scenario.id]);
+    }, [hydro3dEnabled, ny, nx, scenario.id, is1DColumnScenario]);
+
+    // Clear Hovmöller history if user switches plotted property
+    useEffect(() => {
+      setHovmollerSamples([]);
+      lastHovmollerTimeRef.current = -1;
+    }, [hovmollerProp]);
+
+    // Accumulate z-t center-column vertical profiles as frames advance
+    useEffect(() => {
+      if (!hydro3dEnabled || !showHovmoller || !hydro3dVol || !frame) return;
+      const t = frame.time;
+      if (frame.step <= 1 && lastHovmollerTimeRef.current > t) {
+        setHovmollerSamples([]);
+        lastHovmollerTimeRef.current = -1;
+      }
+      if (t <= lastHovmollerTimeRef.current) return;
+      const depthM =
+        scenario.stage2?.verticalGrid?.domainDepthM ??
+        (bathymetry && bathymetry.length > 0 ? bathymetry[Math.floor(bathymetry.length / 2)] : 200);
+      const sample = extractCenterColumnProfile(
+        hydro3dVol,
+        hovmollerProp,
+        nx,
+        ny,
+        depthM,
+        t,
+        scenario.stage2?.verticalGrid?.layers,
+      );
+      if (!sample) return;
+      lastHovmollerTimeRef.current = t;
+      setHovmollerSamples((prev) => {
+        const next = prev.length >= 730 ? [...prev.slice(prev.length - 729), sample] : [...prev, sample];
+        return next;
+      });
+    }, [
+      bathymetry,
+      frame,
+      hovmollerProp,
+      hydro3dEnabled,
+      hydro3dVol,
+      nx,
+      ny,
+      scenario.stage2?.verticalGrid?.domainDepthM,
+      scenario.stage2?.verticalGrid?.layers,
+      showHovmoller,
+    ]);
 
     // Keep layer selection synced when 2-layer mode toggles or user selects a layer-specific field
     useEffect(() => {
@@ -1739,6 +1800,22 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
                 {label}
               </button>
             ))}
+            {hydro3dEnabled && (
+              <button
+                type="button"
+                data-testid="map2d-hovmoller-btn"
+                onClick={() => setShowHovmoller((prev) => !prev)}
+                className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                  showHovmoller
+                    ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/50'
+                    : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
+                }`}
+                title="Toggle Depth–Time (z–t) Hovmöller diagram"
+              >
+                <Layers className="h-3 w-3" />
+                z–t Map
+              </button>
+            )}
           </div>
         </div>
 
@@ -1954,6 +2031,22 @@ export const Map2DViewport = forwardRef<Map2DViewportHandle, Map2DViewportProps>
               exaggerateEta={exaggerateTransectEta}
             />
           </div>
+        ) : null}
+
+        {/* Live Depth–Time (z–t) Hovmöller Diagram for 1D water columns & 3D thermocline evolution */}
+        {hydro3dEnabled && showHovmoller ? (
+          <VerticalHovmollerPanel
+            samples={hovmollerSamples}
+            propKey={hovmollerProp}
+            onChangePropKey={setHovmollerProp}
+            depthMeters={
+              scenario.stage2?.verticalGrid?.domainDepthM ??
+              (bathymetry && bathymetry.length > 0
+                ? bathymetry[Math.floor(bathymetry.length / 2)]
+                : 200)
+            }
+            onClose={() => setShowHovmoller(false)}
+          />
         ) : null}
 
         {/* Colorbar Footer */}

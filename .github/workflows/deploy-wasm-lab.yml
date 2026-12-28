@@ -8,6 +8,7 @@ on:
     paths:
       - 'src/wasm-engine/**'
       - 'src/web-lab/**'
+      - 'docs/scientific/**'
       - 'tests/golden_wasm/**'
       - '.github/workflows/deploy-wasm-lab.yml'
   pull_request:
@@ -17,6 +18,7 @@ on:
     paths:
       - 'src/wasm-engine/**'
       - 'src/web-lab/**'
+      - 'docs/scientific/**'
       - 'tests/golden_wasm/**'
       - '.github/workflows/deploy-wasm-lab.yml'
   workflow_dispatch:
@@ -91,6 +93,17 @@ jobs:
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY || vars.POSTHOG_PROJECT_TOKEN || secrets.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST || vars.POSTHOG_HOST || 'https://eu.i.posthog.com' }}
         run: npm run build
+
+      - name: Install uv for Official Scientific Documentation build
+        uses: astral-sh/setup-uv@v4
+
+      - name: Build Official Versioned Scientific Documentation (v6.3.0 + legacy)
+        run: |
+          uv venv docs/scientific/.venv
+          uv pip install --python docs/scientific/.venv/bin/python -e docs/scientific
+          NO_MKDOCS_2_WARNING=1 ./docs/scientific/build_docs.sh
+          rm -rf src/web-lab/dist/docs
+          cp -r docs/scientific/site src/web-lab/dist/docs
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4

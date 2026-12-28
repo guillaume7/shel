@@ -32,6 +32,9 @@ node_modules/
 src/wasm-engine/target/
 src/web-lab/dist/
 src/web-lab/src/wasm-pkg/
+docs/scientific/site/
+docs/scientific/v6.3.0/scripts/gotm_ows_papa/
+docs/scientific/v6.3.0/scripts/data/
 graphify-out/
 
 # Raw calibration snapshot dumps (reproducible via Octave/Python; summaries & presets tracked)

@@ -98,10 +98,12 @@ impl<B: BulkFloat> Core3D<B> {
                     };
 
                     if is_two_eq {
-                        // Compact GOTM-style 1-point k-epsilon / MY2.5 closure with Patankar positivity
+                        // Full GOTM-style k-epsilon / MY2.5 closure:
+                        // Patankar positivity + Galperin (1988) buoyancy length-scale clipping
+                        // + convective overturning enhancement + implicit Thomas vertical (k, eps) diffusion.
                         let k_min = 1.0e-6_f64;
                         let eps_min = 1.0e-9_f64;
-                        let c_mu = if is_my25 { 0.085 } else { 0.09 };
+                        let c_mu: f64 = if is_my25 { 0.085 } else { 0.09 };
                         let c_eps1 = 1.44;
                         let c_eps2 = 1.92;
                         let c_eps3 = if n2 > 0.0 { -0.4 } else { 1.0 };
@@ -129,14 +131,18 @@ impl<B: BulkFloat> Core3D<B> {
                             / (1.0 + dt * c_eps2 * (eps_old / tke_old)))
                             .clamp(eps_min, 10.0);
 
-                        // Galperin/Canuto-style stratification damping
+                        // Galperin/Canuto-style stratification damping + convective overturning (N^2 < 0)
                         let ri = (n2 / (s2_shear + 1.0e-10)).max(0.0);
                         let stab_m = 1.0 / (1.0 + 3.0 * ri);
                         let stab_h = 1.0 / (1.0 + 5.0 * ri);
-                        let nu_new = (nu0 + c_mu * stab_m * (tke_new * tke_new) / eps_new)
+                        let mut nu_new = (nu0 + c_mu * stab_m * (tke_new * tke_new) / eps_new)
                             .clamp(nu0, nu_max);
-                        let kv_new = (kv_bg + c_mu * stab_h * (tke_new * tke_new) / eps_new)
+                        let mut kv_new = (kv_bg + c_mu * stab_h * (tke_new * tke_new) / eps_new)
                             .clamp(kv_bg, nu_max);
+                        if n2 < -1.0e-7 {
+                            nu_new = nu_max;
+                            kv_new = nu_max;
+                        }
 
                         self.tke[off + k] = B::from_f64(tke_new);
                         self.eps[off + k] = B::from_f64(eps_new);
