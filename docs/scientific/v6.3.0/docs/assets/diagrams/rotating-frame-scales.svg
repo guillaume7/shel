@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0369a1"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+    <marker id="arrK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+  <rect width="880" height="340" fill="#ffffff" rx="8"/>
+
+  <!-- Left Panel: Rotating Earth & Tangent Plane -->
+  <text x="210" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(a) Rotating Sphere &amp; Local Tangent Plane</text>
+  <circle cx="195" cy="185" r="110" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <!-- Equator -->
+  <ellipse cx="195" cy="185" rx="110" ry="26" fill="none" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <!-- Rotation axis -->
+  <line x1="195" y1="315" x2="195" y2="48" stroke="#334155" stroke-width="2" marker-end="url(#arrK)"/>
+  <text x="206" y="60" fill="#0f172a" font-size="12.5" font-weight="700">Ω</text>
+  <!-- Curved rotation arrow -->
+  <path d="M 173 66 A 24 8 0 1 0 217 66" fill="none" stroke="#0369a1" stroke-width="1.6" marker-end="url(#arrB)"/>
+
+  <!-- Point P at latitude phi -->
+  <circle cx="272" cy="107" r="4.5" fill="#dc2626"/>
+  <!-- Radius vector -->
+  <line x1="195" y1="185" x2="272" y2="107" stroke="#64748b" stroke-width="1.4"/>
+  <text x="234" y="162" fill="#475569" font-size="11.5" font-style="italic">a</text>
+  <!-- Latitude arc -->
+  <path d="M 245 185 A 50 50 0 0 0 230 150" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="252" y="175" fill="#dc2626" font-size="12" font-weight="600">φ</text>
+
+  <!-- Local axes at P -->
+  <line x1="272" y1="107" x2="320" y2="59" stroke="#0369a1" stroke-width="2" marker-end="url(#arrB)"/>
+  <text x="326" y="58" fill="#0369a1" font-size="11.5" font-weight="700">ẑ (local vertical)</text>
+  <line x1="272" y1="107" x2="230" y2="65" stroke="#0f766e" stroke-width="2" marker-end="url(#arrK)"/>
+  <text x="155" y="68" fill="#0f766e" font-size="11" font-weight="600">ŷ (North)</text>
+
+  <!-- Omega decomposition box -->
+  <rect x="28" y="294" width="365" height="34" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="210" y="315" text-anchor="middle" fill="#0f172a" font-size="11.5">2Ω = (0, 2Ω cos φ, 2Ω sin φ)  ⇒  f = 2Ω sin φ ≈ f₀ + βy</text>
+
+  <!-- Divider -->
+  <line x1="440" y1="20" x2="440" y2="325" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Right Panel: Hydrostatic Column & Aspect Ratio -->
+  <text x="660" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(b) Fluid Column, Free Surface &amp; Aspect Ratio δ = H/L</text>
+
+  <!-- Reference z=0 -->
+  <line x1="470" y1="105" x2="850" y2="105" stroke="#64748b" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="854" y="109" fill="#475569" font-size="10.5">z = 0</text>
+
+  <!-- Water body fill -->
+  <path d="M 480 95 Q 570 72 660 98 T 840 90 L 840 248 Q 740 232 660 258 T 480 242 Z" fill="#bae6fd" fill-opacity="0.55" stroke="none"/>
+  <!-- Free surface z = eta -->
+  <path d="M 480 95 Q 570 72 660 98 T 840 90" fill="none" stroke="#0284c7" stroke-width="2.5"/>
+  <text x="575" y="75" fill="#0369a1" font-size="11.5" font-weight="700">z = η(x, y, t)</text>
+
+  <!-- Seabed z = -d(x,y) -->
+  <path d="M 480 242 Q 570 264 660 258 T 840 248 L 840 278 L 480 278 Z" fill="#cbd5e1" stroke="#475569" stroke-width="2"/>
+  <text x="660" y="271" text-anchor="middle" fill="#334155" font-size="11.5" font-weight="700">Seabed: z = −d(x, y)</text>
+
+  <!-- Total depth H arrow -->
+  <line x1="650" y1="101" x2="650" y2="255" stroke="#0f172a" stroke-width="1.8" marker-start="url(#arrK)" marker-end="url(#arrK)"/>
+  <text x="662" y="182" fill="#0f172a" font-size="12" font-weight="700">H = d + η</text>
+
+  <!-- Horizontal length scale L arrow -->
+  <line x1="485" y1="210" x2="835" y2="210" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrR)"/>
+  <text x="760" y="203" fill="#dc2626" font-size="11.5" font-weight="700">Horizontal scale L</text>
+
+  <!-- Wind stress arrow -->
+  <line x1="720" y1="62" x2="800" y2="62" stroke="#0f766e" stroke-width="2" marker-end="url(#arrK)"/>
+  <text x="760" y="54" text-anchor="middle" fill="#0f766e" font-size="11" font-weight="600">Wind stress τ_w</text>
+
+  <!-- Hydrostatic balance box -->
+  <rect x="470" y="294" width="380" height="34" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="660" y="315" text-anchor="middle" fill="#0f172a" font-size="11.5">δ = H/L ≪ 1  ⇒  ∂p/∂z = −ρg  (Hydrostatic)  |  δ ~ O(1) ⇒ +∇p_nh</text>
+</svg>

@@ -1,0 +1,10 @@
+[project]
+name = "shel-scientific-docs"
+version = "6.3.0"
+description = "Versionable Official Scientific Documentation for SHEL (Shallow-Water & Hydrostatic Equations Laboratory)"
+requires-python = ">=3.11"
+dependencies = [
+    "mkdocs>=1.6.1,<2.0",
+    "mkdocs-material>=9.6.0",
+    "pymdown-extensions>=10.14",
+]

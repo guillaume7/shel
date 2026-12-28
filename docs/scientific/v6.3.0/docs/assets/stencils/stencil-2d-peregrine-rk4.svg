@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr2d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arr2dR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <rect width="920" height="330" fill="#ffffff" rx="8"/>
+
+  <!-- Left Panel: Peregrine Boussinesq Tridiagonal Dispersive Stencil -->
+  <text x="225" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(a) Peregrine (1967) Boussinesq Dispersive Stencil</text>
+  <text x="225" y="46" text-anchor="middle" fill="#0369a1" font-size="10.5" font-weight="600">(I − ⅓ d² ∂²_x) (∂_t u) = RHS_SWE  (Thomas TDMA per row/col)</text>
+
+  <!-- 3 U-faces coupled along x -->
+  <line x1="65" y1="145" x2="385" y2="145" stroke="#94a3b8" stroke-width="2"/>
+  <rect x="75" y="133" width="24" height="24" rx="4" fill="#bae6fd" stroke="#0284c7" stroke-width="1.8"/>
+  <text x="87" y="149" text-anchor="middle" fill="#0c4a6e" font-size="11" font-weight="700">u_{i-1}</text>
+  <text x="87" y="118" text-anchor="middle" fill="#0369a1" font-size="10.5" font-weight="700">−β_i</text>
+
+  <rect x="208" y="129" width="34" height="32" rx="4" fill="#dc2626"/>
+  <text x="225" y="149" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">u_i</text>
+  <text x="225" y="114" text-anchor="middle" fill="#b91c1c" font-size="10.8" font-weight="700">1 + 2β_i</text>
+
+  <rect x="350" y="133" width="24" height="24" rx="4" fill="#bae6fd" stroke="#0284c7" stroke-width="1.8"/>
+  <text x="362" y="149" text-anchor="middle" fill="#0c4a6e" font-size="11" font-weight="700">u_{i+1}</text>
+  <text x="362" y="118" text-anchor="middle" fill="#0369a1" font-size="10.5" font-weight="700">−β_i</text>
+
+  <!-- T-cells between -->
+  <circle cx="152" cy="145" r="7" fill="#64748b"/><text x="152" y="172" text-anchor="middle" fill="#475569" font-size="10">d_{i-1}</text>
+  <circle cx="298" cy="145" r="7" fill="#64748b"/><text x="298" y="172" text-anchor="middle" fill="#475569" font-size="10">d_i</text>
+
+  <!-- Dispersion curve note -->
+  <rect x="30" y="205" width="390" height="104" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="44" y="227" fill="#0f172a" font-size="10.8" font-weight="700">• Dispersive coefficient:  β_i = (d_u)² / (3 Δx²)</text>
+  <text x="44" y="248" fill="#0369a1" font-size="10.5" font-weight="600">• Exact phase speed:  c²(k) = gH / (1 + ⅓ (kH)²)</text>
+  <text x="44" y="269" fill="#475569" font-size="10.2">• Reproduces undular bores, soliton fission &amp; Airy dispersion</text>
+  <text x="44" y="289" fill="#15803d" font-size="10.2" font-weight="600">• SPD tridiagonal solve: O(Nx·Ny) with zero matrix inversion</text>
+
+  <!-- Divider -->
+  <line x1="455" y1="20" x2="455" y2="315" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Right Panel: Bilinear C-Grid RK4 Lagrangian Drifter Advection -->
+  <text x="688" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(b) Bilinear C-Grid RK4 Lagrangian Drifter Stencil</text>
+  <text x="688" y="46" text-anchor="middle" fill="#6d28d9" font-size="10.5" font-weight="600">dx/dt = u(x, t) · 4-stage Runge–Kutta on staggered U/V faces</text>
+
+  <!-- Staggered cell -->
+  <rect x="545" y="76" width="180" height="118" fill="#ede9fe" fill-opacity="0.35" stroke="#7c3aed" stroke-width="1.8" rx="4"/>
+  <!-- U faces -->
+  <rect x="537" y="127" width="16" height="16" fill="#dc2626" rx="2"/><text x="515" y="139" text-anchor="middle" fill="#b91c1c" font-size="10" font-weight="700">u_W</text>
+  <rect x="717" y="127" width="16" height="16" fill="#dc2626" rx="2"/><text x="754" y="139" text-anchor="middle" fill="#b91c1c" font-size="10" font-weight="700">u_E</text>
+  <!-- V faces -->
+  <polygon points="635,68 644,84 626,84" fill="#16a34a"/><text x="665" y="70" fill="#15803d" font-size="10" font-weight="700">v_N</text>
+  <polygon points="635,186 644,202 626,202" fill="#16a34a"/><text x="665" y="200" fill="#15803d" font-size="10" font-weight="700">v_S</text>
+
+  <!-- Drifter trajectory k1 -> k2 -> k3 -> k4 -->
+  <circle cx="585" cy="160" r="6" fill="#0f172a"/><text x="582" y="177" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="700">xⁿ</text>
+  <path d="M 590 156 Q 635 112 688 106" fill="none" stroke="#7c3aed" stroke-width="2.4" marker-end="url(#arr2d)"/>
+  <circle cx="694" cy="105" r="6.5" fill="#dc2626"/><text x="698" y="95" fill="#b91c1c" font-size="10.5" font-weight="700">xⁿ⁺¹</text>
+  <text x="642" y="135" fill="#6d28d9" font-size="10" font-weight="700">k₁, k₂, k₃, k₄</text>
+
+  <!-- Formula box -->
+  <rect x="480" y="212" width="415" height="97" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="494" y="233" fill="#0f172a" font-size="10.8" font-weight="700">• xⁿ⁺¹ = xⁿ + (Δt/6)(k₁ + 2k₂ + 2k₃ + k₄)   (O(Δt⁴) orbits)</text>
+  <text x="494" y="254" fill="#6d28d9" font-size="10.5" font-weight="600">• Separate bilinear interpolation on U-grid &amp; V-grid</text>
+  <text x="494" y="275" fill="#475569" font-size="10.2">• Coastline reflection: clamps &amp; slides along dry masks (m_T = 0)</text>
+  <text x="494" y="295" fill="#15803d" font-size="10.2" font-weight="600">• Zero artificial outward spiral in closed circular vortices</text>
+</svg>

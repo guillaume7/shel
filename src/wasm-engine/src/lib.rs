@@ -316,6 +316,11 @@ impl ShelEngine {
         &self.cfg
     }
 
+    /// Mutable access to scenario config for time-varying forcing in native Rust benchmarks.
+    pub fn cfg_mut(&mut self) -> &mut ScenarioConfig {
+        &mut self.cfg
+    }
+
     /// Native read-only accessors for Rust tests & verification.
     pub fn eta_slice(&self) -> &[f64] {
         &self.eta
@@ -407,6 +412,10 @@ impl ShelEngine {
 
     pub fn hydro3d_state(&self) -> Option<&hydro3d::Hydro3DState> {
         self.hydro3d.as_ref()
+    }
+
+    pub fn two_layer_state(&self) -> Option<&two_layer::TwoLayerState> {
+        self.two_layer.as_ref()
     }
 
     pub fn hydro3d_state_mut(&mut self) -> Option<&mut hydro3d::Hydro3DState> {

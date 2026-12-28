@@ -296,6 +296,33 @@ impl Hydro3DState {
         }
     }
 
+    /// Initialize every active water column with an identical 1D `(T(k), S(k))` profile
+    /// and recompute density anomaly `rho'(T, S)` using SHEL's exact EOS.
+    pub fn set_uniform_ts_profile(&mut self, temp_k: &[f64], salt_k: &[f64], rho0: f64, eos: &str) {
+        fn apply<B: BulkFloat>(c: &mut Core3D<B>, temp_k: &[f64], salt_k: &[f64], rho0: f64, eos: &str) {
+            if !c.baroclinic_enabled {
+                return;
+            }
+            c.bg_profile.enabled = false;
+            let nt = c.csr.col_nz.len();
+            for it in 0..nt {
+                let nz = c.csr.col_nz[it] as usize;
+                let off = c.csr.col_offset[it] as usize;
+                for k in 0..nz {
+                    let tk = temp_k[k.min(temp_k.len() - 1)];
+                    let sk = salt_k[k.min(salt_k.len() - 1)];
+                    c.temp[off + k] = B::from_f64(tk - c.temp_ref);
+                    c.salt[off + k] = B::from_f64(sk - c.salt_ref);
+                    c.rho_prime[off + k] = B::from_f64(eos_density_anomaly_kg_m3(tk, sk, rho0, eos));
+                }
+            }
+        }
+        match self {
+            Self::MixedF32(c) => apply(c, temp_k, salt_k, rho0, eos),
+            Self::StrictF64(c) => apply(c, temp_k, salt_k, rho0, eos),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr25" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arr25P" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+  <rect width="920" height="350" fill="#ffffff" rx="8"/>
+
+  <!-- Left Panel: Two-Layer Vertical Geometry & Reduced Gravity -->
+  <text x="225" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(a) Stacked 2.5D Isopycnal Layer Geometry</text>
+
+  <!-- Upper layer (rho_1) -->
+  <path d="M 45 78 Q 145 64 225 76 T 405 72 L 405 158 Q 315 178 225 142 T 45 162 Z" fill="#bae6fd" fill-opacity="0.7"/>
+  <!-- Lower layer (rho_2) -->
+  <path d="M 45 162 Q 135 126 225 142 T 405 158 L 405 262 L 45 262 Z" fill="#1e3a8a" fill-opacity="0.22"/>
+  <!-- Free surface eta_1 -->
+  <path d="M 45 78 Q 145 64 225 76 T 405 72" fill="none" stroke="#0284c7" stroke-width="2.5"/>
+  <text x="118" y="64" fill="#0369a1" font-size="11" font-weight="700">Free Surface η₁(x,y,t)</text>
+  <!-- Pycnocline interface eta_2 -->
+  <path d="M 45 162 Q 135 126 225 142 T 405 158" fill="none" stroke="#7c3aed" stroke-width="2.8"/>
+  <text x="305" y="138" text-anchor="middle" fill="#6d28d9" font-size="11" font-weight="700">Pycnocline η₂(x,y,t)</text>
+  <!-- Seabed -->
+  <rect x="45" y="262" width="360" height="20" fill="#94a3b8" stroke="#475569" stroke-width="1.6"/>
+  <text x="225" y="276" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">Seabed z = −d(x, y)</text>
+
+  <!-- Layer annotations -->
+  <text x="105" y="116" fill="#0c4a6e" font-size="11.5" font-weight="700">Layer 1: ρ₁, h₁, u₁</text>
+  <text x="105" y="218" fill="#1e3a8a" font-size="11.5" font-weight="700">Layer 2: ρ₂ &gt; ρ₁, h₂, u₂</text>
+  <text x="310" y="212" text-anchor="middle" fill="#6d28d9" font-size="10.5" font-weight="700">g′ = g(ρ₂ − ρ₁)/ρ₂</text>
+  <text x="310" y="228" text-anchor="middle" fill="#475569" font-size="10">h₁ = h₁₀ + η₁ − η₂</text>
+  <text x="310" y="244" text-anchor="middle" fill="#475569" font-size="10">h₂ = h₂₀ + η₂</text>
+
+  <!-- Interfacial drag arrow -->
+  <line x1="185" y1="145" x2="255" y2="145" stroke="#dc2626" stroke-width="2" marker-end="url(#arr25P)"/>
+  <text x="220" y="168" text-anchor="middle" fill="#b91c1c" font-size="9.8" font-weight="700">r_i (u₁ − u₂)</text>
+
+  <rect x="30" y="294" width="390" height="40" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="225" y="318" text-anchor="middle" fill="#0f172a" font-size="10.8" font-weight="600">c₁ = √(g′ H₁ H₂ / (H₁ + H₂))  ·  R_{d,1} = c₁ / |f|  (~10 km)</text>
+
+  <!-- Divider -->
+  <line x1="450" y1="20" x2="450" y2="336" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Right Panel: Coupled 2-Layer C-Grid Montgomery Potential Stencil -->
+  <text x="685" y="28" text-anchor="middle" fill="#0f172a" font-size="13.5" font-weight="700">(b) Coupled C-Grid Montgomery PG &amp; U5/MP5 Stencil</text>
+
+  <!-- Layer 1 C-grid plane -->
+  <rect x="495" y="56" width="380" height="82" rx="6" fill="#e0f2fe" fill-opacity="0.55" stroke="#0284c7" stroke-width="1.8"/>
+  <text x="510" y="75" fill="#0c4a6e" font-size="11" font-weight="700">Upper Layer (k = 1):  M₁ = g η₁</text>
+  <circle cx="575" cy="108" r="9" fill="#0369a1"/><text x="575" y="128" text-anchor="middle" fill="#0c4a6e" font-size="10" font-weight="700">η₁,i−1</text>
+  <rect x="674" y="99" width="22" height="18" fill="#dc2626" rx="3"/><text x="685" y="112" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">u₁</text>
+  <circle cx="795" cy="108" r="9" fill="#0369a1"/><text x="795" y="128" text-anchor="middle" fill="#0c4a6e" font-size="10" font-weight="700">η₁,i</text>
+  <line x1="586" y1="108" x2="672" y2="108" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="3 2"/>
+  <line x1="698" y1="108" x2="784" y2="108" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="3 2"/>
+
+  <!-- Vertical coupling arrows -->
+  <line x1="575" y1="140" x2="575" y2="178" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr25P)"/>
+  <line x1="685" y1="140" x2="685" y2="178" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 2"/>
+  <line x1="795" y1="140" x2="795" y2="178" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr25P)"/>
+  <text x="685" y="164" text-anchor="middle" fill="#6d28d9" font-size="9.8" font-weight="700">Baroclinic coupling: −g∇η₁ − g′∇η₂</text>
+
+  <!-- Layer 2 C-grid plane -->
+  <rect x="495" y="182" width="380" height="86" rx="6" fill="#ede9fe" fill-opacity="0.55" stroke="#7c3aed" stroke-width="1.8"/>
+  <text x="510" y="201" fill="#4c1d95" font-size="11" font-weight="700">Lower Layer (k = 2):  M₂ = g η₁ + g′ η₂</text>
+  <circle cx="575" cy="234" r="9" fill="#6d28d9"/><text x="575" y="254" text-anchor="middle" fill="#4c1d95" font-size="10" font-weight="700">η₁,η₂ (i−1)</text>
+  <rect x="674" y="225" width="22" height="18" fill="#dc2626" rx="3"/><text x="685" y="238" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">u₂</text>
+  <circle cx="795" cy="234" r="9" fill="#6d28d9"/><text x="795" y="254" text-anchor="middle" fill="#4c1d95" font-size="10" font-weight="700">η₁,η₂ (i)</text>
+  <line x1="586" y1="234" x2="672" y2="234" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="3 2"/>
+  <line x1="698" y1="234" x2="784" y2="234" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="3 2"/>
+
+  <rect x="480" y="284" width="415" height="50" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="688" y="305" text-anchor="middle" fill="#0f172a" font-size="10.6" font-weight="700">Advection: Beckers U5/MP5 (6-pt) · Coriolis: Track 4 Kronecker C4</text>
+  <text x="688" y="323" text-anchor="middle" fill="#0369a1" font-size="10.2" font-weight="600">Exact layer mass conservation ∑ h₁ ΔA = const, ∑ h₂ ΔA = const</text>
+</svg>
