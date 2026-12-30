@@ -362,6 +362,63 @@ pub fn step_once_with_cyclone(
         ws.h_old.copy_from_slice(h);
         ws.u_old.copy_from_slice(u);
         ws.v_old.copy_from_slice(v);
+    } else if cfg.time.integrator.eq_ignore_ascii_case("ho_2d_rk4")
+        || cfg.time.integrator.eq_ignore_ascii_case("ho_2d_o4")
+    {
+        let max_order = if cfg.time.integrator.eq_ignore_ascii_case("ho_2d_o4") {
+            4
+        } else {
+            6
+        };
+        let adv_recipe = crate::advection_2d::AdvectionRecipe::from_scheme_str(
+            &cfg.physics.advection.scheme,
+            false,
+        )
+        .unwrap_or(crate::advection_2d::AdvectionRecipe::U5_2d { limited: false });
+        let (mt, mu, mv) = if cfg.wetting_drying.enabled {
+            compute_wet_masks(
+                &mut ws.wet_t,
+                &mut ws.wet_u,
+                &mut ws.wet_v,
+                eta,
+                h,
+                d,
+                grid,
+                &cfg.wetting_drying,
+            );
+            (
+                ws.wet_t.as_slice(),
+                ws.wet_u.as_slice(),
+                ws.wet_v.as_slice(),
+            )
+        } else {
+            (
+                grid.mask_t.as_slice(),
+                grid.mask_u.as_slice(),
+                grid.mask_v.as_slice(),
+            )
+        };
+        crate::high_order_2d::step_swe_ho2d_rk4(
+            eta,
+            h,
+            u,
+            v,
+            d,
+            mt,
+            mu,
+            mv,
+            grid,
+            &cfg.physics,
+            is_periodic_ew(cfg),
+            is_periodic_ns(cfg),
+            max_order,
+            adv_recipe,
+            dt,
+        );
+        ws.eta_old.copy_from_slice(eta);
+        ws.h_old.copy_from_slice(h);
+        ws.u_old.copy_from_slice(u);
+        ws.v_old.copy_from_slice(v);
     } else if cfg.time.integrator.eq_ignore_ascii_case("rk2_heun") {
         advance_rk2_heun(eta, h, u, v, d, ws, grid, cfg, dt, t_next, cyc_ref);
     } else {

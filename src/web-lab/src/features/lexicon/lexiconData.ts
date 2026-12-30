@@ -2322,6 +2322,102 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['eq-spherical-ogcm-3d', 'eq-continuity', 'eq-momentum-u'],
   },
+  {
+    id: 'algo-multidim-fv-2d-3d',
+    title: 'Full 2D & 3D Multidimensional Finite-Volume Advection (CTU, MUSCL-2D, U3-2D, U5-2D/3D)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\bar{F}_{i+\frac{1}{2},j} = \sum_{g=1}^{N_g} w_g\, (Hu)(\xi_g)\, q(\xi_g)`,
+    staggerLocation: 'U',
+    summary:
+      'Genuine multidimensional finite-volume face quadrature integrating (H u q) pointwise at Gauss–Legendre transverse nodes using exact rational cell-average deconvolution, eliminating the O(Δx²) sub-face covariance error of 1D dimension-by-dimension stencils on sheared and vortical flows.',
+    equationsLatex: [
+      String.raw`q_{i+\frac{1}{2},j}^{\mathrm{CTU}} = q_{i,j} - \frac{\Delta t}{2\Delta y}\!\left[v^+(q_{i,j}-q_{i,j-1}) + v^-(q_{i,j+1}-q_{i,j})\right] \quad (\text{U1-2D / CTU})`,
+      String.raw`q(x_{i+\frac{1}{2}}, y_j \pm \tfrac{\Delta y}{2\sqrt{3}}) = \hat{q}_j \pm \frac{1}{4\sqrt{3}}\!\left(\hat{q}_{j+1}-\hat{q}_{j-1}\right) \quad (\text{U3-2D / GL2})`,
+      String.raw`q(0) = \frac{3}{640}\hat{q}_{-2} - \frac{29}{480}\hat{q}_{-1} + \frac{1067}{960}\hat{q}_0 - \frac{29}{480}\hat{q}_{+1} + \frac{3}{640}\hat{q}_{+2} \quad (\text{U5-2D / GL3})`,
+      String.raw`q\!\left(\pm\sqrt{\tfrac{3}{20}}\right) = \left(-\tfrac{3}{800}\hat{q}_{-2} + \tfrac{29}{600}\hat{q}_{-1} + \tfrac{1093}{1200}\hat{q}_0 + \tfrac{29}{600}\hat{q}_{+1} - \tfrac{3}{800}\hat{q}_{+2}\right) \pm \sqrt{\tfrac{3}{20}}\!\left(\tfrac{11}{120}\hat{q}_{-2} - \tfrac{41}{60}\hat{q}_{-1} + \tfrac{41}{60}\hat{q}_{+1} - \tfrac{11}{120}\hat{q}_{+2}\right)`,
+    ],
+    numericalNotes: [
+      'Stencil sizes: U1-2D (3 upwind / 6 bidir; 3D: 9/18), MUSCL-2D & U3-2D (9/12, 2 GL2 pts; 3D: 27/36, 4 GL2 pts), U5-2D (5x5 = 25 upwind / 30 bidir, 3 GL3 pts; 3D: 5x5x5 = 125 upwind / 150 bidir, 9 GL3 pts).',
+      'Sheared 2D vortex benchmark (f=0, N=128): U5-1D saturates at O(Δx²) (2.01e-4) while U5-2D hits exact O(Δx⁵) (7.22e-9, 27,800x lower error). Coarse N=32 U5-2D beats N=128 U5-1D by 27x in accuracy and ~10x in runtime.',
+      'U1-2D (CTU) strictly dominates U1-1D on 45° oblique flows: lower error, lower anisotropy (1.44x vs 1.53x), and 34% faster thanks to relaxed CFL max(CFL_x, CFL_y) <= 1.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/advection_2d.rs',
+      'src/wasm-engine/examples/bench_2d_stencils.rs',
+      'docs/scientific/v6.3.0/docs/ch02-numerics/advection.md',
+    ],
+    relatedIds: ['algo-beckers-vandermonde', 'algo-ho2d-swe-rk4', 'algo-kronecker-coriolis6', 'recipe-dryland-order-cascade'],
+  },
+  {
+    id: 'algo-ho2d-swe-rk4',
+    title: 'Full 5th/6th-Order 2D Barotropic SWE Solver (ho_2d_rk4)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathrm{PGF}_u^{\mathrm{S6}} = -g\sum_{g=1}^3 w_g\, H(\xi_g)\left(\frac{-9\eta_{-2}+125\eta_{-1}-2250\eta_0+2250\eta_1-125\eta_2+9\eta_3}{1920\Delta x}\right)_{\!\xi_g}`,
+    staggerLocation: 'U',
+    summary:
+      'Simultaneously upgrades ALL 2D barotropic SWE terms—6th-order GL3 continuity, 6th-order GL3 staggered pressure gradient, 6th-order 36-point skew-symmetric Kronecker Coriolis, 5th-order U5-2D momentum advection, and classical RK4—eliminating the O(Δx²) weakest-link ceiling of standard C-grid ocean models.',
+    equationsLatex: [
+      String.raw`H_{i+\frac{1}{2}}^{\mathrm{C6}} = \frac{H_{-2} - 8H_{-1} + 37H_0 + 37H_1 - 8H_2 + H_3}{60}, \qquad \bar{M}^x = \sum_{g=1}^3 w_g H(\xi_g) u(\xi_g)`,
+      String.raw`\left.\frac{\partial\eta}{\partial x}\right|_{i+\frac{1}{2}}^{\mathrm{S6}} = \frac{-9\eta_{-2} + 125\eta_{-1} - 2250\eta_0 + 2250\eta_1 - 125\eta_2 + 9\eta_3}{1920\,\Delta x} + \mathcal{O}(\Delta x^6)`,
+      String.raw`|-gH\nabla_6\eta + fH\mathcal{C}_6\mathbf{u}|_{N=128} = 1.95\times 10^{-13}\;\text{m}^2\text{s}^{-2} \quad (3.96\times 10^6\times\text{ tighter than O(2)})`,
+    ],
+    numericalNotes: [
+      'Breaks the weakest-link ceiling: upgrading advection alone inside an O(2) C-grid solver yields negligible gain in geostrophic balance, whereas upgrading PGF, Coriolis, continuity, advection, and RK4 together recovers exact p = 5.99 convergence.',
+      'Even at coarse N=16 resolution, O(6) HO-2D achieves a 16x tighter geostrophic balance residual than O(2) C-grid at N=128—unlocking mesoscale eddies and sharp filaments on coarse grids.',
+      'Selectable directly in Model Builder and Method Recipe Builder as Integrator: High-Order 2D SWE (O6 + U5-2D + RK4).',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/high_order_2d.rs',
+      'src/wasm-engine/src/stepper.rs',
+      'src/wasm-engine/examples/export_2d_maps.rs',
+    ],
+    relatedIds: ['algo-multidim-fv-2d-3d', 'algo-kronecker-coriolis6', 'recipe-dryland-order-cascade', 'eq-geostrophic'],
+  },
+  {
+    id: 'algo-kronecker-coriolis6',
+    title: '6th-Order Skew-Symmetric Kronecker C-Grid Coriolis (36-Point Stencil)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\bar{v}^{(6)}_U = \big(\mathcal{I}_x^{(6)} \otimes \mathcal{I}_y^{(6)}\big)\,v, \qquad \mathbf{w}^{(6)} = \frac{1}{256}\big[3,\,-25,\,150,\,150,\,-25,\,3\big]`,
+    staggerLocation: 'U',
+    summary:
+      'Palindromic 6x6 tensor-product C-grid Coriolis operator achieving O((kΔx)⁶) inertial dispersion accuracy while conserving discrete kinetic energy identically to machine precision.',
+    equationsLatex: [
+      String.raw`\mathbf{w}^{(6)} = \left[\frac{3}{256},\;-\frac{25}{256},\;\frac{150}{256},\;\frac{150}{256},\;-\frac{25}{256},\;\frac{3}{256}\right], \qquad \sum_{m=1}^6 w_m^{(6)} = 1`,
+      String.raw`\left\langle \mathbf{u},\, \mathcal{C}_6\mathbf{u} \right\rangle = \sum_{i,j} f\left(u\,\mathcal{C}_6 v - v\,\mathcal{C}_6^{\!\top} u\right) \equiv 0`,
+    ],
+    numericalNotes: [
+      'Extends Track 4 Cor4 (16-pt) to 36 points in the open ocean while cascading smoothly 6x6 -> 4x4 -> 2x2 near dry coastlines and islands.',
+      'Pairs with S6 staggered pressure gradient to achieve p = 5.99 geostrophic balance convergence.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/high_order_2d.rs',
+      'src/web-lab/src/features/stencil-lab/Hydro3DStencilPanel.tsx',
+    ],
+    relatedIds: ['algo-kronecker-coriolis4', 'algo-ho2d-swe-rk4', 'recipe-dryland-order-cascade'],
+  },
+  {
+    id: 'recipe-dryland-order-cascade',
+    title: 'Secret Recipe #8: Order-Adaptive Dry-Land & Wet/Dry Coastline Cascade',
+    category: 'secret_recipe',
+    symbolLatex: String.raw`\mathcal{O}(6)\,[6{\times}5] \;\longrightarrow\; \mathcal{O}(4)\,[4{\times}3] \;\longrightarrow\; \mathcal{O}(2)\,[2{\times}1] \;\longrightarrow\; 0\ \text{(dry)}`,
+    staggerLocation: 'T',
+    summary:
+      'Mask-aware stencil downgrading that runs full 5th/6th-order 2D/3D operators across open-ocean interiors while automatically stepping down to 4th-order, 2nd-order, and zero-flux around jagged islands, peninsulas, shoals, and dynamic wetting/drying shorelines.',
+    equationsLatex: [
+      String.raw`\sum_k w_k^{(6)} = \sum_k w_k^{(4)} = \sum_k w_k^{(2)} = 0 \implies \eta \equiv \eta_0 \Rightarrow \mathrm{PGF} \equiv 0\ \forall\,\text{masks}`,
+      String.raw`F_{\text{face}} = 0 \iff m_{\text{face}} = 0 \implies \sum_{i,j} m_{T,ij}\,\Delta\eta_{ij} \equiv 0`,
+    ],
+    numericalNotes: [
+      'Verified to machine precision (< 1e-14) on Lake-at-Rest with variable bathymetry, jagged islands, peninsulas, and isolated 1-cell dry shoals.',
+      'Eliminates out-of-bounds ghost leakage and dry-cell NaNs without sacrificing 6th-order accuracy in the ocean interior.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/high_order_2d.rs',
+      'src/wasm-engine/examples/export_2d_maps.rs',
+      'docs/scientific/v6.3.0/docs/ch02-numerics/advection.md',
+    ],
+    relatedIds: ['algo-ho2d-swe-rk4', 'algo-multidim-fv-2d-3d', 'algo-beckers-vandermonde'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -2483,6 +2579,15 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'shaved-cells': 'grid-vertical-coordinates-3d',
   'hpge': 'grid-vertical-coordinates-3d',
   'sigma-top': 'grid-vertical-coordinates-3d',
+  'u5-2d': 'algo-multidim-fv-2d-3d',
+  'u3-2d': 'algo-multidim-fv-2d-3d',
+  'muscl-2d': 'algo-multidim-fv-2d-3d',
+  'ctu': 'algo-multidim-fv-2d-3d',
+  'ho-2d': 'algo-ho2d-swe-rk4',
+  'ho_2d_rk4': 'algo-ho2d-swe-rk4',
+  'coriolis-6': 'algo-kronecker-coriolis6',
+  'cor6': 'algo-kronecker-coriolis6',
+  'dryland-cascade': 'recipe-dryland-order-cascade',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

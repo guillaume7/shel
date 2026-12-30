@@ -77,14 +77,20 @@ pub fn compute_momentum_rhs(
     }
 
     // -----------------------------------------------------------------------
-    // 2. Advection (centered MATLAB flux form or 1st-order upwind)
+    // 2. Advection (centered MATLAB, 1D U1/MUSCL/U3/U5, or full 2D stencils)
     // -----------------------------------------------------------------------
     if physics.advection.enabled {
-        if physics.advection.scheme.eq_ignore_ascii_case("upwind_first") {
-            add_advection_upwind_first(rhs_u, rhs_v, h, u, v, face_mask_u, face_mask_v, grid);
-        } else {
-            add_advection_centered_matlab(rhs_u, rhs_v, h, u, v, face_mask_u, face_mask_v, grid);
-        }
+        add_advection_dispatch(
+            rhs_u,
+            rhs_v,
+            h,
+            u,
+            v,
+            face_mask_u,
+            face_mask_v,
+            grid,
+            &physics.advection.scheme,
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -236,6 +242,37 @@ pub fn compute_momentum_rhs(
                 rhs_v[iv] += (face_mask_v[iv] as f64) * tau_v;
             }
         }
+    }
+}
+
+/// Dispatch 2D barotropic momentum advection to legacy MATLAB centered / 1st-order upwind
+/// or any 1D/2D `AdvectionRecipe` (`muscl`, `u3`, `u5`, `u1_2d`, `muscl_2d`, `u3_2d`, `u5_2d`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_advection_dispatch(
+    rhs_u: &mut [f64],
+    rhs_v: &mut [f64],
+    h: &[f64],
+    u: &[f64],
+    v: &[f64],
+    mu: &[u8],
+    mv: &[u8],
+    grid: &Grid,
+    scheme: &str,
+) {
+    if scheme.eq_ignore_ascii_case("upwind_first") {
+        add_advection_upwind_first(rhs_u, rhs_v, h, u, v, mu, mv, grid);
+    } else if scheme.eq_ignore_ascii_case("centered")
+        || scheme.eq_ignore_ascii_case("centered_matlab")
+        || scheme.eq_ignore_ascii_case("cd2")
+        || scheme.is_empty()
+    {
+        add_advection_centered_matlab(rhs_u, rhs_v, h, u, v, mu, mv, grid);
+    } else if let Some(recipe) = crate::advection_2d::AdvectionRecipe::from_scheme_str(scheme, false) {
+        crate::advection_2d::add_momentum_advection_recipe(
+            rhs_u, rhs_v, h, u, v, mu, mv, grid, recipe,
+        );
+    } else {
+        add_advection_centered_matlab(rhs_u, rhs_v, h, u, v, mu, mv, grid);
     }
 }
 

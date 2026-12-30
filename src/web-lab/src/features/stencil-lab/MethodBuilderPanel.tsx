@@ -270,7 +270,14 @@ export function MethodBuilderPanel({
               className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-40"
             >
               <option value="centered_flux_matlab">Centered Flux (SHEL)</option>
-              <option value="upwind_first">1st-Order Upwind</option>
+              <option value="upwind_first">1st-Order Upwind (1D)</option>
+              <option value="muscl">2nd-Order MUSCL-TVD (1D)</option>
+              <option value="beckers_u3">3rd-Order Beckers U3 (1D)</option>
+              <option value="beckers_u5">5th-Order Beckers U5 (1D)</option>
+              <option value="u1_2d">U1-2D (CTU)</option>
+              <option value="muscl_2d">MUSCL-2D (GL2)</option>
+              <option value="u3_2d">U3-2D (3×3 GL2)</option>
+              <option value="u5_2d">U5-2D (5×5 GL3)</option>
             </select>
             <button
               type="button"

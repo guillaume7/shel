@@ -8,6 +8,7 @@
 //! - Frozen `#[wasm_bindgen]` ABI (`docs/wasm-lab/CONTRACTS.md`)
 
 pub mod adi;
+pub mod advection_2d;
 pub mod assimilation;
 pub mod atmosphere;
 pub mod config;
@@ -20,6 +21,7 @@ pub mod flux_boxes;
 pub mod forcing_presets;
 pub mod fv_riemann;
 pub mod grid;
+pub mod high_order_2d;
 pub mod hydro3d;
 pub mod hydro3d_bench_kernel;
 pub mod ic;

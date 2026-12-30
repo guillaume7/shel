@@ -666,6 +666,32 @@ pub fn compute_tracer_step_dt_bc_periodic(
     if dt <= 0.0 {
         return;
     }
+    if let Some(recipe) = crate::advection_2d::AdvectionRecipe::from_scheme_str(advection_scheme, true) {
+        if recipe.is_2d() {
+            crate::advection_2d::step_tracer_recipe(
+                tracer,
+                tr_stage,
+                tr_rhs,
+                flux_u,
+                flux_v,
+                h,
+                u,
+                v,
+                mask_t,
+                mask_u,
+                mask_v,
+                diffusivity,
+                recipe,
+                open_sides,
+                periodic_ew,
+                false,
+                neumann_open,
+                dt,
+                grid,
+            );
+            return;
+        }
+    }
     let inv_dx = 1.0 / grid.dx;
     let inv_dy = 1.0 / grid.dy;
     let order = parse_tracer_order(advection_scheme);
