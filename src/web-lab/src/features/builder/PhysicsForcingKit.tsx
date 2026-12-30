@@ -436,10 +436,14 @@ export function PhysicsForcingKit({
                 className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
               >
                 <option value="centered_flux_matlab">Centered Flux (SHEL MATLAB)</option>
-                <option value="upwind_first">1st-Order Upwind</option>
-                {(scenario.twoLayer?.enabled || advection.scheme === 'beckers_u5') && (
-                  <option value="beckers_u5">5th-Order Beckers U5/MP5 + Cor4 (2.5D)</option>
-                )}
+                <option value="upwind_first">1st-Order Upwind (1D)</option>
+                <option value="muscl">2nd-Order MUSCL-TVD (1D)</option>
+                <option value="beckers_u3">3rd-Order Beckers U3 (1D)</option>
+                <option value="beckers_u5">5th-Order Beckers U5 / 2.5D Cor4 (1D)</option>
+                <option value="u1_2d">U1-2D: Corner-Transport Upwind (CTU)</option>
+                <option value="muscl_2d">MUSCL-2D: Planar MC + 2-pt GL</option>
+                <option value="u3_2d">U3-2D: 3-Row Deconv + 2-pt GL</option>
+                <option value="u5_2d">U5-2D: 5×5 Tensor Deconv + 3-pt GL</option>
               </select>
             )}
             <div className="flex items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5">

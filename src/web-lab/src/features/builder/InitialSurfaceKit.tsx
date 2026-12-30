@@ -397,15 +397,27 @@ export function InitialSurfaceKit({
                 value={tr.advectionScheme ?? 'tvd_mc'}
                 onChange={(e) =>
                   setTracerPatch({
-                    advectionScheme: e.target.value as 'tvd_mc' | 'upwind_first' | 'koren_u3' | 'mp5',
+                    advectionScheme: e.target.value as
+                      | 'tvd_mc'
+                      | 'upwind_first'
+                      | 'koren_u3'
+                      | 'mp5'
+                      | 'u1_2d'
+                      | 'muscl_2d'
+                      | 'u3_2d'
+                      | 'u5_2d',
                   })
                 }
                 className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
               >
-                <option value="mp5">5th-Order Beckers MP5 + SSP-RK3 (Crispest)</option>
-                <option value="koren_u3">3rd-Order Koren U3 + SSP-RK3</option>
-                <option value="tvd_mc">2nd-Order TVD-MC + SSP-RK2 (Sharp)</option>
-                <option value="upwind_first">1st-Order Upwind (Legacy MATLAB)</option>
+                <option value="mp5">5th-Order Beckers MP5 + SSP-RK3 (1D, Crisp)</option>
+                <option value="u5_2d">5th-Order MP5-2D (5×5 Tensor + 3-pt GL)</option>
+                <option value="koren_u3">3rd-Order Koren U3 + SSP-RK3 (1D)</option>
+                <option value="u3_2d">3rd-Order Koren U3-2D (3×3 + 2-pt GL)</option>
+                <option value="tvd_mc">2nd-Order TVD-MC + SSP-RK2 (1D)</option>
+                <option value="muscl_2d">2nd-Order MUSCL-2D (Planar MC + 2-pt GL)</option>
+                <option value="u1_2d">1st-Order U1-2D / CTU (Relaxed 2D CFL)</option>
+                <option value="upwind_first">1st-Order Upwind (1D Legacy MATLAB)</option>
               </select>
             </div>
 

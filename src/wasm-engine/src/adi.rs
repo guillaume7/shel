@@ -25,8 +25,8 @@ use crate::forcing_presets::{
 use crate::grid::Grid;
 use crate::live_perturb::MovingCyclone;
 use crate::momentum::{
-    add_advection_centered_matlab, add_advection_upwind_first, add_viscosity_biharmonic,
-    add_viscosity_laplacian_matlab, compute_wind_stress,
+    add_advection_dispatch, add_viscosity_biharmonic, add_viscosity_laplacian_matlab,
+    compute_wind_stress,
 };
 use crate::obc::apply_sponge_layers_for_cfg;
 use crate::tidal_forcing::resolve_side_external_eta;
@@ -241,11 +241,7 @@ fn compute_non_pg_momentum_rhs(
 
     // 1. Advection
     if physics.advection.enabled {
-        if physics.advection.scheme.eq_ignore_ascii_case("upwind_first") {
-            add_advection_upwind_first(rhs_u, rhs_v, h, u, v, fmu, fmv, grid);
-        } else {
-            add_advection_centered_matlab(rhs_u, rhs_v, h, u, v, fmu, fmv, grid);
-        }
+        add_advection_dispatch(rhs_u, rhs_v, h, u, v, fmu, fmv, grid, &physics.advection.scheme);
     }
 
     // 2. Horizontal viscosity
