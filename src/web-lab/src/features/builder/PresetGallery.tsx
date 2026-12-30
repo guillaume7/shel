@@ -25,6 +25,7 @@ import {
   parseScenarioJson,
   serializeScenarioJson,
 } from './serialization';
+import { trackLabFeatureUsed, trackToolUsed } from '../../telemetry/analytics';
 
 export interface PresetGalleryProps {
   scenario: ScenarioConfig;
@@ -85,6 +86,8 @@ export function PresetGallery({
     a.click();
     URL.revokeObjectURL(url);
     flashStatus(`Exported ${a.download}`);
+    trackLabFeatureUsed('scenario_exported_json', { use_case_id: scenario.id });
+    trackToolUsed('export', 'scenario_json_download', { use_case_id: scenario.id });
   };
 
   const handleCopyJson = async () => {
@@ -93,6 +96,7 @@ export function PresetGallery({
       setCopiedKey('json');
       setTimeout(() => setCopiedKey(null), 2000);
       flashStatus('Copied ScenarioConfig v1 JSON to clipboard');
+      trackToolUsed('export', 'scenario_json_copy', { use_case_id: scenario.id });
     } catch {
       setErrorMsg('Clipboard unavailable in this browser context.');
     }
@@ -115,18 +119,28 @@ export function PresetGallery({
           ? 'Share URL copied (large custom arrays omitted; use Export JSON for full painted grids).'
           : 'Shareable scenario URL copied to clipboard!'
       );
+      trackToolUsed('export', 'share_url', {
+        use_case_id: scenario.id,
+        copied: true,
+        stripped_custom_arrays: strippedCustomArrays,
+      });
     } catch {
       flashStatus(`URL hash updated (#scenario=...)`);
+      trackToolUsed('export', 'share_url', {
+        use_case_id: scenario.id,
+        copied: false,
+        stripped_custom_arrays: strippedCustomArrays,
+      });
     }
   };
 
   const handleImportSubmit = () => {
     const trimmed = importText.trim();
     if (!trimmed) return;
-    const res =
-      trimmed.startsWith('{') || trimmed.startsWith('[')
-        ? parseScenarioJson(trimmed)
-        : decodeScenarioFromUrlToken(trimmed);
+    const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+    const res = isJson
+      ? parseScenarioJson(trimmed)
+      : decodeScenarioFromUrlToken(trimmed);
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
@@ -135,6 +149,10 @@ export function PresetGallery({
     setImportOpen(false);
     setImportText('');
     flashStatus(`Imported scenario: ${res.scenario.name}`);
+    trackLabFeatureUsed('scenario_imported_json', { use_case_id: res.scenario.id, source: isJson ? 'paste_json' : 'url_token' });
+    trackToolUsed('import', isJson ? 'scenario_json_paste' : 'scenario_url_token', {
+      use_case_id: res.scenario.id,
+    });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -149,6 +167,8 @@ export function PresetGallery({
       } else {
         onSelectScenario(res.scenario);
         flashStatus(`Imported ${file.name}`);
+        trackLabFeatureUsed('scenario_imported_json', { use_case_id: res.scenario.id, source: 'file' });
+        trackToolUsed('import', 'scenario_json_file', { use_case_id: res.scenario.id });
       }
     };
     reader.readAsText(file);

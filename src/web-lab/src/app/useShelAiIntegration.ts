@@ -29,7 +29,7 @@ import { encodeScenarioToUrlToken } from '../features/builder/serialization';
 import { createSecondBrainHandles, createSecondBrainStore } from '../features/second-brain';
 import { TelemetryHistoryBuffer } from '../features/telemetry/telemetryStore';
 import { useLabStore, type LabTab } from '../state/labStore';
-import { trackLabFeatureUsed } from '../telemetry/analytics';
+import { trackLabFeatureUsed, trackToolUsed } from '../telemetry/analytics';
 import { labExtensionRegistry } from './labExtensionRegistry';
 
 const ALL_CORE_FIELDS = Object.keys(FIELD_ID_MAP) as FieldKey[];
@@ -295,12 +295,16 @@ export function useShelAiIntegration(): ShelAiIntegrationResult {
       if (ev.type === 'HANDLE_INVOKED') {
         if (ev.name.startsWith('data.export')) {
           trackLabFeatureUsed('data_exported', { handle: ev.name, ok: ev.ok });
+          trackToolUsed('export', 'ai_data_export', { handle: ev.name, ok: ev.ok });
         } else if (ev.name.startsWith('web.')) {
           trackLabFeatureUsed('ai_handle_invoked', { handle: ev.name, ok: ev.ok, kind: 'web' });
+          trackToolUsed('ai-tutor', 'web_handle_invoked', { handle: ev.name, ok: ev.ok });
         } else if (ev.name === 'brain.upsertNote' || ev.name === 'brain.logExperiment') {
           trackLabFeatureUsed('second_brain_note_saved', { handle: ev.name, ok: ev.ok });
+          trackToolUsed('ai-tutor', 'second_brain_note_saved', { handle: ev.name, ok: ev.ok });
         } else {
           trackLabFeatureUsed('ai_handle_invoked', { handle: ev.name, ok: ev.ok });
+          trackToolUsed('ai-tutor', 'handle_invoked', { handle: ev.name, ok: ev.ok });
         }
       }
     });

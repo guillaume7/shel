@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
 import type { LexiconCategory, LexiconEntry, LexiconStencilLink } from '../../contracts';
+import { trackLexiconEntryOpened } from '../../telemetry/analytics';
 import { KatexMath } from './KatexMath';
 import { LexiconEntryDetail } from './LexiconEntryDetail';
 import {
@@ -92,7 +93,24 @@ export function LexiconWorkspace({ selectedId, onOpenStencil }: LexiconWorkspace
     [filteredEntries, activeId],
   );
 
+  const lastTrackedIdRef = useRef<string | null>(null);
+  const nextSourceRef = useRef<'workspace' | 'workspace_crossref'>('workspace');
+
+  useEffect(() => {
+    if (!activeEntry) return;
+    if (lastTrackedIdRef.current === activeEntry.id) return;
+    lastTrackedIdRef.current = activeEntry.id;
+    const source = nextSourceRef.current;
+    nextSourceRef.current = 'workspace';
+    trackLexiconEntryOpened(activeEntry.id, source, {
+      entryTitle: activeEntry.title,
+      entryCategory: activeEntry.category,
+      staggerLocation: activeEntry.staggerLocation,
+    });
+  }, [activeEntry]);
+
   const handleSelectEntry = (id: string) => {
+    nextSourceRef.current = 'workspace_crossref';
     setActiveId(id);
     const target = resolveLexiconEntry(id);
     if (target && !filteredEntries.some((e) => e.id === id)) {

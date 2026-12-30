@@ -7,12 +7,13 @@
  *
  * Gracefully no-ops when VITE_POSTHOG_KEY is unset (local dev, offline, Vitest, CI).
  * Collects zero PII; uses PostHog's anonymous distinct_id so dashboards can segregate
- * unique users by hydrodynamical use-case runs, stencils explored, and stability outcomes.
+ * unique users by hydrodynamical use-case runs (defaults vs customized), tool usage,
+ * lexicon reads, and version/citation interactions.
  */
 
 import posthog from 'posthog-js';
 import type { ScenarioConfig, StencilQuery } from '../contracts';
-import { getPresetById } from '../features/builder/presets';
+import { findBaselinePresetById } from '../features/atlas/atlasCatalog';
 
 const OPT_OUT_STORAGE_KEY = 'shel-wasm-lab:analytics-opt-out';
 
@@ -20,11 +21,24 @@ let initialized = false;
 let enabled = false;
 let lastStencilTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Cache canonical baseline ScenarioConfig instances per preset ID for fast diffing. */
+const baselineScenarioCache = new Map<string, ScenarioConfig>();
+
+export type ConfigMode = 'default' | 'customized' | 'custom_scenario';
+export type ToolCategory = 'import' | 'export' | 'analyze' | 'ai-tutor';
+export type RunOutcome = 'stable' | 'unstable';
+
 export interface ScenarioAnalyticsProps {
   use_case_id: string;
   use_case_code: string;
   use_case_category: string;
+  dimension: string;
   scenario_name: string;
+  is_baseline_preset: boolean;
+  is_customized: boolean;
+  config_mode: ConfigMode;
+  customized_param_count: number;
+  customized_params: string[];
   grid_nx: number;
   grid_ny: number;
   grid_cells: number;
@@ -60,12 +74,158 @@ const SHORT_BC: Record<string, string> = {
   neumann: 'neu',
 };
 
+/** Non-physics descriptive metadata fields ignored when detecting parameter customizations. */
+const IGNORED_DIFF_TOP_KEYS = new Set(['id', 'name', 'description', 'teaches', 'highlights', 'tags']);
+
+const MAX_DIFF_KEYS_REPORTED = 12;
+
+function numbersNearlyEqual(a: number, b: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (Number.isNaN(a) && Number.isNaN(b)) return true;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function isNumericArrayLike(val: unknown): val is ArrayLike<number> {
+  if (ArrayBuffer.isView(val)) return true;
+  if (Array.isArray(val) && val.length > 16 && typeof val[0] === 'number') return true;
+  return false;
+}
+
+function numericArraysEqual(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (!numbersNearlyEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * Recursively collect dotted parameter paths where `actual` differs from `baseline`.
+ * Stops collecting names beyond `MAX_DIFF_KEYS_REPORTED` while still counting total diffs.
+ */
+function collectConfigDiffs(
+  actual: unknown,
+  baseline: unknown,
+  prefix: string,
+  out: { count: number; keys: string[] },
+): void {
+  if (actual === baseline) return;
+  if (actual == null && baseline == null) return;
+
+  if (typeof actual === 'number' && typeof baseline === 'number') {
+    if (!numbersNearlyEqual(actual, baseline)) {
+      out.count += 1;
+      if (out.keys.length < MAX_DIFF_KEYS_REPORTED) out.keys.push(prefix);
+    }
+    return;
+  }
+
+  if (
+    typeof actual !== 'object' ||
+    typeof baseline !== 'object' ||
+    actual === null ||
+    baseline === null
+  ) {
+    out.count += 1;
+    if (out.keys.length < MAX_DIFF_KEYS_REPORTED) out.keys.push(prefix);
+    return;
+  }
+
+  // Fast path for large numeric arrays (e.g. customDepth, customEta)
+  if (isNumericArrayLike(actual) && isNumericArrayLike(baseline)) {
+    if (!numericArraysEqual(actual, baseline)) {
+      out.count += 1;
+      if (out.keys.length < MAX_DIFF_KEYS_REPORTED) out.keys.push(prefix);
+    }
+    return;
+  }
+
+  if (Array.isArray(actual) || Array.isArray(baseline)) {
+    if (!Array.isArray(actual) || !Array.isArray(baseline) || actual.length !== baseline.length) {
+      out.count += 1;
+      if (out.keys.length < MAX_DIFF_KEYS_REPORTED) out.keys.push(prefix);
+      return;
+    }
+    for (let i = 0; i < actual.length; i += 1) {
+      collectConfigDiffs(actual[i], baseline[i], `${prefix}[${i}]`, out);
+    }
+    return;
+  }
+
+  const aObj = actual as Record<string, unknown>;
+  const bObj = baseline as Record<string, unknown>;
+  const keys = new Set([...Object.keys(aObj), ...Object.keys(bObj)]);
+  for (const key of keys) {
+    if (!prefix && IGNORED_DIFF_TOP_KEYS.has(key)) continue;
+    const nextPath = prefix ? `${prefix}.${key}` : key;
+    collectConfigDiffs(aObj[key], bObj[key], nextPath, out);
+  }
+}
+
+function inferScenarioDimension(scenario: ScenarioConfig): string {
+  if (scenario.planetary?.enabled) return 'Planetary';
+  if (scenario.stage2?.enabled) {
+    if (
+      scenario.stage2.baroclinic3D?.initial3dPreset === 'ows_papa' ||
+      (scenario.grid.nx <= 10 && scenario.grid.ny <= 10)
+    ) {
+      return '1D';
+    }
+    return '3D';
+  }
+  if (scenario.twoLayer?.enabled) return '2.5D';
+  return '2D';
+}
+
+/**
+ * Compare a ScenarioConfig against its built-in baseline preset (if any) to determine
+ * whether the run uses default parameters or user-customized parameters.
+ */
+export function evaluateScenarioCustomization(scenario: ScenarioConfig): {
+  isBaselinePreset: boolean;
+  isCustomized: boolean;
+  configMode: ConfigMode;
+  customizedParamCount: number;
+  customizedParams: string[];
+} {
+  const baselineMeta = findBaselinePresetById(scenario.id);
+  if (!baselineMeta) {
+    return {
+      isBaselinePreset: false,
+      isCustomized: true,
+      configMode: 'custom_scenario',
+      customizedParamCount: 0,
+      customizedParams: [],
+    };
+  }
+
+  let baseline = baselineScenarioCache.get(baselineMeta.id);
+  if (!baseline) {
+    baseline = baselineMeta.create();
+    baselineScenarioCache.set(baselineMeta.id, baseline);
+  }
+
+  const diff = { count: 0, keys: [] as string[] };
+  collectConfigDiffs(scenario, baseline, '', diff);
+  const isCustomized = diff.count > 0;
+  return {
+    isBaselinePreset: true,
+    isCustomized,
+    configMode: isCustomized ? 'customized' : 'default',
+    customizedParamCount: diff.count,
+    customizedParams: diff.keys,
+  };
+}
+
 /**
  * Extract structured PostHog event properties from any ScenarioConfig so dashboards
- * can cleanly segment unique users by use case, physics options, and OBC recipes.
+ * can cleanly segment unique users by use case, defaults vs customized parameters,
+ * physics options, and OBC recipes.
  */
 export function extractScenarioAnalyticsProps(scenario: ScenarioConfig): ScenarioAnalyticsProps {
-  const preset = getPresetById(scenario.id);
+  const preset = findBaselinePresetById(scenario.id);
+  const customEval = evaluateScenarioCustomization(scenario);
   const isCustomBathy =
     scenario.bathymetry.preset === 'custom' ||
     Boolean(scenario.bathymetry.customDepth && scenario.bathymetry.customDepth.length > 0);
@@ -81,7 +241,13 @@ export function extractScenarioAnalyticsProps(scenario: ScenarioConfig): Scenari
     use_case_id: preset ? preset.id : scenario.id || 'custom-scenario',
     use_case_code: preset ? preset.code : 'CUSTOM',
     use_case_category: preset ? preset.category : 'custom',
+    dimension: preset ? preset.dimension : inferScenarioDimension(scenario),
     scenario_name: scenario.name,
+    is_baseline_preset: customEval.isBaselinePreset,
+    is_customized: customEval.isCustomized,
+    config_mode: customEval.configMode,
+    customized_param_count: customEval.customizedParamCount,
+    customized_params: customEval.customizedParams,
     grid_nx: scenario.grid.nx,
     grid_ny: scenario.grid.ny,
     grid_cells: scenario.grid.nx * scenario.grid.ny,
@@ -267,12 +433,19 @@ export function trackSimulationRunSummary(params: {
   unstable: boolean;
   reason: 'pause' | 'reset' | 'unstable' | 'unmount';
 }): void {
-  if (params.stepsExecuted <= 0) return;
+  if (params.stepsExecuted <= 0 && !params.unstable) return;
   const scProps = extractScenarioAnalyticsProps(params.scenario);
+  const runOutcome: RunOutcome = params.unstable ? 'unstable' : 'stable';
   captureEvent('simulation_run_summary', {
     use_case_id: scProps.use_case_id,
     use_case_code: scProps.use_case_code,
     use_case_category: scProps.use_case_category,
+    dimension: scProps.dimension,
+    is_baseline_preset: scProps.is_baseline_preset,
+    is_customized: scProps.is_customized,
+    config_mode: scProps.config_mode,
+    customized_param_count: scProps.customized_param_count,
+    customized_params: scProps.customized_params,
     grid_cells: scProps.grid_cells,
     dt: scProps.dt,
     backend: params.backend,
@@ -282,6 +455,7 @@ export function trackSimulationRunSummary(params: {
     max_cfl: Number(params.maxCfl.toFixed(4)),
     final_wet_fraction: Number(params.finalWetFraction.toFixed(4)),
     unstable: params.unstable,
+    run_outcome: runOutcome,
     end_reason: params.reason,
   });
 }
@@ -337,10 +511,68 @@ export function trackStencilMethodApplied(scenario: ScenarioConfig): void {
   });
 }
 
-export function trackLexiconEntryOpened(entryId: string, source: 'drawer' | 'workspace'): void {
+export function trackLexiconEntryOpened(
+  entryId: string,
+  source: 'drawer' | 'workspace' | 'drawer_crossref' | 'workspace_crossref',
+  extra: {
+    entryTitle?: string;
+    entryCategory?: string;
+    staggerLocation?: string;
+  } = {},
+): void {
   captureEvent('lexicon_entry_opened', {
     entry_id: entryId,
     source,
+    ...(extra.entryTitle ? { entry_title: extra.entryTitle } : {}),
+    ...(extra.entryCategory ? { entry_category: extra.entryCategory } : {}),
+    ...(extra.staggerLocation ? { stagger_location: extra.staggerLocation } : {}),
+  });
+}
+
+/**
+ * Unified tool usage telemetry segregated by category (`import` | `export` | `analyze` | `ai-tutor`)
+ * and specific tool name so PostHog dashboards can break down by category and by tool.
+ */
+export function trackToolUsed(
+  toolCategory: ToolCategory,
+  toolName: string,
+  extra: Record<string, unknown> = {},
+): void {
+  captureEvent('tool_used', {
+    tool_category: toolCategory,
+    tool_name: toolName,
+    ...extra,
+  });
+}
+
+/**
+ * Track reads of the Version / Credits / Citations modal.
+ */
+export function trackVersionModalOpened(params: {
+  version: string;
+  gitSha: string;
+  buildDate: string;
+}): void {
+  captureEvent('version_modal_opened', {
+    app_version: params.version,
+    git_sha: params.gitSha,
+    build_date: params.buildDate,
+  });
+}
+
+/**
+ * Track clicks on "Copy BibTeX" in the Version / Credits modal.
+ */
+export function trackBibtexCitationCopied(params: {
+  version: string;
+  gitSha: string;
+  copied: boolean;
+}): void {
+  captureEvent('bibtex_citation_copied', {
+    app_version: params.version,
+    git_sha: params.gitSha,
+    copied: params.copied,
+    citation_keys: ['riflet2010downscaling', 'riflet2010shel'],
   });
 }
 

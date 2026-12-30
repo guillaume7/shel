@@ -33,6 +33,8 @@ import {
   isAnalyticsOptedOut,
   setAnalyticsOptOut,
   trackLabFeatureUsed,
+  trackToolUsed,
+  trackVersionModalOpened,
 } from './telemetry/analytics';
 
 const AiAssistantLazyHost = lazy(() => import('./app/AiAssistantLazyHost'));
@@ -127,6 +129,7 @@ function LabShell() {
       const target = typeof next === 'boolean' ? next : !prev;
       if (target && !prev) {
         trackLabFeatureUsed('ai_assistant_opened');
+        trackToolUsed('ai-tutor', 'drawer_opened');
       }
       return target;
     });
@@ -181,7 +184,14 @@ function LabShell() {
           <button
             type="button"
             data-testid="open-credits-btn"
-            onClick={() => setCreditsOpen(true)}
+            onClick={() => {
+              setCreditsOpen(true);
+              trackVersionModalOpened({
+                version: SHEL_BUILD_INFO.version,
+                gitSha: SHEL_BUILD_INFO.gitSha,
+                buildDate: SHEL_BUILD_INFO.buildDate,
+              });
+            }}
             title={`SHEL WASM v${SHEL_BUILD_INFO.version} (build ${SHEL_BUILD_INFO.gitSha}) — Credits, Engine Diagnostics & Privacy`}
             className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-200"
           >

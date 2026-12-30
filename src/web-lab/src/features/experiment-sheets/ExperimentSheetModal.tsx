@@ -23,6 +23,7 @@ import {
   printExperimentSheetPdf,
   renderExperimentSheet,
 } from './sheetRenderers';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export interface ExperimentSheetModalProps {
   open: boolean;
@@ -85,6 +86,10 @@ export function ExperimentSheetModal({ open, scenario, onClose }: ExperimentShee
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
       flash(`Copied ${format.toUpperCase()} setup sheet to clipboard`);
+      trackToolUsed('export', 'setup_sheet_copy', {
+        format,
+        use_case_id: scenario.id,
+      });
     } catch {
       flash('Clipboard unavailable in this browser context');
     }
@@ -93,11 +98,19 @@ export function ExperimentSheetModal({ open, scenario, onClose }: ExperimentShee
   const handleDownload = (fmt: SheetFormat) => {
     const out = downloadExperimentSheet(activeContract, fmt, renderOpts);
     flash(`Downloaded ${out.filename}`);
+    trackToolUsed('export', `setup_sheet_${fmt}`, {
+      format: fmt,
+      use_case_id: scenario.id,
+    });
   };
 
   const handlePrintPdf = () => {
     const ok = printExperimentSheetPdf(activeContract, renderOpts);
     flash(ok ? 'Opened print dialog — choose "Save as PDF"' : 'Unable to open print preview');
+    trackToolUsed('export', 'setup_sheet_pdf', {
+      use_case_id: scenario.id,
+      ok,
+    });
   };
 
   return (

@@ -292,6 +292,50 @@ function buildTags(cfg: ScenarioConfig, highlights?: string[]): string[] {
   return tags.slice(0, 4);
 }
 
+export interface BaselinePresetMeta {
+  id: string;
+  code: string;
+  category: string;
+  dimension: Exclude<AtlasDimension, 'all'>;
+  create: () => ScenarioConfig;
+}
+
+/**
+ * Look up any built-in baseline experiment (Core 7 + all registered Wave 3/4/9/10 & Planetary packs)
+ * by scenario ID, excluding user-saved localStorage presets.
+ */
+export function findBaselinePresetById(id: string): BaselinePresetMeta | undefined {
+  if (!id) return undefined;
+
+  const core = SCENARIO_PRESETS.find((p) => p.id === id);
+  if (core) {
+    const sample = core.create();
+    return {
+      id: core.id,
+      code: core.code,
+      category: core.category,
+      dimension: inferDimension(sample),
+      create: () => core.create(),
+    };
+  }
+
+  for (const pack of labExtensionRegistry.listPresetPacks()) {
+    const preset = pack.presets.find((p) => p.id === id);
+    if (preset) {
+      const override = ENTRY_META[preset.id];
+      return {
+        id: preset.id,
+        code: override?.code ?? preset.id.slice(0, 8).toUpperCase(),
+        category: override?.topic ?? pack.id,
+        dimension: inferDimension(preset),
+        create: () => structuredClone(preset),
+      };
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Collect the 15 curated Flagship GFD presets (ordered pedagogically from 1D → 2D → 2.5D → 2DV → 3D)
  * plus any user-saved custom presets from localStorage.
