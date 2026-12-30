@@ -181,6 +181,55 @@ FROM events
 WHERE event IN ('version_modal_opened', 'bibtex_citation_copied')
   AND timestamp >= now() - INTERVAL 90 DAY`,
   },
+  {
+    name: 'Traffic by Deployment Site (Cloudflare, GitHub, Localhost)',
+    display: 'ActionsTable',
+    sql: `SELECT
+  coalesce(properties.site, 'unknown') AS site,
+  coalesce(properties.app, 'shel-wasm-lab') AS surface,
+  count(DISTINCT distinct_id) AS unique_users,
+  count() AS total_events
+FROM events
+WHERE timestamp >= now() - INTERVAL 90 DAY
+GROUP BY site, surface
+ORDER BY unique_users DESC`,
+  },
+  {
+    name: 'Scientific Docs: Individual Readers by Country of Origin',
+    display: 'ActionsTable',
+    sql: `SELECT
+  coalesce(properties.$geoip_country_name, 'Unknown') AS country,
+  coalesce(properties.$geoip_country_code, '--') AS code,
+  coalesce(properties.site, 'unknown') AS site,
+  count(DISTINCT distinct_id) AS unique_readers,
+  count() AS pages_read
+FROM events
+WHERE event = 'doc_page_read'
+  AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY country, code, site
+ORDER BY unique_readers DESC
+LIMIT 30`,
+  },
+  {
+    name: 'Scientific Docs: Individual Readers per Page (Partial / Substantial / Complete)',
+    display: 'ActionsTable',
+    sql: `SELECT
+  coalesce(properties.doc_version, 'unknown') AS version,
+  properties.doc_page_path AS page_path,
+  any(properties.doc_page_title) AS title,
+  count(DISTINCT if(event = 'doc_page_read', distinct_id, NULL)) AS unique_readers,
+  countIf(event = 'doc_page_read') AS total_reads,
+  countIf(event = 'doc_page_read_summary' AND properties.read_tier = 'partial') AS partial_reads,
+  countIf(event = 'doc_page_read_summary' AND properties.read_tier = 'substantial') AS substantial_reads,
+  countIf(event = 'doc_page_read_summary' AND properties.read_tier = 'complete') AS complete_reads,
+  round(medianIf(toFloat64OrZero(toString(properties.max_scroll_pct)), event = 'doc_page_read_summary'), 0) AS median_scroll_pct,
+  round(medianIf(toFloat64OrZero(toString(properties.active_read_sec)), event = 'doc_page_read_summary'), 1) AS median_read_sec
+FROM events
+WHERE event IN ('doc_page_read', 'doc_page_read_summary')
+  AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY version, page_path
+ORDER BY unique_readers DESC, total_reads DESC`,
+  },
 ];
 
 async function phFetch(path, options = {}) {

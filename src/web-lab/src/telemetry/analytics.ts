@@ -27,6 +27,36 @@ const baselineScenarioCache = new Map<string, ScenarioConfig>();
 export type ConfigMode = 'default' | 'customized' | 'custom_scenario';
 export type ToolCategory = 'import' | 'export' | 'analyze' | 'ai-tutor';
 export type RunOutcome = 'stable' | 'unstable';
+export type DeploymentSite = 'cloudflare' | 'github' | 'localhost' | 'unknown';
+
+/**
+ * Classify the deployment host into a canonical `site` enum so dashboards can
+ * cleanly segment Cloudflare Workers, GitHub Pages, local dev, and other hosts.
+ */
+export function detectDeploymentSite(hostname?: string): DeploymentSite {
+  const host = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .trim()
+    .toLowerCase();
+  if (!host) return 'unknown';
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    host.endsWith('.local')
+  ) {
+    return 'localhost';
+  }
+  if (host.endsWith('.workers.dev') || host.endsWith('.pages.dev')) {
+    return 'cloudflare';
+  }
+  if (host.endsWith('.github.io')) {
+    return 'github';
+  }
+  return 'unknown';
+}
 
 export interface ScenarioAnalyticsProps {
   use_case_id: string;
@@ -360,6 +390,7 @@ export function captureEvent(eventName: string, properties: Record<string, unkno
   try {
     posthog.capture(eventName, {
       app: 'shel-wasm-lab',
+      site: detectDeploymentSite(),
       ...properties,
     });
   } catch {

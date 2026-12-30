@@ -98,6 +98,9 @@ jobs:
         uses: astral-sh/setup-uv@v4
 
       - name: Build Official Versioned Scientific Documentation (v6.3.0 + legacy)
+        env:
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY || vars.POSTHOG_PROJECT_TOKEN || secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST || vars.POSTHOG_HOST || 'https://eu.i.posthog.com' }}
         run: |
           uv venv docs/scientific/.venv
           uv pip install --python docs/scientific/.venv/bin/python -r docs/scientific/pyproject.toml
