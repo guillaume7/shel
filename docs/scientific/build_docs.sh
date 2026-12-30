@@ -20,6 +20,21 @@ build_version() {
   mkdir -p "$ver_dir/docs/stylesheets" "$ver_dir/docs/javascripts"
   cp -f "$SCRIPT_DIR/theme/stylesheets/scientific.css" "$ver_dir/docs/stylesheets/scientific.css"
   cp -f "$SCRIPT_DIR/theme/javascripts/mathjax.js" "$ver_dir/docs/javascripts/mathjax.js"
+  cp -f "$SCRIPT_DIR/theme/javascripts/telemetry.js" "$ver_dir/docs/javascripts/telemetry.js"
+
+  # Stamp PostHog ingestion key & host if configured in CI/build environment
+  local ph_key="${VITE_POSTHOG_KEY:-}"
+  local ph_host="${VITE_POSTHOG_HOST:-https://eu.i.posthog.com}"
+  if [[ -n "$ph_key" ]]; then
+    python3 - "$ver_dir/docs/javascripts/telemetry.js" "$ph_key" "$ph_host" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8")
+txt = txt.replace("__SHEL_POSTHOG_KEY__", sys.argv[2].strip())
+txt = txt.replace("__SHEL_POSTHOG_HOST__", sys.argv[3].strip())
+p.write_text(txt, encoding="utf-8")
+PY
+  fi
 
   echo "  -> Building $ver"
   "$MKDOCS_BIN" build --clean -f "$ver_dir/mkdocs.yml" -d "$SITE_DIR/$ver"

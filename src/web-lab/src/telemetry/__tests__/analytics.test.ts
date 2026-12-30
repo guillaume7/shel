@@ -4,6 +4,7 @@ import { createDefaultScenario } from '../../contracts';
 import { listAtlasEntries } from '../../features/atlas/atlasCatalog';
 import { SCENARIO_PRESETS } from '../../features/builder/presets';
 import {
+  detectDeploymentSite,
   evaluateScenarioCustomization,
   extractScenarioAnalyticsProps,
   isAnalyticsConfigured,
@@ -152,5 +153,16 @@ describe('PostHog telemetry & use-case segmentation properties', () => {
         copied: true,
       }),
     ).not.toThrow();
+  });
+
+  it('classifies deployment hostnames into the canonical site enum', () => {
+    expect(detectDeploymentSite('shel-wasm-lab.guillaume-riflet.workers.dev')).toBe('cloudflare');
+    expect(detectDeploymentSite('shel.pages.dev')).toBe('cloudflare');
+    expect(detectDeploymentSite('guillaume7.github.io')).toBe('github');
+    expect(detectDeploymentSite('localhost')).toBe('localhost');
+    expect(detectDeploymentSite('127.0.0.1')).toBe('localhost');
+    expect(detectDeploymentSite('my-machine.local')).toBe('localhost');
+    expect(detectDeploymentSite('example.org')).toBe('unknown');
+    expect(detectDeploymentSite('')).toBe('unknown');
   });
 });
