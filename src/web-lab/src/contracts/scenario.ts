@@ -19,6 +19,7 @@ export type BoundaryKindV2 = BoundaryKind;
 export const INTEGRATOR_LABELS = {
   leapfrog_asselin: 'Leapfrog + Asselin',
   rk2_heun: 'RK2 / Heun',
+  ho_2d_rk4: 'High-Order 2D SWE (O6 + U5-2D + RK4)',
   fv_rusanov: 'Finite volume (Rusanov)',
   fv_hll: 'Finite volume (HLL)',
   semi_implicit_adi: 'Semi-Implicit ADI (High-CFL)',
@@ -27,8 +28,25 @@ export const INTEGRATOR_LABELS = {
 export type IntegratorKind = keyof typeof INTEGRATOR_LABELS;
 export type CoriolisMode = 'f_plane' | 'beta_plane';
 export type ViscosityScheme = 'laplacian_matlab' | 'biharmonic';
-export type AdvectionScheme = 'centered_flux_matlab' | 'upwind_first' | 'beckers_u5';
-export type TracerAdvectionScheme = 'tvd_mc' | 'upwind_first' | 'koren_u3' | 'mp5';
+export type AdvectionScheme =
+  | 'centered_flux_matlab'
+  | 'upwind_first'
+  | 'muscl'
+  | 'beckers_u3'
+  | 'beckers_u5'
+  | 'u1_2d'
+  | 'muscl_2d'
+  | 'u3_2d'
+  | 'u5_2d';
+export type TracerAdvectionScheme =
+  | 'tvd_mc'
+  | 'upwind_first'
+  | 'koren_u3'
+  | 'mp5'
+  | 'u1_2d'
+  | 'muscl_2d'
+  | 'u3_2d'
+  | 'u5_2d';
 export type BottomFrictionScheme = 'none' | 'linear' | 'loglaw_matlab';
 export type WindScheme = 'matlab_piecewise' | 'constant_cd';
 export type WindPattern =
@@ -430,8 +448,12 @@ export interface Stage2ConfigV3 {
   momentumAdvection3d?: boolean;
   /** Beckers Vandermonde 3D advection order: 1 (Upwind), 2 (MC-TVD), 3 (U3/Koren, default), 5 (U5/MP5) + SSP-RK3 */
   advectionOrder3d?: 1 | 2 | 3 | 5;
-  /** C-grid 3D Coriolis horizontal interpolation order: 2 (bilinear, default) or 4 (4th-order skew-symmetric Kronecker) */
-  coriolisOrder3d?: 2 | 4;
+  /** C-grid 3D Coriolis horizontal interpolation order: 2 (bilinear, default), 4 (4th-order Kronecker), or 6 (6th-order 36-pt Kronecker) */
+  coriolisOrder3d?: 2 | 4 | 6;
+  /** Horizontal pressure-gradient order for 3D baroclinic / barotropic coupling: 2, 4, or 6 (staggered S6 + GL3) */
+  pgOrder3d?: 2 | 4 | 6;
+  /** Horizontal diffusion / viscosity order: 2 (Laplacian) or 4 (biharmonic / 4th-order) */
+  diffusionOrder3d?: 2 | 4;
   /** Opt-in Full 3D/2DV Non-Hydrostatic Fractional-Step Solver (prognostic w* + Line-PCG 3D Poisson q) */
   nonHydrostatic?: boolean;
   /** Shchepetkin & McWilliams (2003) 4th-order Hermite cubic-spline Density-Jacobian baroclinic PG (default true). */
