@@ -30,6 +30,7 @@ import {
   type DecodedHeightmapBuffer,
   type ParsedBathymetryGrid,
 } from './parsers';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export interface BathymetryImporterPanelProps {
   scenario: ScenarioConfig;
@@ -276,6 +277,12 @@ export function BathymetryImporterPanel({
       applySafeDt: applySafeDtOnSubmit,
     });
     onApplyScenario(nextScenario);
+    trackToolUsed('import', activeTileId ? 'bathymetry_bundled_tile' : 'bathymetry_file', {
+      source_name: effectiveGrid?.sourceName ?? 'unknown',
+      tile_id: activeTileId ?? undefined,
+      grid_nx: nextScenario.grid.nx,
+      grid_ny: nextScenario.grid.ny,
+    });
     setAppliedFlash(true);
     window.setTimeout(() => setAppliedFlash(false), 2200);
   };

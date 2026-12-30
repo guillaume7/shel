@@ -19,6 +19,7 @@ import {
 import type { ScenarioConfig } from '../../contracts';
 import { downloadMohidProjectZip } from '../mohid-import/mohidExporter';
 import { ExperimentSheetModal } from '../experiment-sheets';
+import { trackToolUsed } from '../../telemetry/analytics';
 import {
   DIMENSION_FILTERS,
   listAtlasEntries,
@@ -116,6 +117,7 @@ export function ExperimentAtlasWorkspace({
     const out = downloadMohidProjectZip(entry.create(), { projectSlug: entry.id });
     setExportFlash(`Exported ${out.filename}`);
     setTimeout(() => setExportFlash(null), 2600);
+    trackToolUsed('export', 'mohid_zip', { use_case_id: entry.id, source: 'atlas' });
   };
 
   return (

@@ -53,6 +53,7 @@ import {
 } from './OfflineGuidedTour';
 import { getProviderAdapter } from './providers';
 import { ProviderSettingsPanel } from './ProviderSettingsPanel';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export type AssistantDrawerTab = 'chat' | 'brain' | 'setup';
 
@@ -450,6 +451,7 @@ export function AiAssistantDrawer({
   };
 
   const handleStartOfflineTour = async () => {
+    trackToolUsed('ai-tutor', 'offline_tour_started');
     const ctrl = ensureTourController();
     const step = await ctrl.start();
     setActiveTourStep(step);
@@ -528,6 +530,9 @@ export function AiAssistantDrawer({
     setRunError(null);
     setStreamingText('');
     setIsRunning(true);
+    trackToolUsed('ai-tutor', promptOverride ? 'quick_start_journey' : 'chat_prompt_sent', {
+      provider: config.provider,
+    });
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;

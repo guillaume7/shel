@@ -65,6 +65,7 @@ import {
   trackLabFeatureUsed,
   trackSimulationRunStarted,
   trackSimulationRunSummary,
+  trackToolUsed,
 } from '../../telemetry/analytics';
 import {
   Map2DViewport,
@@ -291,7 +292,7 @@ export function TelemetryLabWorkspace({
     (reason: 'pause' | 'reset' | 'unstable' | 'unmount') => {
       const st = runStatsRef.current;
       const stepsExecuted = st.lastStep - st.startStep;
-      if (stepsExecuted > 0) {
+      if (stepsExecuted > 0 || (reason === 'unstable' && st.unstable)) {
         trackSimulationRunSummary({
           scenario: scenarioRef.current,
           backend: workerClient.backendName,
@@ -576,6 +577,10 @@ export function TelemetryLabWorkspace({
         if (event.state !== 'running') {
           lastFrameTsRef.current = 0;
         }
+        if (event.state === 'unstable') {
+          runStatsRef.current.unstable = true;
+          flushRunSummary('unstable');
+        }
       } else if (event.type === 'SNAPSHOT') {
         const snap: ExportedSnapshot = event.snapshot;
         const blob = new Blob([JSON.stringify(snap, null, 2)], {
@@ -583,6 +588,7 @@ export function TelemetryLabWorkspace({
         });
         downloadBlob(blob, `shel-${snap.scenario.id}-step${snap.step}.json`);
         trackLabFeatureUsed('snapshot_exported', { format: 'json', use_case_id: snap.scenario.id });
+        trackToolUsed('export', 'snapshot_json', { use_case_id: snap.scenario.id });
       }
     });
 
@@ -696,6 +702,10 @@ export function TelemetryLabWorkspace({
         use_case_id: scenarioRef.current.id,
         probe_count: prev.length + 1,
       });
+      trackToolUsed('analyze', 'mooring_probe', {
+        use_case_id: scenarioRef.current.id,
+        probe_count: prev.length + 1,
+      });
       return [...prev, nextProbe];
     });
   }, []);
@@ -744,6 +754,7 @@ export function TelemetryLabWorkspace({
           setIsRecordingWebm(false);
           setSavedToast('Saved WebM video animation');
           setTimeout(() => setSavedToast(null), 3200);
+          trackToolUsed('export', 'video_webm', { use_case_id: scenario.id });
         },
       );
       setIsRecordingWebm(true);
@@ -791,6 +802,10 @@ export function TelemetryLabWorkspace({
     });
     setSavedToast('Exported publication figure (.png)');
     setTimeout(() => setSavedToast(null), 3200);
+    trackToolUsed('export', 'publication_figure_png', {
+      use_case_id: scenario.id,
+      field: active2DField,
+    });
   };
 
   const captureLiveThumb = useCallback(async (): Promise<string | undefined> => {
@@ -810,6 +825,7 @@ export function TelemetryLabWorkspace({
     setSavedToast(`Exported ${out.filename}`);
     setTimeout(() => setSavedToast(null), 3200);
     trackLabFeatureUsed('snapshot_exported', { format: 'mohid_zip', use_case_id: scenario.id });
+    trackToolUsed('export', 'mohid_zip', { use_case_id: scenario.id, source: 'live_lab' });
   };
 
   const handleExportPng = () => {
@@ -821,6 +837,7 @@ export function TelemetryLabWorkspace({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    trackToolUsed('export', 'map_png', { use_case_id: scenario.id });
   };
 
   const handleExportJson = () => {
@@ -978,7 +995,15 @@ export function TelemetryLabWorkspace({
             type="button"
             data-testid="toggle-perturb-drawer-btn"
             data-shel-handle="telemetry.perturbDrawer"
-            onClick={() => setActiveDrawer((prev) => (prev === 'perturb' ? 'none' : 'perturb'))}
+            onClick={() =>
+              setActiveDrawer((prev) => {
+                const next = prev === 'perturb' ? 'none' : 'perturb';
+                if (next === 'perturb') {
+                  trackToolUsed('analyze', 'perturb_drifters', { use_case_id: scenario.id });
+                }
+                return next;
+              })
+            }
             title="Live Perturbations (Wave, Dye, Cyclone) & Lagrangian RK4 Drifters"
             className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
               activeDrawer === 'perturb' || perturbMode !== 'inspect'
@@ -1027,7 +1052,13 @@ export function TelemetryLabWorkspace({
                   data-testid="toggle-rhs-drawer-btn"
                   data-shel-handle="telemetry.rhsDrawer"
                   onClick={() => {
-                    setActiveDrawer((prev) => (prev === 'rhs' ? 'none' : 'rhs'));
+                    setActiveDrawer((prev) => {
+                      const next = prev === 'rhs' ? 'none' : 'rhs';
+                      if (next === 'rhs') {
+                        trackToolUsed('analyze', 'rhs_force_balance', { use_case_id: scenario.id });
+                      }
+                      return next;
+                    });
                     setAnalysisMenuOpen(false);
                   }}
                   className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -1043,7 +1074,13 @@ export function TelemetryLabWorkspace({
                   type="button"
                   data-testid="toggle-gfd-drawer-btn"
                   onClick={() => {
-                    setActiveDrawer((prev) => (prev === 'gfd' ? 'none' : 'gfd'));
+                    setActiveDrawer((prev) => {
+                      const next = prev === 'gfd' ? 'none' : 'gfd';
+                      if (next === 'gfd') {
+                        trackToolUsed('analyze', 'gfd_scales', { use_case_id: scenario.id });
+                      }
+                      return next;
+                    });
                     setAnalysisMenuOpen(false);
                   }}
                   className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -1061,7 +1098,13 @@ export function TelemetryLabWorkspace({
                     data-testid="toggle-baroclinic-drawer-btn"
                     data-shel-handle="telemetry.baroclinicDrawer"
                     onClick={() => {
-                      setActiveDrawer((prev) => (prev === 'baroclinic' ? 'none' : 'baroclinic'));
+                      setActiveDrawer((prev) => {
+                        const next = prev === 'baroclinic' ? 'none' : 'baroclinic';
+                        if (next === 'baroclinic') {
+                          trackToolUsed('analyze', 'baroclinic_drawer', { use_case_id: scenario.id });
+                        }
+                        return next;
+                      });
                       setAnalysisMenuOpen(false);
                     }}
                     className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition ${
@@ -1575,6 +1618,7 @@ export function TelemetryLabWorkspace({
           setSavedToast(`Saved "${saved.title}" to Experiment Atlas`);
           setTimeout(() => setSavedToast(null), 3800);
           trackLabFeatureUsed('snapshot_exported', { format: 'user_preset', use_case_id: saved.id });
+          trackToolUsed('export', 'user_preset_save', { use_case_id: saved.id });
         }}
         onClose={() => setSaveModalOpen(false)}
       />

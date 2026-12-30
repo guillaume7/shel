@@ -29,6 +29,7 @@ import type {
 import { KatexMath } from '../lexicon/KatexMath';
 import { combineObsidianMarkdownArchive } from './indexedDbStore';
 import { normalizeNoteSlug, parseWikilinkToken, slugifyNoteTitle } from './wikilinks';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export interface SecondBrainExplorerProps {
   store: SecondBrainStore;
@@ -693,6 +694,7 @@ export function SecondBrainExplorer({
     const stamp = new Date().toISOString().slice(0, 10);
     triggerDownload(`shel-second-brain-obsidian-${stamp}.md`, archive, 'text/markdown;charset=utf-8');
     flashStatus(`Exported ${files.length} Obsidian Markdown notes.`);
+    trackToolUsed('export', 'second_brain_obsidian', { note_count: files.length });
   };
 
   const handleExportJson = async () => {
@@ -700,11 +702,13 @@ export function SecondBrainExplorer({
     const stamp = new Date().toISOString().slice(0, 10);
     triggerDownload(`shel-second-brain-${stamp}.json`, json, 'application/json');
     flashStatus('Exported Second Brain JSON backup.');
+    trackToolUsed('export', 'second_brain_json');
   };
 
   const handleImportFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
+    trackToolUsed('import', 'second_brain_import', { file_count: fileList.length });
 
     let totalImported = 0;
     const mdFiles: Array<{ path: string; content: string }> = [];

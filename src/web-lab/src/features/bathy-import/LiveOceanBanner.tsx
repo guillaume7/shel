@@ -8,6 +8,7 @@ import {
   type LiveOceanMode,
   type LiveOceanSite,
 } from './liveOceanCoupler';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export function LiveOceanBanner({
   onLaunchScenario,
@@ -25,6 +26,11 @@ export function LiveOceanBanner({
     try {
       const { scenario, conditions } = await buildLiveRealOceanScenario(site, fetch, { mode });
       setLastSnap(conditions);
+      trackToolUsed('import', 'live_ocean_coupler', {
+        site_id: site.tileId,
+        mode,
+        source: conditions.source,
+      });
       onLaunchScenario(scenario);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
