@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, X } from 'lucide-react';
 import type { LexiconStencilLink } from '../../contracts';
 import { LexiconEntryDetail } from './LexiconEntryDetail';
 import { LEXICON_ENTRIES, resolveLexiconEntry } from './lexiconData';
+import { trackLexiconEntryOpened } from '../../telemetry/analytics';
 
 export interface LexiconDrawerProps {
   entryId: string | null;
@@ -41,6 +42,12 @@ export function LexiconDrawer({ entryId, onClose, onOpenStencil }: LexiconDrawer
 
   const handleNavigate = (nextId: string) => {
     setHistory((prev) => [...prev, nextId]);
+    const target = resolveLexiconEntry(nextId);
+    trackLexiconEntryOpened(target?.id ?? nextId, 'drawer_crossref', {
+      entryTitle: target?.title,
+      entryCategory: target?.category,
+      staggerLocation: target?.staggerLocation,
+    });
   };
 
   const handleBack = () => {

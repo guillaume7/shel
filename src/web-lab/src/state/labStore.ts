@@ -31,6 +31,7 @@ import {
   evaluateInitialElevation,
   roundSafeDt,
 } from '../features/builder';
+import { resolveLexiconEntry } from '../features/lexicon/lexiconData';
 import {
   initAnalytics,
   trackFixDtClicked,
@@ -40,6 +41,7 @@ import {
   trackSimulationInstability,
   trackSimulationRunStarted,
   trackStencilMethodApplied,
+  trackToolUsed,
   trackUseCaseSelected,
   trackWorkspaceTabViewed,
 } from '../telemetry/analytics';
@@ -243,6 +245,16 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const setTab = useCallback((next: LabTab) => {
     setTabState(next);
     trackWorkspaceTabViewed(next, scenarioRef.current);
+    if (
+      next === 'stencil' ||
+      next === 'twin-diff' ||
+      next === 'dispersion-lab' ||
+      next === 'assimilation' ||
+      next === 'missions' ||
+      next === 'webgpu'
+    ) {
+      trackToolUsed('analyze', next, { use_case_id: scenarioRef.current.id });
+    }
   }, []);
 
   const [workerClient, setWorkerClient] = useState<SimWorkerClient>(() =>
@@ -342,7 +354,12 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const openLexiconDrawer = useCallback((entryId: string) => {
     setDrawerLexiconId(entryId);
     setLexiconSelectedId(entryId);
-    trackLexiconEntryOpened(entryId, 'drawer');
+    const entry = resolveLexiconEntry(entryId);
+    trackLexiconEntryOpened(entry?.id ?? entryId, 'drawer', {
+      entryTitle: entry?.title,
+      entryCategory: entry?.category,
+      staggerLocation: entry?.staggerLocation,
+    });
   }, []);
 
   const closeLexiconDrawer = useCallback(() => {
@@ -354,6 +371,10 @@ export function LabProvider({ children }: { children: ReactNode }) {
     setStencilPreset({ ...preset });
     setTabState('stencil');
     trackWorkspaceTabViewed('stencil', scenarioRef.current);
+    trackToolUsed('analyze', 'stencil', {
+      use_case_id: scenarioRef.current.id,
+      via: 'lexicon_link',
+    });
   }, []);
 
   const runScenarioInLab = useCallback(() => {
@@ -440,6 +461,11 @@ export function LabProvider({ children }: { children: ReactNode }) {
       }
     }
     trackLabFeatureUsed('scenario_shared', {
+      use_case_id: scenario.id,
+      copied,
+      stripped_custom_arrays: strippedCustomArrays,
+    });
+    trackToolUsed('export', 'share_url', {
       use_case_id: scenario.id,
       copied,
       stripped_custom_arrays: strippedCustomArrays,

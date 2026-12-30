@@ -10,6 +10,7 @@ import {
   type MohidLevelCandidate,
 } from './mohidImporter';
 import { readZipArchive, type ZipArchive } from './zipReader';
+import { trackToolUsed } from '../../telemetry/analytics';
 
 export interface MohidImporterPanelProps {
   scenario?: ScenarioConfig;
@@ -108,6 +109,10 @@ export function MohidImporterPanel({ scenario, onApplyScenario }: MohidImporterP
   const handleApply = () => {
     if (!result) return;
     onApplyScenario(result.scenario);
+    trackToolUsed('import', 'mohid_zip', {
+      use_case_id: result.scenario.id,
+      level_count: levels.length,
+    });
     setAppliedFlash(true);
     setTimeout(() => setAppliedFlash(false), 2500);
   };
@@ -122,6 +127,10 @@ export function MohidImporterPanel({ scenario, onApplyScenario }: MohidImporterP
       const out = downloadMohidProjectZip(scenario);
       setLastExport(out.summary);
       setErrorMsg(null);
+      trackToolUsed('export', 'mohid_zip', {
+        use_case_id: scenario.id,
+        source: 'builder_panel',
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }

@@ -22,82 +22,105 @@ The CI/CD workflow [`.github/workflows/deploy-wasm-lab.yml`](../../.github/workf
 |---|---|---|
 | `VITE_POSTHOG_HOST` | `https://eu.i.posthog.com` | Set to `https://us.i.posthog.com` if your PostHog project is in US Cloud |
 
-### Fast Setup via `gh` CLI
-
-```bash
-gh secret set CLOUDFLARE_API_TOKEN
-gh secret set CLOUDFLARE_ACCOUNT_ID
-gh secret set VITE_POSTHOG_KEY
-gh variable set VITE_POSTHOG_HOST --body "https://eu.i.posthog.com"
-```
-
-Once those 3 secrets are set, trigger a live deploy immediately:
-
-```bash
-gh workflow run deploy-wasm-lab.yml --ref develop
-```
-
 ---
 
 ## 2. Embedded PostHog Event Taxonomy (`src/web-lab/src/telemetry/analytics.ts`)
 
-Telemetry collects **zero PII** (anonymous PostHog `distinct_id`, `autocapture: false`, `disable_session_recording: true`, plus a 1-click **`Telemetry: On / Off`** opt-out toggle in the header whenever `VITE_POSTHOG_KEY` is configured).
+Telemetry collects **zero PII** (anonymous PostHog `distinct_id`, `autocapture: false`, `disable_session_recording: true`, plus a 1-click **Anonymous usage telemetry: Active / Paused** opt-out toggle in the Version/Credits modal whenever `VITE_POSTHOG_KEY` is configured).
 
 | Event Name | When Fired | Key Properties |
 |---|---|---|
 | `lab_session_started` | App mount | `engine_backend`, `webgl2_supported`, `from_shared_url`, `initial_use_case_id`, `initial_use_case_code`, `viewport_width/height` |
-| `use_case_selected` | User picks a preset in Builder | `use_case_id`, `use_case_code` (`IC-G`, `IC-B`, `C-SU`, `T-FT`, `WAKE`, `RUNUP`, `TIDE`, `DAM`, `CUSTOM`), `use_case_category` |
-| **`simulation_run_started`** | Builder **Run**, Telemetry **Play** / **Step**, or Stencil **Apply & Run** | `use_case_id`, `use_case_code`, `use_case_category`, `backend`, `trigger`, `grid_nx`, `grid_ny`, `grid_cells`, `dt`, `integrator`, `obc_signature`, `wetting_drying_enabled`, `tracer_enabled`, `coriolis_enabled`, `wind_enabled`, `bottom_friction_scheme`, `is_custom_bathymetry` |
-| `simulation_run_summary` | Pause, Reset, Instability, or Tab Leave (if `steps_executed > 0`) | `use_case_id`, `use_case_code`, `steps_executed`, `sim_time_sec`, `avg_step_ms`, `max_cfl`, `final_wet_fraction`, `unstable`, `end_reason` |
-| `simulation_instability` | NaN/Inf or CFL blow-up detected | `use_case_id`, `use_case_code`, `dt`, `cfl`, `step`, `backend`, `message` |
+| `use_case_selected` | User picks a preset in Atlas or Builder | `use_case_id`, `use_case_code`, `use_case_category`, `dimension`, `is_baseline_preset`, `config_mode` |
+| **`simulation_run_started`** | Builder **Run**, Live Lab **Play** / **Step**, or Stencil **Apply & Run** | Full scenario properties including **`is_baseline_preset`**, **`is_customized`**, **`config_mode`** (`default` \| `customized` \| `custom_scenario`), **`customized_param_count`**, **`customized_params`**, `dimension`, `backend`, `trigger` |
+| **`simulation_run_summary`** | Pause, Reset, Instability, or Tab Leave (`steps_executed > 0` or `unstable = true`) | `use_case_id`, `use_case_code`, `dimension`, **`config_mode`** (`default` \| `customized` \| `custom_scenario`), `is_baseline_preset`, `is_customized`, `customized_param_count`, **`steps_executed`**, `sim_time_sec`, `avg_step_ms`, `max_cfl`, **`unstable`**, **`run_outcome`** (`stable` \| `unstable`), `end_reason` |
+| `simulation_instability` | NaN/Inf or CFL blow-up detected | Full scenario properties (`config_mode`, `customized_param_count`), `dt`, `cfl`, `step`, `backend`, `message` |
 | `simulation_fix_dt_clicked` | User clicks **"Return to Builder & Fix Δt"** | `use_case_id`, `use_case_code`, `old_dt`, `new_dt` |
-| `workspace_tab_viewed` | Tab switched | `tab` (`builder`, `telemetry`, `stencil`, `lexicon`), `use_case_code` |
-| `stencil_explored` | Debounced 800 ms on Stencil Lab state change | `property`, `sub_term`, `topology`, `boundary_mask` (`0..15`), `wall_slip`, `open_bc_scheme` |
-| `stencil_method_applied` | User clicks **"Apply Method to Scenario & Run"** | Full scenario physics/integrator/OBC properties |
-| `lexicon_entry_opened` | Contextual `?` drawer opened | `entry_id`, `source` (`drawer` \| `workspace`) |
-| `lab_feature_used` | High-signal lab actions | `action` (`mooring_probe_added`, `snapshot_exported`, `scenario_shared`, `engine_backend_switched`, ...) |
+| **`tool_used`** | Any UI tool invoked across 4 categories | **`tool_category`** (`import` \| `export` \| `analyze` \| `ai-tutor`), **`tool_name`** (e.g. `mohid_zip`, `bathymetry_file`, `live_ocean_coupler`, `publication_figure_png`, `setup_sheet_pdf`, `rhs_force_balance`, `stencil`, `chat_prompt_sent`, `offline_tour_started`, ...) |
+| **`lexicon_entry_opened`** | Any Lexicon page read (Workspace tab, `?` Drawer, or internal cross-ref click) | `entry_id`, `entry_title`, `entry_category`, `stagger_location`, `source` (`workspace` \| `workspace_crossref` \| `drawer` \| `drawer_crossref`) |
+| **`version_modal_opened`** | User clicks the `v6.x.x` version badge to open Credits & Citations | `app_version`, `git_sha`, `build_date` |
+| **`bibtex_citation_copied`** | User clicks **"Copy BibTeX"** in the Version/Credits modal | `app_version`, `git_sha`, `copied` (`true` \| `false`), `citation_keys` |
+| `workspace_tab_viewed` | Tab switched | `tab`, `use_case_id`, `use_case_code` |
+| `stencil_explored` | Debounced 800 ms on Stencil Lab state change | `property`, `sub_term`, `topology`, `boundary_mask`, `wall_slip`, `open_bc_scheme` |
+| `stencil_method_applied` | User clicks **"Apply Method to Scenario & Run"** | Full scenario properties |
 
 ---
 
-## 3. Recommended PostHog Dashboard Blueprint ("SHEL WASM Lab — Geophysics Observatory")
+## 3. PostHog Dashboard Blueprint ("SHEL WASM Lab — Geophysics Observatory")
 
-Create a single PostHog dashboard with these **7 insights**:
-
-1. **Unique Users by Use-Case Run (Primary KPI — Trends / Bar + Line)**
-   - Event: `simulation_run_started`
-   - Aggregation: **Unique users (DAU / WAU)**
-   - Breakdown by: `use_case_code` (or `use_case_id`)
-2. **Use-Case Engagement Depth (Trends / Table)**
-   - Event: `simulation_run_summary`
-   - Series A: **Total count** (runs); Series B: **Median `steps_executed`**; Series C: **Median `sim_time_sec`**
-   - Breakdown by: `use_case_code`
-3. **Numerical Instability Radar (Alerts / Bar Chart)**
-   - Event: `simulation_instability`
-   - Breakdown by: `use_case_code` (secondary breakdown or HogQL table with `dt`, `cfl`, `step`) — instantly spots unstable defaults or tricky user configs!
-4. **WASM Engine Real-World Throughput (Trends / Line)**
-   - Event: `simulation_run_summary` (filter `backend = wasm`)
-   - Metrics: **P50** and **P95** of `avg_step_ms`, broken down by `grid_cells`
-5. **Arakawa C-Grid Stencil Explorer Heatmap (HogQL / Bar)**
-   - Event: `stencil_explored`
-   - Breakdown by: `property` and `topology` (and filter `topology = open` broken down by `open_bc_scheme`) — reveals which OBCs & C-grid operators modellers study most!
-6. **Top Geophysics Lexicon Lookups (Trends / Bar)**
-   - Event: `lexicon_entry_opened`
-   - Breakdown by: `entry_id` — shows which equations/OBC "secret recipes" get clicked most via `?` drawers.
-7. **Modeller Journey Funnel (Funnel)**
-   - Step 1: `lab_session_started` → Step 2: `use_case_selected` → Step 3: `simulation_run_started` → Step 4: `lab_feature_used` (`scenario_shared` or `snapshot_exported`).
-
-### Sample HogQL Query: Unique Users & Instability Rate per Use Case
-
+### Insight 1 — Baseline Experiments: Defaults vs Customized (Steps, Stable & Unstable Runs)
+**Type:** HogQL Table + Stacked Bar Chart
 ```sql
 SELECT
-  properties.use_case_code AS use_case,
-  count(DISTINCT distinct_id) AS unique_users,
-  countIf(event = 'simulation_run_started') AS total_runs,
-  countIf(event = 'simulation_instability') AS instabilities,
-  round(100.0 * countIf(event = 'simulation_instability') / greatest(countIf(event = 'simulation_run_started'), 1), 1) AS instability_pct
+  properties.use_case_code AS experiment,
+  properties.dimension AS dim,
+  coalesce(properties.config_mode, 'unknown') AS config_mode,
+  count() AS total_runs,
+  countIf(properties.run_outcome = 'stable' OR properties.unstable = false) AS stable_runs,
+  countIf(properties.run_outcome = 'unstable' OR properties.unstable = true) AS unstable_runs,
+  sum(toFloat64OrZero(toString(properties.steps_executed))) AS total_steps,
+  round(avg(toFloat64OrZero(toString(properties.steps_executed))), 1) AS avg_steps_per_run,
+  count(DISTINCT distinct_id) AS unique_users
 FROM events
-WHERE event IN ('simulation_run_started', 'simulation_instability')
-  AND timestamp >= now() - INTERVAL 30 DAY
-GROUP BY use_case
-ORDER BY unique_users DESC
+WHERE event = 'simulation_run_summary'
+  AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY experiment, dim, config_mode
+ORDER BY total_runs DESC
+```
+
+### Insight 2 — Tool Usage by Category (`import`, `export`, `analyze`, `ai-tutor`)
+**Type:** Trends Bar / Pie Chart
+- Event: `tool_used`
+- Aggregation: Total count & Unique users
+- Breakdown by: `tool_category`
+
+### Insight 3 — Tool Usage Segregated by Category & Tool
+**Type:** HogQL Table / Bar Chart
+```sql
+SELECT
+  properties.tool_category AS category,
+  properties.tool_name AS tool,
+  count() AS uses,
+  count(DISTINCT distinct_id) AS unique_users
+FROM events
+WHERE event = 'tool_used'
+  AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY category, tool
+ORDER BY category ASC, uses DESC
+```
+
+### Insight 4 — Lexicon Page Reads
+**Type:** HogQL Table / Horizontal Bar Chart
+```sql
+SELECT
+  properties.entry_id AS entry_id,
+  any(properties.entry_title) AS title,
+  any(properties.entry_category) AS category,
+  count() AS reads,
+  countIf(properties.source IN ('workspace', 'workspace_crossref')) AS workspace_reads,
+  countIf(properties.source IN ('drawer', 'drawer_crossref')) AS drawer_reads,
+  count(DISTINCT distinct_id) AS unique_readers
+FROM events
+WHERE event = 'lexicon_entry_opened'
+  AND timestamp >= now() - INTERVAL 90 DAY
+GROUP BY entry_id
+ORDER BY reads DESC
+```
+
+### Insight 5 — Version Modal Reads & BibTeX Clipboard Copies
+**Type:** Big Number / Trends + Funnel (`version_modal_opened` → `bibtex_citation_copied`)
+```sql
+SELECT
+  countIf(event = 'version_modal_opened') AS version_reads,
+  count(DISTINCT if(event = 'version_modal_opened', distinct_id, NULL)) AS unique_version_readers,
+  countIf(event = 'bibtex_citation_copied' AND properties.copied = true) AS bibtex_copies,
+  count(DISTINCT if(event = 'bibtex_citation_copied' AND properties.copied = true, distinct_id, NULL)) AS unique_bibtex_copiers,
+  round(
+    100.0 * countIf(event = 'bibtex_citation_copied' AND properties.copied = true)
+    / greatest(countIf(event = 'version_modal_opened'), 1),
+    1
+  ) AS copy_rate_pct
+FROM events
+WHERE event IN ('version_modal_opened', 'bibtex_citation_copied')
+  AND timestamp >= now() - INTERVAL 90 DAY
 ```

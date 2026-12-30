@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { Award, BookOpen, Check, Copy, Cpu, ExternalLink, Info, ShieldCheck, X } from 'lucide-react';
 import { SHEL_BUILD_INFO } from './buildInfo';
 import { getScientificDocsBaseUrl } from './scientificDocsUrl';
+import { trackBibtexCitationCopied } from '../telemetry/analytics';
 
 export interface CreditsModalProps {
   isOpen: boolean;
@@ -53,9 +54,18 @@ export function CreditsModal({
     try {
       await navigator.clipboard.writeText(SHEL_BIBTEX_CITATIONS);
       setCopied(true);
+      trackBibtexCitationCopied({
+        version: SHEL_BUILD_INFO.version,
+        gitSha: SHEL_BUILD_INFO.gitSha,
+        copied: true,
+      });
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
-      // Fallback ignored in restricted environments
+      trackBibtexCitationCopied({
+        version: SHEL_BUILD_INFO.version,
+        gitSha: SHEL_BUILD_INFO.gitSha,
+        copied: false,
+      });
     }
   };
 
