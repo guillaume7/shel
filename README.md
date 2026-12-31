@@ -1,9 +1,9 @@
-# SHEL — Shallow-Water & Hydrostatic Equations Laboratory (`v6.3.0`)
+# SHEL — Shallow-Water & Hydrostatic Equations Laboratory (`v6.8.0`)
 
 [![License: GPL v2+](https://img.shields.io/badge/License-GPLv2+-blue.svg)](COPYING)
 [![Zenodo DOI](https://img.shields.io/badge/Zenodo-10.5281%2Fzenodo.25645140-0369a1.svg)](https://doi.org/10.5281/zenodo.25645140)
 [![Live Lab](https://img.shields.io/badge/Live%20Lab-Zero%20Install-0ea5e9.svg)](https://guillaume7.github.io/shel/)
-[![Scientific Docs](https://img.shields.io/badge/Scientific%20Docs-v6.3.0%20%7C%20Legacy-0284c7.svg)](https://guillaume7.github.io/shel/docs/v6.3.0/)
+[![Scientific Docs](https://img.shields.io/badge/Scientific%20Docs-v6.8.0%20%7C%20v6.3.0%20%7C%20Legacy-0284c7.svg)](https://guillaume7.github.io/shel/docs/v6.8.0/)
 
 > **A zero-install, browser-native Geophysical Fluid Dynamics & Ocean Modeling Laboratory compiled from Rust to WebAssembly + WebGPU (WGSL):** unifying **1D water columns**, **2D barotropic shallow water**, **2.5D multi-isopycnal layers**, **3D hydrostatic & non-hydrostatic baroclinic oceans**, **2D & 3D planetary cubed-sphere climates**, **EnKF / exact discrete adjoints**, and **model-agnostic Experiment Setup Sheets** for cross-model reproducibility (ROMS, MOHID, NEMO, MITgcm, GOTM).
 >
@@ -19,7 +19,7 @@
 ## Launch SHEL Instantly (Zero Install)
 
 - **GitHub Pages (Production Mirror, VPN-friendly):** https://guillaume7.github.io/shel/
-- **Official Scientific Documentation (Versioned HTML + LaTeX + Stencil Atlas):** [v6.3.0 (Latest)](https://guillaume7.github.io/shel/docs/v6.3.0/) · [Legacy (2010–2026)](https://guillaume7.github.io/shel/docs/legacy/) · [Cloudflare Mirror](https://shel-wasm-lab.guillaume-riflet.workers.dev/docs/v6.3.0/)
+- **Official Scientific Documentation (Versioned HTML + LaTeX + Stencil Atlas):** [v6.8.0 (Latest)](https://guillaume7.github.io/shel/docs/v6.8.0/) · [v6.3.0](https://guillaume7.github.io/shel/docs/v6.3.0/) · [Legacy (2010–2026)](https://guillaume7.github.io/shel/docs/legacy/) · [Cloudflare Mirror](https://shel-wasm-lab.guillaume-riflet.workers.dev/docs/v6.8.0/)
 - **Cloudflare Workers (Production):** https://shel-wasm-lab.guillaume-riflet.workers.dev
 - **Cloudflare Workers (Preview / `develop`):** https://shel-wasm-lab-preview.guillaume-riflet.workers.dev
 - **Guides & Specs:** [User Guide](docs/USER_GUIDE.md) · [EnKF & Discrete Adjoint Guide](docs/ENKF_ADJOINT_GUIDE.md) · [Planetary v5 Spec](docs/wasm-lab/PLANETARY_V5_SPEC.md) · [Legacy Markdown Report](docs/markdown/README.md) · [Legacy MATLAB & Python README](README-matlab.md)
@@ -30,7 +30,7 @@
 
 Every SHEL experiment belongs univocally to one of **six canonical physical modes**, all executed natively in the browser via deterministic Rust/WASM (`f64` / mixed `f64–f32`) with optional WebGPU (`WGSL f32`) acceleration:
 
-### 1. `1d_column` — 1D Vertical Water Column (GOTM $k$–$\varepsilon$ / MY2.5) · [Docs Ch. 3](https://guillaume7.github.io/shel/docs/v6.3.0/ch03-1d-column/)
+### 1. `1d_column` — 1D Vertical Water Column (GOTM $k$–$\varepsilon$ / MY2.5) · [Docs Ch. 3](https://guillaume7.github.io/shel/docs/v6.8.0/ch03-1d-column/)
 Unconditionally stable implicit Thomas vertical diffusion, UNESCO-1983 / TEOS-10 EOS, Jerlov shortwave penetration, COARE air–sea heat fluxes, and GOTM $k$–$\varepsilon$ turbulence closure.
 
 <div align="center">
@@ -38,7 +38,7 @@ Unconditionally stable implicit Thomas vertical diffusion, UNESCO-1983 / TEOS-10
   <p><em><strong>1D Column — OWS Papa (50°N, 145°W):</strong> 50 σ-layers deepening the seasonal mixed layer under 14 m/s autumn storm winds and surface cooling (Day 6.8).</em></p>
 </div>
 
-### 2. `2d_barotropic` — 2D Barotropic Shallow Water (Arakawa C-Grid & Godunov FV) · [Docs Ch. 4](https://guillaume7.github.io/shel/docs/v6.3.0/ch04-2d-barotropic/)
+### 2. `2d_barotropic` — 2D Barotropic Shallow Water (Arakawa C-Grid & Godunov FV) · [Docs Ch. 4](https://guillaume7.github.io/shel/docs/v6.8.0/ch04-2d-barotropic/)
 Leapfrog–Asselin, RK2/Heun, Semi-Implicit ADI, and hydrostatic well-balanced Finite-Volume (`HLL` / `Rusanov` + MUSCL) solvers with 4-sided Flather/Radiative/Sponge OBCs, wetting & drying, Peregrine Boussinesq dispersion, MP5/TVD tracers, and RK4 drifters.
 
 <div align="center">
@@ -46,7 +46,7 @@ Leapfrog–Asselin, RK2/Heun, Semi-Implicit ADI, and hydrostatic well-balanced F
   <p><em><strong>2D Barotropic — Sustained Von Kármán Vortex Street:</strong> alternating wake shedding past a coastal island with no-slip wall shear and 5th-order MP5 passive dye advection.</em></p>
 </div>
 
-### 3. `2.5d_isopycnal` — 2.5D Multi-Isopycnal Layers (Reduced-Gravity Baroclinic) · [Docs Ch. 5](https://guillaume7.github.io/shel/docs/v6.3.0/ch05-2.5d-isopycnal/)
+### 3. `2.5d_isopycnal` — 2.5D Multi-Isopycnal Layers (Reduced-Gravity Baroclinic) · [Docs Ch. 5](https://guillaume7.github.io/shel/docs/v6.8.0/ch05-2.5d-isopycnal/)
 Stacked isopycnal shallow-water layers $(\rho_k, h_k, \mathbf{u}_k)$ resolving first-mode internal Rossby adjustment, coastally trapped internal Kelvin waves, and Phillips baroclinic shear instability via Beckers 5th-order `U5/MP5` + `SSP-RK3`.
 
 <div align="center">
@@ -54,7 +54,7 @@ Stacked isopycnal shallow-water layers $(\rho_k, h_k, \mathbf{u}_k)$ resolving f
   <p><em><strong>2.5D Multi-Isopycnal — Baroclinic Shear Jet:</strong> vertically sheared zonal jet releasing Available Potential Energy (APE) into crisp mesoscale meanders and eddies (11.4 hr).</em></p>
 </div>
 
-### 4. `3d_baroclinic` — 3D Baroclinic Ocean (Hydrostatic CSR & Non-Hydrostatic Line-PCG) · [Docs Ch. 6](https://guillaume7.github.io/shel/docs/v6.3.0/ch06-3d-baroclinic/)
+### 4. `3d_baroclinic` — 3D Baroclinic Ocean (Hydrostatic CSR & Non-Hydrostatic Line-PCG) · [Docs Ch. 6](https://guillaume7.github.io/shel/docs/v6.8.0/ch06-3d-baroclinic/)
 Full 3D Boussinesq ocean core with $\sigma$, lopped Cartesian $z$, and MOHID hybrid $\sigma$-top coordinates, CSR active-water packing, Shchepetkin & McWilliams (2003) 4th-order cubic-spline Density-Jacobian PG, **Track 3** `f32` precision cure (vertical background splitting + Knuth TwoSum PCG32 stochastic rounding), **Track 4** 4th-order skew-symmetric Kronecker Coriolis + Beckers Vandermonde advection, rigid-lid vs. free-surface toggle, Winters (1995) RPE/APE energetics, and full 2DV/3D non-hydrostatic Poisson projection.
 
 <div align="center">
@@ -62,7 +62,7 @@ Full 3D Boussinesq ocean core with $\sigma$, lopped Cartesian $z$, and MOHID hyb
   <p><em><strong>3D / 2DV Non-Hydrostatic Baroclinic — Lock-Exchange Kelvin–Helmholtz Billows (288 × 88):</strong> fractional-step Line-PCG non-hydrostatic Poisson solver capturing overturning shear billows and velocity vectors along the density interface.</em></p>
 </div>
 
-### 5. `2d_planetary` — 2D Planetary Shallow Water (Gnomonic Cubed-Sphere) · [Docs Ch. 7](https://guillaume7.github.io/shel/docs/v6.3.0/ch07-2d-planetary/)
+### 5. `2d_planetary` — 2D Planetary Shallow Water (Gnomonic Cubed-Sphere) · [Docs Ch. 7](https://guillaume7.github.io/shel/docs/v6.8.0/ch07-2d-planetary/)
 Zero-polar-singularity equiangular gnomonic cubed-sphere (`6 × N_c × N_c`) with 6-face vector halo exchange, 4th-order hyperdiffusion, Williamson #2/#5/#6 benchmarks, Galewsky mid-latitude jet instability, Jupiter banded jets, and astronomical $M_2$ lunar tides.
 
 <div align="center">
@@ -70,7 +70,7 @@ Zero-polar-singularity equiangular gnomonic cubed-sphere (`6 × N_c × N_c`) wit
   <p><em><strong>2D Planetary — Williamson #6 Rossby–Haurwitz Wave (m = 4):</strong> spherical planetary vorticity wave propagating eastward across the 6-panel cubed-sphere mesh (Day 4.6).</em></p>
 </div>
 
-### 6. `3d_planetary` — 3D Planetary Baroclinic GCM / OGCM (`6 × N_c × N_c × N_z`) · [Docs Ch. 8](https://guillaume7.github.io/shel/docs/v6.3.0/ch08-3d-planetary/)
+### 6. `3d_planetary` — 3D Planetary Baroclinic GCM / OGCM (`6 × N_c × N_c × N_z`) · [Docs Ch. 8](https://guillaume7.github.io/shel/docs/v6.8.0/ch08-3d-planetary/)
 Full 3D spherical primitive equations supporting both **$\sigma$-coordinate atmospheric GCMs** (Held–Suarez 1994, Showman–Polvani tidally locked exoplanet, Clausius–Clapeyron moist ITCZ, Budyko–Sellers Snowball Earth ice–albedo hysteresis) and **3D Boussinesq global ocean OGCMs** (NOAA ETOPO1 seabed, semi-implicit barotropic Helmholtz solver, global wind stress curl & MOC — shown in the hero banner above).
 
 ---
