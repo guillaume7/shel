@@ -848,6 +848,70 @@ export function createBuiltInDuelPresets(): TwinDuelPreset[] {
       scenarioA: duel10A,
       scenarioB: duel10B,
     },
+    (() => {
+      // Track 5 (JCP): Generalized WBB Identity & Active-Collar Sponge Tuning Duel (Suite C)
+      const makeSuiteC = (id: string, name: string, gamma: number, widthCells: number): ScenarioConfig => {
+        const nx = 64;
+        const ny = 64;
+        const dx = 1000;
+        const customEta = new Array<number>(nx * ny);
+        const inv2s2 = 1 / (2 * 6000 * 6000);
+        for (let j = 0; j < ny; j++) {
+          const y = (j + 0.5) * dx;
+          for (let i = 0; i < nx; i++) {
+            const x = (i + 0.5) * dx;
+            const r2 = (x - 52000) * (x - 52000) + (y - 32000) * (y - 32000);
+            customEta[j * nx + i] = 0.25 * Math.exp(-r2 * inv2s2);
+          }
+        }
+        const side = {
+          kind: 'flather' as BoundaryKind,
+          tangentialRadiation: false,
+          sponge: { enabled: gamma > 0, widthCells, gamma },
+          externalEta: { enabled: false, amplitude: 0, periodSec: 44714, phaseRad: 0 },
+        };
+        return {
+          ...createDefaultScenario(),
+          id,
+          name,
+          grid: { nx, ny, dx, dy: dx, xOrigin: 0, yOrigin: 0 },
+          time: { dt: 4.0, numSteps: 1350, asselinNu: 0.1, integrator: 'leapfrog_asselin' },
+          physics: {
+            gravity: 9.81,
+            rho0: 1025.0,
+            coriolis: { enabled: true, mode: 'f_plane', f0: 1e-3, beta: 0, latitudeDeg: 0 },
+            viscosity: { enabled: false, nu: 0, scheme: 'laplacian_matlab', noslipWallStress: false },
+            advection: { enabled: true, scheme: 'centered_flux_matlab' },
+            bottomFriction: { scheme: 'none', linearDragR: 0, roughnessLb: 0.01, karman: 0.4 },
+            wind: { enabled: false, scheme: 'matlab_piecewise', uWind: 0, vWind: 0, rhoAir: 1.225 },
+          },
+          boundaryConditions: {
+            openBoundaryNumerics: 'matlab',
+            noslipWalls: false,
+            sides: { north: { ...side }, south: { ...side }, east: { ...side }, west: { ...side } },
+          },
+          bathymetry: { preset: 'flat', params: { depth0: 50 } },
+          initialElevation: { preset: 'custom', params: {}, customEta },
+          initialVelocity: { preset: 'zero', params: {} },
+          tracer: { enabled: false, diffusivityK: 0, initPreset: 'zero', params: {} },
+        };
+      };
+      return {
+        id: 'track5-wbb-sponge-duel',
+        title: 'Track 5 WBB OBC Duel: Optimal Sponge (γ=0.005) vs. Steep Virtual-Wall Sponge (γ=0.08)',
+        shortTitle: 'Track 5 WBB Sponge',
+        category: 'boundaries' as const,
+        labelA: 'Flather + Optimal Sponge (γ=0.005)',
+        labelB: 'Flather + Steep Sponge (γ=0.08)',
+        pedagogicalGoal:
+          'Demonstrate the Generalized Weiss–Bourguignon–Brezis (WBB) active-collar OBC diagnostic (ΔB_{2,6}): a steep sponge acts as a virtual wall causing impedance-mismatch reflection.',
+        watchFor:
+          'Watch the East open boundary (x = 64 km) after t = 540 s: Model A transmits the grazing rotating eddy cleanly while Model B pinches and reflects wave energy inside the collar.',
+        recommendedField: 'eta' as const,
+        scenarioA: makeSuiteC('track5-eddy-east-opt', 'Track 5 Suite C (Optimal Sponge γ=0.005)', 0.005, 8),
+        scenarioB: makeSuiteC('track5-eddy-east-steep', 'Track 5 Suite C (Steep Sponge γ=0.08)', 0.08, 6),
+      };
+    })(),
   ];
 }
 

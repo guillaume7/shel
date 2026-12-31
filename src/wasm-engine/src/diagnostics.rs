@@ -3,6 +3,7 @@
 //!
 //! Zero per-call heap allocations: writes into pre-allocated `DiagnosticsBuffers`.
 
+use serde::{Deserialize, Serialize};
 use crate::config::{ScalarTelemetry, ScenarioConfig};
 use crate::grid::Grid;
 
@@ -361,4 +362,221 @@ pub fn compute_all_diagnostics(
         },
         tracer_mass: da * sum_tracer_mass,
     };
+}
+
+/// Track 5: Generalized Weiss-Bourguignon-Brezis (WBB) 4-Rate C-Grid OBC Diagnostic Telemetry.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WbbObcTelemetry {
+    pub half_stretch2: f64,
+    pub half_growth2: f64,
+    pub half_shear2: f64,
+    pub half_spin2: f64,
+    pub b_outer: f64,
+    pub b_east: f64,
+    pub b_north: f64,
+    pub b_west: f64,
+    pub b_south: f64,
+    pub b_k2: f64,
+    pub b_k4: f64,
+    pub b_k6: f64,
+    pub wbb_rel_closure: f64,
+    pub collar_jump_26: f64,
+    pub collar_r_26: f64,
+    pub one_minus_t_26: f64,
+    pub collar_mismatch_4: f64,
+    pub collar_mismatch_east_4: f64,
+    pub collar_mismatch_west_4: f64,
+    pub collar_mismatch_north_4: f64,
+    pub collar_mismatch_south_4: f64,
+    pub collar_spin_frac_4: f64,
+    pub is_3d_surface: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct WbbBox {
+    half_stretch2: f64,
+    half_growth2: f64,
+    half_shear2: f64,
+    half_spin2: f64,
+    b_east: f64,
+    b_north: f64,
+    b_west: f64,
+    b_south: f64,
+    rhs: f64,
+    rel_closure: f64,
+}
+
+fn eval_wbb_box(
+    u: &[f64],
+    v: &[f64],
+    nx: usize,
+    dx: f64,
+    dy: f64,
+    i0: usize,
+    i1: usize,
+    j0: usize,
+    j1: usize,
+) -> WbbBox {
+    if i1 <= i0 + 1 || j1 <= j0 + 1 {
+        return WbbBox::default();
+    }
+    let da = dx * dy;
+    let inv_dx = 1.0 / dx;
+    let inv_dy = 1.0 / dy;
+    let nu_stride = nx + 1;
+    let iu = |j: usize, i: usize| j * nu_stride + i;
+    let iv = |j: usize, i: usize| j * nx + i;
+
+    let mut s_st = 0.0;
+    let mut s_gr = 0.0;
+    for j in j0..j1 {
+        for i in i0..i1 {
+            let du_dx = (u[iu(j, i + 1)] - u[iu(j, i)]) * inv_dx;
+            let dv_dy = (v[iv(j + 1, i)] - v[iv(j, i)]) * inv_dy;
+            let st = du_dx - dv_dy;
+            let gr = du_dx + dv_dy;
+            s_st += st * st;
+            s_gr += gr * gr;
+        }
+    }
+    let mut s_sh = 0.0;
+    let mut s_sp = 0.0;
+    for j in (j0 + 1)..j1 {
+        for i in (i0 + 1)..i1 {
+            let dv_dx = (v[iv(j, i)] - v[iv(j, i - 1)]) * inv_dx;
+            let du_dy = (u[iu(j, i)] - u[iu(j - 1, i)]) * inv_dy;
+            let sh = dv_dx + du_dy;
+            let sp = dv_dx - du_dy;
+            s_sh += sh * sh;
+            s_sp += sp * sp;
+        }
+    }
+
+    let mut b_east = 0.0;
+    for j in (j0 + 1)..j1 {
+        b_east += v[iv(j, i1 - 1)] * (u[iu(j, i1)] - u[iu(j - 1, i1)]);
+    }
+    for j in j0..j1 {
+        b_east -= u[iu(j, i1)] * (v[iv(j + 1, i1 - 1)] - v[iv(j, i1 - 1)]);
+    }
+
+    let mut b_west = 0.0;
+    for j in (j0 + 1)..j1 {
+        b_west -= v[iv(j, i0)] * (u[iu(j, i0)] - u[iu(j - 1, i0)]);
+    }
+    for j in j0..j1 {
+        b_west += u[iu(j, i0)] * (v[iv(j + 1, i0)] - v[iv(j, i0)]);
+    }
+
+    let mut b_north = 0.0;
+    for i in (i0 + 1)..i1 {
+        b_north += u[iu(j1 - 1, i)] * (v[iv(j1, i)] - v[iv(j1, i - 1)]);
+    }
+    for i in i0..i1 {
+        b_north -= v[iv(j1, i)] * (u[iu(j1 - 1, i + 1)] - u[iu(j1 - 1, i)]);
+    }
+
+    let mut b_south = 0.0;
+    for i in (i0 + 1)..i1 {
+        b_south -= u[iu(j0, i)] * (v[iv(j0, i)] - v[iv(j0, i - 1)]);
+    }
+    for i in i0..i1 {
+        b_south += v[iv(j0, i)] * (u[iu(j0, i + 1)] - u[iu(j0, i)]);
+    }
+
+    let half_stretch2 = 0.5 * s_st * da;
+    let half_growth2 = 0.5 * s_gr * da;
+    let half_shear2 = 0.5 * s_sh * da;
+    let half_spin2 = 0.5 * s_sp * da;
+    let lhs = (half_stretch2 - half_growth2) + (half_shear2 - half_spin2);
+    let rhs = b_east + b_north + b_west + b_south;
+    let scale = half_stretch2 + half_growth2 + half_shear2 + half_spin2 + 1.0e-30;
+
+    WbbBox {
+        half_stretch2,
+        half_growth2,
+        half_shear2,
+        half_spin2,
+        b_east,
+        b_north,
+        b_west,
+        b_south,
+        rhs,
+        rel_closure: (lhs - rhs).abs() / scale,
+    }
+}
+
+/// Compute exact discrete C-grid 4-rate WBB OBC telemetry for any `(u, v)` slice pair.
+pub fn compute_wbb_obc_telemetry(
+    u: &[f64],
+    v: &[f64],
+    grid: &Grid,
+    is_3d_surface: bool,
+) -> WbbObcTelemetry {
+    let nx = grid.nx;
+    let ny = grid.ny;
+    let dx = grid.dx;
+    let dy = grid.dy;
+
+    let w0 = eval_wbb_box(u, v, nx, dx, dy, 0, nx, 0, ny);
+    let w2 = if nx > 6 && ny > 6 {
+        eval_wbb_box(u, v, nx, dx, dy, 2, nx - 2, 2, ny - 2)
+    } else {
+        WbbBox::default()
+    };
+    let w4 = if nx > 10 && ny > 10 {
+        eval_wbb_box(u, v, nx, dx, dy, 4, nx - 4, 4, ny - 4)
+    } else {
+        WbbBox::default()
+    };
+    let w6 = if nx > 14 && ny > 14 {
+        eval_wbb_box(u, v, nx, dx, dy, 6, nx - 6, 6, ny - 6)
+    } else {
+        WbbBox::default()
+    };
+
+    let collar_jump_26 = (w2.rhs - w6.rhs).abs();
+    let collar_r_26 = if w6.rhs.abs() > 1.0e-12 {
+        (collar_jump_26 / w6.rhs.abs()).min(10.0)
+    } else {
+        0.0
+    };
+    let one_minus_t_26 = if w6.rhs.abs() > 1.0e-12 {
+        1.0 - (w2.rhs / w6.rhs)
+    } else {
+        0.0
+    };
+
+    let col_st = (w0.half_stretch2 - w4.half_stretch2).max(0.0);
+    let col_sh = (w0.half_shear2 - w4.half_shear2).max(0.0);
+    let col_sp = (w0.half_spin2 - w4.half_spin2).max(0.0);
+    let col_gr = (w0.half_growth2 - w4.half_growth2).max(0.0);
+    let col_tot = col_st + col_sh + col_sp + col_gr + 1.0e-30;
+
+    WbbObcTelemetry {
+        half_stretch2: w0.half_stretch2,
+        half_growth2: w0.half_growth2,
+        half_shear2: w0.half_shear2,
+        half_spin2: w0.half_spin2,
+        b_outer: w0.rhs,
+        b_east: w0.b_east,
+        b_north: w0.b_north,
+        b_west: w0.b_west,
+        b_south: w0.b_south,
+        b_k2: w2.rhs,
+        b_k4: w4.rhs,
+        b_k6: w6.rhs,
+        wbb_rel_closure: w0.rel_closure,
+        collar_jump_26,
+        collar_r_26,
+        one_minus_t_26,
+        collar_mismatch_4: (w0.rhs - w4.rhs).abs(),
+        collar_mismatch_east_4: (w0.b_east - w4.b_east).abs(),
+        collar_mismatch_west_4: (w0.b_west - w4.b_west).abs(),
+        collar_mismatch_north_4: (w0.b_north - w4.b_north).abs(),
+        collar_mismatch_south_4: (w0.b_south - w4.b_south).abs(),
+        collar_spin_frac_4: col_sp / col_tot,
+        is_3d_surface,
+    }
 }

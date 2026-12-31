@@ -887,6 +887,50 @@ impl ShelEngine {
         serde_json::to_string(&self.diag.telemetry).unwrap_or_else(|_| "{}".to_string())
     }
 
+    /// Track 5: Generalized Weiss-Bourguignon-Brezis (WBB) 4-rate C-grid OBC diagnostic JSON.
+    /// Automatically evaluates on the 3D surface layer when Stage-2 3D hydrostatic mode is active,
+    /// otherwise on the 2D shallow-water velocity field.
+    pub fn wbb_obc_telemetry_json(&self) -> String {
+        let tel = match &self.hydro3d {
+            Some(hydro3d::Hydro3DState::StrictF64(c)) => {
+                let mut u_surf = vec![0.0; self.grid.nu()];
+                let mut v_surf = vec![0.0; self.grid.nv()];
+                for (iu, slot) in u_surf.iter_mut().enumerate() {
+                    let nz = c.csr.u_col_nz[iu] as usize;
+                    if nz > 0 {
+                        *slot = c.u[c.csr.u_col_offset[iu] as usize + nz - 1];
+                    }
+                }
+                for (iv, slot) in v_surf.iter_mut().enumerate() {
+                    let nz = c.csr.v_col_nz[iv] as usize;
+                    if nz > 0 {
+                        *slot = c.v[c.csr.v_col_offset[iv] as usize + nz - 1];
+                    }
+                }
+                diagnostics::compute_wbb_obc_telemetry(&u_surf, &v_surf, &self.grid, true)
+            }
+            Some(hydro3d::Hydro3DState::MixedF32(c)) => {
+                let mut u_surf = vec![0.0; self.grid.nu()];
+                let mut v_surf = vec![0.0; self.grid.nv()];
+                for (iu, slot) in u_surf.iter_mut().enumerate() {
+                    let nz = c.csr.u_col_nz[iu] as usize;
+                    if nz > 0 {
+                        *slot = c.u[c.csr.u_col_offset[iu] as usize + nz - 1] as f64;
+                    }
+                }
+                for (iv, slot) in v_surf.iter_mut().enumerate() {
+                    let nz = c.csr.v_col_nz[iv] as usize;
+                    if nz > 0 {
+                        *slot = c.v[c.csr.v_col_offset[iv] as usize + nz - 1] as f64;
+                    }
+                }
+                diagnostics::compute_wbb_obc_telemetry(&u_surf, &v_surf, &self.grid, true)
+            }
+            None => diagnostics::compute_wbb_obc_telemetry(&self.u, &self.v, &self.grid, false),
+        };
+        serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string())
+    }
+
     pub fn nx(&self) -> usize {
         self.grid.nx
     }
