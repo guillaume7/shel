@@ -97,6 +97,7 @@ nav:
       - "2.5 Open Boundaries & Wetting/Drying": ch02-numerics/obc-wetdry.md
       - "2.6 Spherical & Cubed-Sphere Recipes": ch02-numerics/spherical-cubedsphere.md
       - "2.7 Secret Recipes & Numerical Traps": ch02-numerics/secret-recipes.md
+      - "2.8 WBB OBC Diagnostic & Prognostic Tuner": ch02-numerics/wbb-obc-tool.md
   - "3. Mode 1: 1D Vertical Water Column":
       - "3.1 Governing Equations, Closures & TDMA Stencil": ch03-1d-column/index.md
       - "3.2 Experiment: OWS Papa (50°N, 145°W)": ch03-1d-column/ows-papa.md

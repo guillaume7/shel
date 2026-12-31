@@ -309,6 +309,34 @@ export const DOM_HANDLES = {
     label: 'Lexicon Entry Reader',
     description: 'Detailed KaTeX reference article with code links and stencil presets.',
   },
+  'obc.wbb.panel': {
+    id: 'obc.wbb.panel',
+    space: 'builder',
+    tab: 'builder',
+    label: 'Track 5 WBB OBC Diagnostic & Sponge γ* Tuner',
+    description: 'Prognostic and diagnostic WBB OBC tuner panel for 2D, 2.5D, and 3D non-planetary modes.',
+  },
+  'obc.wbb.diagnose': {
+    id: 'obc.wbb.diagnose',
+    space: 'builder',
+    tab: 'builder',
+    label: 'WBB OBC Regime & Virtual-Wall Diagnosis',
+    description: 'Live regime classification, topographic steepness, dry/wet mask separation, and virtual-wall warning.',
+  },
+  'obc.wbb.gamma': {
+    id: 'obc.wbb.gamma',
+    space: 'builder',
+    tab: 'builder',
+    label: 'Recommended Impedance-Matched Sponge γ*',
+    description: 'Optimal raised-cosine sponge damping gamma* and width W computed from CFL_OBC and alpha_topo.',
+  },
+  'obc.wbb.apply': {
+    id: 'obc.wbb.apply',
+    space: 'builder',
+    tab: 'builder',
+    label: 'Apply WBB Optimal OBC & Sponge γ*',
+    description: 'One-click button applying WBB-recommended OBC kind, tangential radiation, sponge width, and gamma*.',
+  },
 } as const satisfies Record<string, DomHandleMeta>;
 
 export type DomHandleId = keyof typeof DOM_HANDLES;

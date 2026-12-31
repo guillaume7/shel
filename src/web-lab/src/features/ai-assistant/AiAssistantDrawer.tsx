@@ -90,6 +90,12 @@ export const QUICK_START_JOURNEYS: Array<{ label: string; prompt: string; badge:
       'Show me the Arakawa C-grid stencils in the Stencil Lab and explain why Flather open boundary conditions beat reflective closed walls for outgoing coastal waves.',
   },
   {
+    badge: 'OBC Tuner',
+    label: 'Diagnose & tune OBC + sponge γ* with Track 5 WBB',
+    prompt:
+      'Run the Track 5 WBB OBC diagnostic (`scenario.diagnoseWbbObc`) on the current scenario, check for non-flat topographic shoaling, dry/wet coastal residuals, or virtual-wall sponge reflection, and apply the optimal impedance-matched sponge $\\gamma^*$ with `scenario.applyWbbObcRecommendation`.',
+  },
+  {
     badge: 'Model & Export',
     label: 'Help me model my own coastal scenario & export CSV/JSON',
     prompt:

@@ -219,7 +219,10 @@ export const SCENARIO_PRESETS: ScenarioPresetMeta[] = [
           north: createDefaultSide('closed_freeslip'),
           south: createDefaultSide('closed_freeslip'),
           east: createDefaultSide('closed_freeslip'),
-          west: createDefaultSide('flather'),
+          west: {
+            ...createDefaultSide('flather'),
+            sponge: { enabled: true, widthCells: 6, gamma: 0.0204 },
+          },
         },
       },
       wettingDrying: { enabled: true, hDry: 0.05, hMin: 1e-4, dragRampDepth: 0.35 },
