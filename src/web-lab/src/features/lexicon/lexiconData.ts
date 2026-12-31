@@ -2418,6 +2418,75 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     ],
     relatedIds: ['algo-ho2d-swe-rk4', 'algo-multidim-fv-2d-3d', 'algo-beckers-vandermonde'],
   },
+  {
+    id: 'algo-wbb-obc-identity',
+    title: 'Generalized Weiss–Bourguignon–Brezis (WBB) 4-Rate C-Grid OBC Identity',
+    category: 'algorithm',
+    symbolLatex: String.raw`\iint_\Omega \frac{1}{2}\!\left(\sigma_n^2 - \delta^2 + \sigma_s^2 - \zeta^2\right)dA = \oint_{\partial\Omega} (u\,\partial_s v - v\,\partial_s u)\,ds \equiv \mathcal{B}(\partial\Omega)`,
+    staggerLocation: 'T',
+    summary:
+      'Exact reference-free kinematic identity (Track 5 JCP) relating the four orthogonal C-grid velocity-gradient rates (stretch, growth/divergence, shear, spin/vorticity) to a zero-corner discrete boundary 1-form closing to IEEE-754 machine precision (< 1e-13).',
+    equationsLatex: [
+      String.raw`\sigma_n = \partial_x u - \partial_y v,\quad \delta = \partial_x u + \partial_y v,\quad \sigma_s = \partial_x v + \partial_y u,\quad \zeta = \partial_x v - \partial_y u`,
+      String.raw`\Delta\mathcal{B}_{2,6} = \big|\mathcal{B}(\partial\Omega_{k=2}) - \mathcal{B}(\partial\Omega_{k=6})\big|,\qquad R_{2,6} = \frac{\Delta\mathcal{B}_{2,6}}{|\mathcal{B}(\partial\Omega_{k=6})| + \epsilon}`,
+    ],
+    numericalNotes: [
+      'Closes identically to < 1e-13 on any rectangular Arakawa C-grid sub-box with zero corner residuals, enabling live reference-free OBC reflection detection without a large twin domain.',
+      'Nested active-collar jumps ΔB_{2,6} and per-edge mismatches (East/West/North/South) localize exactly which open boundary is reflecting outgoing waves or grazing eddies.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/diagnostics.rs',
+      'src/wasm-engine/examples/track5_wbb_obc_bench.rs',
+      'docs/scientific/v6.3.0/docs/ch02-numerics/wbb-obc-tool.md',
+    ],
+    relatedIds: ['algo-wbb-nonflat-drywet', 'algo-wbb-sponge-tuner', 'obc-flather'],
+  },
+  {
+    id: 'algo-wbb-nonflat-drywet',
+    title: 'Extended WBB Theorems: Non-Flat Bathymetry, Green-Law Shoaling & Dry/Wet Land Masks',
+    category: 'algorithm',
+    symbolLatex: String.raw`\mathrm{LHS}_{\text{wet}}(\Omega_{\text{wet}}) \equiv \mathcal{B}_{\text{OBC}} + \mathcal{B}_{\text{coast}}, \qquad \Delta\mathcal{B}_{2,6}^{\text{topo}} = \big|S_{2,6}\,\mathcal{B}_{k=2}^{\text{wet}} - \mathcal{B}_{k=6}^{\text{wet}}\big|`,
+    staggerLocation: 'T',
+    summary:
+      'Generalizes the Track 5 WBB identity to realistic coastal basins with sloping shelves, canyons, islands, and dynamic wetting/drying cells by separating coastal curvature B_coast from open-edge B_OBC and removing Green-law shoaling bias via S_{2,6} = (H_2/H_6)^(3/2).',
+    equationsLatex: [
+      String.raw`S_{2,6} = \left(\frac{\bar{H}_{k=2}}{\bar{H}_{k=6}}\right)^{\!3/2}, \qquad \alpha_{\text{topo}} = \frac{|\nabla d|_{\text{OBC}}\cdot W_{\text{collar}}}{\bar{H}_{\text{OBC}}}`,
+      String.raw`\mathcal{B}_H(\partial\Omega) = \oint_{\partial\Omega} \big(U\,\partial_s V - V\,\partial_s U\big)\,ds, \qquad \mathbf{U} = H\mathbf{u}`,
+    ],
+    numericalNotes: [
+      'Strict dry-face gating (u=0, v=0 on dry/land faces) preserves exact < 1e-13 WBB closure on arbitrary island and wet/dry topologies while isolating B_coast.',
+      'Green-law normalization S_{2,6} collapses identically to 1.0 on flat bottoms and prevents natural topographic wave shoaling from triggering false OBC reflection alarms.',
+    ],
+    codeRefs: [
+      'src/wasm-engine/src/diagnostics.rs',
+      'src/web-lab/src/features/wbb-obc-tuner/wbbPrognostic.ts',
+      'docs/scientific/v6.3.0/docs/ch02-numerics/wbb-obc-tool.md',
+    ],
+    relatedIds: ['algo-wbb-obc-identity', 'algo-wbb-sponge-tuner', 'recipe-dryland-order-cascade'],
+  },
+  {
+    id: 'algo-wbb-sponge-tuner',
+    title: 'Prognostic WBB Regime Gate & Impedance-Matched Sponge γ* Tuner (2D/2.5D/3D)',
+    category: 'algorithm',
+    symbolLatex: String.raw`\gamma^* = \frac{\tau^*\,\mathrm{CFL}_{\text{OBC}}}{W\,(1 + 0.5\,\alpha_{\text{topo}})}, \qquad \tau_{\text{sponge}} = \frac{\gamma\,W}{\mathrm{CFL}_{\text{OBC}}},\quad \tau^* \approx 0.45`,
+    staggerLocation: 'U',
+    summary:
+      'A-priori prognostic OBC selector and raised-cosine sponge damping tuner for 2D barotropic, 2.5D two-layer, and 3D baroclinic non-planetary models, preventing both under-damped reflection (τ < 0.15) and steep virtual-wall impedance reflection (τ > 2.0).',
+    equationsLatex: [
+      String.raw`\mathrm{CFL}_{\text{OBC}} = \frac{c_{\text{eff}}\,\Delta t}{\Delta s}, \qquad \Lambda_f = \frac{|f_0|\,L}{c_{\text{eff}}}`,
+      String.raw`w(k) = \frac{\gamma}{2}\!\left(1 + \cos\!\frac{\pi k}{W}\right) \implies \tau_{\text{sponge}} = \frac{\gamma W}{\mathrm{CFL}_{\text{OBC}}}`,
+    ],
+    numericalNotes: [
+      'Reproduces Track 5 Suite C optimal sponge γ* = 0.005 (W=8, H=50m, dt=4s, dx=1000m -> τ* = 0.45) and flags steep sponges (γ=0.08 -> τ = 5.42 > 2.0) as virtual walls.',
+      'Available interactively in Model Builder -> Open Boundaries and programmatically via AI handles scenario.diagnoseWbbObc and scenario.applyWbbObcRecommendation.',
+    ],
+    codeRefs: [
+      'src/web-lab/src/features/wbb-obc-tuner/wbbPrognostic.ts',
+      'src/web-lab/src/features/wbb-obc-tuner/WbbObcTunerPanel.tsx',
+      'src/web-lab/src/features/ai-handles/handleRegistry.ts',
+    ],
+    relatedIds: ['algo-wbb-obc-identity', 'algo-wbb-nonflat-drywet', 'obc-flather'],
+  },
 ];
 
 export const LEXICON_BY_ID: ReadonlyMap<string, LexiconEntry> = new Map(
@@ -2588,6 +2657,12 @@ export const LEXICON_ALIASES: Record<string, string> = {
   'coriolis-6': 'algo-kronecker-coriolis6',
   'cor6': 'algo-kronecker-coriolis6',
   'dryland-cascade': 'recipe-dryland-order-cascade',
+  'wbb': 'algo-wbb-obc-identity',
+  'wbb-obc': 'algo-wbb-obc-identity',
+  'obc-tuner': 'algo-wbb-sponge-tuner',
+  'sponge-gamma': 'algo-wbb-sponge-tuner',
+  'virtual-wall': 'algo-wbb-sponge-tuner',
+  'green-law-wbb': 'algo-wbb-nonflat-drywet',
 };
 
 /** Resolve an entry by exact ID, canonical alias, or case-insensitive partial match. */

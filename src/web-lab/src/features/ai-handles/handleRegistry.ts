@@ -15,6 +15,11 @@
 
 import type { LabExtensionRegistry } from '../../app/labExtensionRegistry';
 import {
+  analyzeScenarioWbbPrognostic,
+  buildWbbObcPatch,
+  type ObcSideKey,
+} from '../wbb-obc-tuner';
+import {
   FIELD_ID_MAP,
   type AiHandleDefinition,
   type AiHandleDescriptor,
@@ -1028,6 +1033,108 @@ export function createShelLabBridge(
           },
         },
         ...(metrics.warnings.length > 0 ? { warnings: metrics.warnings } : {}),
+      };
+    },
+  });
+
+  registerHandle({
+    name: 'scenario.diagnoseWbbObc',
+    category: 'scenario',
+    description:
+      'Run the Track 5 Extended WBB (Weiss-Bourguignon-Brezis) OBC prognostic & diagnostic analyzer for 2D barotropic, 2.5D two-layer, or 3D baroclinic non-planetary scenarios. Evaluates non-flat topographic steepness alpha_topo, dry/wet open-edge fraction, CFL_OBC, rotation number Lambda_f, sponge optical depth tau_sponge, virtual-wall reflection risk, and optimal impedance-matched sponge gamma*.',
+    mutatesState: false,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
+    },
+    execute: () => {
+      const scenario = adapter.getScenario();
+      const report = analyzeScenarioWbbPrognostic(scenario, null);
+      return {
+        ok: true,
+        handle: 'scenario.diagnoseWbbObc',
+        data: report,
+        ...(report.virtualWallWarning
+          ? {
+              warnings: [
+                `Virtual-wall sponge reflection risk (tau_sponge=${report.currentOpticalDepth.toFixed(2)}): consider applying gamma*=${report.recommendedSpongeGamma.toFixed(4)} via scenario.applyWbbObcRecommendation.`,
+              ],
+            }
+          : {}),
+      };
+    },
+  });
+
+  registerHandle({
+    name: 'scenario.applyWbbObcRecommendation',
+    category: 'scenario',
+    description:
+      'Apply the Track 5 Extended WBB OBC recommendation (Flather/radiative kind, tangential radiation, sponge width W, and optimal impedance-matched gamma* adjusted for non-flat alpha_topo and dry/wet masks) to open sides or specified sides of the active scenario.',
+    mutatesState: true,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        sides: {
+          type: 'array',
+          description: 'Optional list of boundary sides to tune (defaults to all currently open sides).',
+          items: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+        },
+        overrideGamma: {
+          type: 'number',
+          description: 'Optional explicit sponge gamma override in [0.0005, 0.2].',
+        },
+        overrideWidthCells: {
+          type: 'number',
+          description: 'Optional explicit sponge width in cells [2..20].',
+        },
+      },
+    },
+    execute: (args) => {
+      const scenario = adapter.getScenario();
+      const report = analyzeScenarioWbbPrognostic(scenario, null);
+      if (!report.supported) {
+        return {
+          ok: false,
+          handle: 'scenario.applyWbbObcRecommendation',
+          error: report.summary,
+        };
+      }
+      const targetSides = Array.isArray(args.sides)
+        ? (args.sides.filter(
+            (s): s is ObcSideKey => s === 'north' || s === 'south' || s === 'east' || s === 'west',
+          ) as ObcSideKey[])
+        : undefined;
+      const tunedReport = {
+        ...report,
+        recommendedSpongeGamma:
+          typeof args.overrideGamma === 'number' && Number.isFinite(args.overrideGamma)
+            ? Math.max(0.0005, Math.min(0.2, args.overrideGamma))
+            : report.recommendedSpongeGamma,
+        recommendedSpongeWidth:
+          typeof args.overrideWidthCells === 'number' && Number.isFinite(args.overrideWidthCells)
+            ? Math.max(2, Math.min(20, Math.round(args.overrideWidthCells)))
+            : report.recommendedSpongeWidth,
+      };
+      const nextBc = buildWbbObcPatch(scenario, tunedReport, targetSides);
+      adapter.setScenario({
+        ...scenario,
+        boundaryConditions: nextBc,
+      });
+      const after = analyzeScenarioWbbPrognostic(adapter.getScenario(), null);
+      return {
+        ok: true,
+        handle: 'scenario.applyWbbObcRecommendation',
+        data: {
+          appliedSides: targetSides ?? report.openSides,
+          recommendedObcKind: tunedReport.recommendedObcKind,
+          recommendedTangentialRad: tunedReport.recommendedTangentialRad,
+          spongeWidthCells: tunedReport.recommendedSpongeWidth,
+          spongeGamma: tunedReport.recommendedSpongeGamma,
+          postTuneOpticalDepth: after.currentOpticalDepth,
+          summary: after.summary,
+        },
       };
     },
   });

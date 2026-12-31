@@ -907,7 +907,17 @@ impl ShelEngine {
                         *slot = c.v[c.csr.v_col_offset[iv] as usize + nz - 1];
                     }
                 }
-                diagnostics::compute_wbb_obc_telemetry(&u_surf, &v_surf, &self.grid, true)
+                diagnostics::compute_wbb_obc_telemetry_extended(
+                    &u_surf,
+                    &v_surf,
+                    &self.h,
+                    &self.d,
+                    &self.diag.wet_mask,
+                    &self.grid,
+                    Some(&self.cfg),
+                    true,
+                    "3d_baroclinic",
+                )
             }
             Some(hydro3d::Hydro3DState::MixedF32(c)) => {
                 let mut u_surf = vec![0.0; self.grid.nu()];
@@ -924,9 +934,36 @@ impl ShelEngine {
                         *slot = c.v[c.csr.v_col_offset[iv] as usize + nz - 1] as f64;
                     }
                 }
-                diagnostics::compute_wbb_obc_telemetry(&u_surf, &v_surf, &self.grid, true)
+                diagnostics::compute_wbb_obc_telemetry_extended(
+                    &u_surf,
+                    &v_surf,
+                    &self.h,
+                    &self.d,
+                    &self.diag.wet_mask,
+                    &self.grid,
+                    Some(&self.cfg),
+                    true,
+                    "3d_baroclinic",
+                )
             }
-            None => diagnostics::compute_wbb_obc_telemetry(&self.u, &self.v, &self.grid, false),
+            None => {
+                let mode_tag = if self.two_layer.is_some() {
+                    "2.5d_two_layer"
+                } else {
+                    "2d_barotropic"
+                };
+                diagnostics::compute_wbb_obc_telemetry_extended(
+                    &self.u,
+                    &self.v,
+                    &self.h,
+                    &self.d,
+                    &self.diag.wet_mask,
+                    &self.grid,
+                    Some(&self.cfg),
+                    false,
+                    mode_tag,
+                )
+            }
         };
         serde_json::to_string(&tel).unwrap_or_else(|_| "{}".to_string())
     }

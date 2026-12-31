@@ -419,7 +419,7 @@ describe('ShelLabAiBridge (`createShelLabBridge`)', () => {
 
     expect(bridge.schemaVersion).toBe('shel-ai-handles/v1');
     const handles = bridge.listHandles();
-    expect(handles.length).toBe(31);
+    expect(handles.length).toBe(33);
 
     for (const h of handles) {
       expect(h.name).toMatch(/^(lab|scenario|sim|telemetry|data)\./);
@@ -438,7 +438,7 @@ describe('ShelLabAiBridge (`createShelLabBridge`)', () => {
     expect(snap.stability.cMaxMs).toBeGreaterThan(0);
     expect(snap.stability.suggestedSafeDt).toBeGreaterThan(0);
     expect(snap.telemetry?.step).toBe(0);
-    expect(snap.availableHandles).toHaveLength(31);
+    expect(snap.availableHandles).toHaveLength(33);
   });
 
   it('enforces strict JSON Schema argument validation and rejects unknown handles', async () => {
