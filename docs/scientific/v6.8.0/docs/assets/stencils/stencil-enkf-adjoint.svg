@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400">
+  <defs>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#0369a1"/>
+    </marker>
+    <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#6d28d9"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="400" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="460" y="30" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#0f172a">
+    Inverse GFD Architecture: Serial Stochastic EnKF &amp; Exact Discrete Adjoint (Mᵀ)
+  </text>
+
+  <!-- Panel A: Serial EnKF -->
+  <rect x="20" y="48" width="430" height="332" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="235" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0369a1">
+    (A) Serial Stochastic EnKF with Gaspari–Cohn Localization
+  </text>
+
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.2" text-anchor="middle">
+    <rect x="48" y="88" width="374" height="46" rx="7" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="235" y="106" font-weight="bold" fill="#0c4a6e">1. Ensemble Forecast (k = 1 … N_e)</text>
+    <text x="235" y="123" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#0369a1">x_k^f(t_n) = M(x_k^a(t_{n-1})),  X' = α·(x_k^f − x̄^f)</text>
+
+    <line x1="235" y1="134" x2="235" y2="152" stroke="#0369a1" stroke-width="2" marker-end="url(#arr-b)"/>
+
+    <rect x="48" y="154" width="374" height="58" rx="7" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.4"/>
+    <text x="235" y="173" font-weight="bold" fill="#134e4a">2. Serial Scalar Observation Update (Buoys / Swath)</text>
+    <text x="235" y="190" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#0f766e">K_loc = [ρ_GC(r/c) ∘ (P^f Hᵀ)] / (H P^f Hᵀ + σ_obs²)</text>
+    <text x="235" y="204" font-size="9.2" fill="#475569">Compact support ρ_GC(r/c) = 0 for r ≥ 2c kills spurious correlations</text>
+
+    <line x1="235" y1="212" x2="235" y2="230" stroke="#0369a1" stroke-width="2" marker-end="url(#arr-b)"/>
+
+    <rect x="48" y="232" width="374" height="46" rx="7" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.4"/>
+    <text x="235" y="250" font-weight="bold" fill="#14532d">3. Perturbed-Obs Analysis Update (All Variables)</text>
+    <text x="235" y="266" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#166534">x_k^a = x_k^f + K_loc · (y_obs + ε_k − H x_k^f)</text>
+  </g>
+
+  <rect x="48" y="292" width="374" height="72" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="9.9" fill="#334155">
+    <text x="60" y="311" font-weight="bold" fill="#0369a1">Cross-Variate Reconstruction:</text>
+    <text x="60" y="329">• Observing only η updates unobserved (u, v) via P^f_{u,η}</text>
+    <text x="60" y="346">• Multiplicative inflation α ≈ 1.05 prevents filter collapse</text>
+  </g>
+
+  <!-- Panel B: Exact Discrete Adjoint -->
+  <rect x="470" y="48" width="430" height="332" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="685" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#6d28d9">
+    (B) Exact Discrete Adjoint Mᵀ &amp; 4D-Var Sensitivity
+  </text>
+
+  <!-- Forward pass -->
+  <g font-family="DejaVu Sans, sans-serif" font-size="10" text-anchor="middle">
+    <rect x="496" y="96" width="84" height="42" rx="6" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="538" y="114" font-weight="bold" fill="#0c4a6e">x₀</text>
+    <text x="538" y="128" font-size="8.8" fill="#0369a1">t = 0</text>
+
+    <line x1="580" y1="117" x2="636" y2="117" stroke="#0369a1" stroke-width="2" marker-end="url(#arr-b)"/>
+    <text x="608" y="109" font-size="9.5" font-weight="bold" fill="#0369a1">M₁</text>
+
+    <rect x="642" y="96" width="86" height="42" rx="6" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="685" y="114" font-weight="bold" fill="#0c4a6e">x_n</text>
+    <text x="685" y="128" font-size="8.8" fill="#0369a1">Tape</text>
+
+    <line x1="728" y1="117" x2="784" y2="117" stroke="#0369a1" stroke-width="2" marker-end="url(#arr-b)"/>
+    <text x="756" y="109" font-size="9.5" font-weight="bold" fill="#0369a1">M_N</text>
+
+    <rect x="790" y="96" width="84" height="42" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+    <text x="832" y="114" font-weight="bold" fill="#92400e">J(x_N)</text>
+    <text x="832" y="128" font-size="8.8" fill="#b45309">Cost</text>
+
+    <!-- Backward pass -->
+    <line x1="832" y1="138" x2="832" y2="178" stroke="#6d28d9" stroke-width="2" marker-end="url(#arr-p)"/>
+
+    <rect x="790" y="184" width="84" height="42" rx="6" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+    <text x="832" y="202" font-weight="bold" fill="#581c87">λ_N</text>
+    <text x="832" y="216" font-size="8.8" fill="#6d28d9">∂J/∂x_N</text>
+
+    <line x1="790" y1="205" x2="734" y2="205" stroke="#6d28d9" stroke-width="2" marker-end="url(#arr-p)"/>
+    <text x="762" y="197" font-size="9.5" font-weight="bold" fill="#6d28d9">M_Nᵀ</text>
+
+    <rect x="642" y="184" width="86" height="42" rx="6" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5"/>
+    <text x="685" y="202" font-weight="bold" fill="#581c87">λ_n</text>
+    <text x="685" y="216" font-size="8.8" fill="#6d28d9">Backward</text>
+
+    <line x1="642" y1="205" x2="586" y2="205" stroke="#6d28d9" stroke-width="2" marker-end="url(#arr-p)"/>
+    <text x="614" y="197" font-size="9.5" font-weight="bold" fill="#6d28d9">M₁ᵀ</text>
+
+    <rect x="496" y="184" width="84" height="42" rx="6" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.8"/>
+    <text x="538" y="202" font-weight="bold" fill="#4c1d95">∇_{x₀} J</text>
+    <text x="538" y="216" font-size="8.8" fill="#6d28d9">Exact Grad</text>
+  </g>
+
+  <rect x="496" y="246" width="378" height="118" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="10" fill="#0f172a">
+    <text x="508" y="266" font-weight="bold" fill="#6d28d9">Machine-Precision Dot-Product Identity (CI Gate):</text>
+    <text x="508" y="286" font-family="DejaVu Sans Mono, monospace" font-size="9.8">⟨ M δx, δy ⟩ ≡ ⟨ δx, Mᵀ δy ⟩   (rel err &lt; 10⁻¹³)</text>
+    <text x="508" y="308" font-size="9.7" fill="#334155">• One backward pass yields ∂J/∂x₀ at every grid cell</text>
+    <text x="508" y="325" font-size="9.7" fill="#334155">• Powers 4D-Var L-BFGS inversion &amp; oil-spill source</text>
+    <text x="508" y="342" font-size="9.7" fill="#334155">  back-tracking via adjoint tracer advection-diffusion.</text>
+  </g>
+</svg>

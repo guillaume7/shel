@@ -42,13 +42,19 @@ PY
 
 build_version "legacy"
 build_version "v6.3.0"
+build_version "v6.8.0"
 
 cat > "$SITE_DIR/versions.json" <<'EOF'
 [
   {
-    "version": "v6.3.0",
-    "title": "v6.3.0 (latest)",
+    "version": "v6.8.0",
+    "title": "v6.8.0 (latest)",
     "aliases": ["latest"]
+  },
+  {
+    "version": "v6.3.0",
+    "title": "v6.3.0",
+    "aliases": []
   },
   {
     "version": "legacy",
@@ -63,12 +69,12 @@ cat > "$SITE_DIR/index.html" <<'EOF'
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="refresh" content="0; url=./v6.3.0/" />
-  <link rel="canonical" href="./v6.3.0/" />
+  <meta http-equiv="refresh" content="0; url=./v6.8.0/" />
+  <link rel="canonical" href="./v6.8.0/" />
   <title>SHEL Official Scientific Documentation</title>
 </head>
 <body>
-  <p>Redirecting to <a href="./v6.3.0/">SHEL Scientific Documentation (v6.3.0)</a>…</p>
+  <p>Redirecting to <a href="./v6.8.0/">SHEL Scientific Documentation (v6.8.0)</a>…</p>
 </body>
 </html>
 EOF
@@ -80,12 +86,12 @@ cat > "$SITE_DIR/latest/index.html" <<'EOF'
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="refresh" content="0; url=../v6.3.0/" />
-  <link rel="canonical" href="../v6.3.0/" />
+  <meta http-equiv="refresh" content="0; url=../v6.8.0/" />
+  <link rel="canonical" href="../v6.8.0/" />
   <title>SHEL Scientific Documentation (latest)</title>
 </head>
 <body>
-  <p>Redirecting to <a href="../v6.3.0/">SHEL Scientific Documentation (v6.3.0)</a>…</p>
+  <p>Redirecting to <a href="../v6.8.0/">SHEL Scientific Documentation (v6.8.0)</a>…</p>
 </body>
 </html>
 EOF

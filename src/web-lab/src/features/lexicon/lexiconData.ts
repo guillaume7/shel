@@ -2344,7 +2344,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     codeRefs: [
       'src/wasm-engine/src/advection_2d.rs',
       'src/wasm-engine/examples/bench_2d_stencils.rs',
-      'docs/scientific/v6.3.0/docs/ch02-numerics/advection.md',
+      'docs/scientific/v6.8.0/docs/ch02-numerics/advection.md',
     ],
     relatedIds: ['algo-beckers-vandermonde', 'algo-ho2d-swe-rk4', 'algo-kronecker-coriolis6', 'recipe-dryland-order-cascade'],
   },
@@ -2414,7 +2414,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     codeRefs: [
       'src/wasm-engine/src/high_order_2d.rs',
       'src/wasm-engine/examples/export_2d_maps.rs',
-      'docs/scientific/v6.3.0/docs/ch02-numerics/advection.md',
+      'docs/scientific/v6.8.0/docs/ch02-numerics/advection.md',
     ],
     relatedIds: ['algo-ho2d-swe-rk4', 'algo-multidim-fv-2d-3d', 'algo-beckers-vandermonde'],
   },
@@ -2437,7 +2437,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     codeRefs: [
       'src/wasm-engine/src/diagnostics.rs',
       'src/wasm-engine/examples/track5_wbb_obc_bench.rs',
-      'docs/scientific/v6.3.0/docs/ch02-numerics/wbb-obc-tool.md',
+      'docs/scientific/v6.8.0/docs/ch02-numerics/wbb-obc-tool.md',
     ],
     relatedIds: ['algo-wbb-nonflat-drywet', 'algo-wbb-sponge-tuner', 'obc-flather'],
   },
@@ -2460,7 +2460,7 @@ export const LEXICON_ENTRIES: LexiconEntry[] = [
     codeRefs: [
       'src/wasm-engine/src/diagnostics.rs',
       'src/web-lab/src/features/wbb-obc-tuner/wbbPrognostic.ts',
-      'docs/scientific/v6.3.0/docs/ch02-numerics/wbb-obc-tool.md',
+      'docs/scientific/v6.8.0/docs/ch02-numerics/wbb-obc-tool.md',
     ],
     relatedIds: ['algo-wbb-obc-identity', 'algo-wbb-sponge-tuner', 'recipe-dryland-order-cascade'],
   },

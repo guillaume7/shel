@@ -321,7 +321,7 @@ function LabShell() {
             rel="noopener noreferrer"
             data-testid="global-scientific-docs-link"
             data-shel-handle="nav.scientific-docs"
-            title="Open Official SHEL Scientific Documentation (v6.3.0 & legacy)"
+            title="Open Official SHEL Scientific Documentation (v6.8.0, v6.3.0 & legacy)"
             className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs font-semibold text-sky-200 transition hover:border-sky-400/70 hover:bg-slate-700 hover:text-white"
           >
             <BookOpen className="h-3.5 w-3.5 text-sky-400" />

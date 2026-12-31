@@ -1,24 +1,24 @@
 /**
  * Context-aware URL resolver for the Official SHEL Scientific Documentation
- * (`v6.3.0` latest + `legacy` 2010–2026), served alongside the Web Lab under
+ * (`v6.8.0` latest + `v6.3.0` + `legacy` 2010–2026), served alongside the Web Lab under
  * `${BASE_URL}docs/` on both GitHub Pages and Cloudflare Workers.
  */
 
 import type { ScenarioConfig } from '../contracts/scenario';
 import type { LabTab } from '../state/labStore';
 
-export function getScientificDocsBaseUrl(version: 'v6.3.0' | 'legacy' = 'v6.3.0'): string {
+export function getScientificDocsBaseUrl(version: 'v6.8.0' | 'v6.3.0' | 'legacy' = 'v6.8.0'): string {
   const meta = import.meta as ImportMeta & { env?: { BASE_URL?: string } };
   const base = (meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
   return `${base}/docs/${version}/`;
 }
 
 /**
- * Resolve the most relevant chapter of the v6.3.0 Scientific Documentation for
+ * Resolve the most relevant chapter of the v6.8.0 Scientific Documentation for
  * the user's current workspace tab and active simulation scenario mode.
  */
 export function getContextualScientificDocsUrl(tab: LabTab, scenario: ScenarioConfig): string {
-  const root = getScientificDocsBaseUrl('v6.3.0');
+  const root = getScientificDocsBaseUrl('v6.8.0');
 
   if (tab === 'stencil') {
     return `${root}ch02-numerics/`;

@@ -158,12 +158,21 @@ export function CreditsModal({
             </p>
             <div className="flex flex-wrap gap-2 pt-0.5">
               <a
-                href={getScientificDocsBaseUrl('v6.3.0')}
+                href={getScientificDocsBaseUrl('v6.8.0')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
               >
-                <span>v6.3.0 (Latest)</span>
+                <span>v6.8.0 (Latest)</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <a
+                href={getScientificDocsBaseUrl('v6.3.0')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
+              >
+                <span>v6.3.0</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
               <a
