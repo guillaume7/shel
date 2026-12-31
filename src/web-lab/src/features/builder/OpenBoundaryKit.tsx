@@ -9,6 +9,7 @@ import {
   type ScenarioConfig,
   type SideBoundaryConfig,
 } from '../../contracts';
+import { WbbObcTunerPanel } from '../wbb-obc-tuner';
 
 export type CompassSide = 'north' | 'south' | 'east' | 'west';
 
@@ -585,6 +586,13 @@ export function OpenBoundaryKit({
           <span>No-slip interior land walls</span>
         </label>
       </div>
+
+      {/* Track 5 Extended WBB OBC Diagnostic & Prognostic Sponge γ* Tuner */}
+      <WbbObcTunerPanel
+        scenario={scenario}
+        onChangeScenario={onChangeScenario}
+        onOpenLexicon={onOpenLexicon}
+      />
     </div>
   );
 }

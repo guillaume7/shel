@@ -1,0 +1,123 @@
+site_name: SHEL Scientific Documentation
+site_url: https://guillaume7.github.io/shel/docs/v6.8.0/
+repo_url: https://github.com/guillaume7/shel
+repo_name: guillaume7/shel
+site_description: Official Scientific Documentation for SHEL v6.8.0 — 1D, 2D, 2.5D, 3D, 2D Planetary & 3D Planetary Geophysical Fluid Dynamics, Full 2D/3D High-Order Stencils & Track 5 Extended WBB OBC Tuner
+site_author: Guillaume Riflet
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: cyan
+      accent: light blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: cyan
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.expand
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra:
+  version:
+    provider: mike
+    default: latest
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/guillaume7/shel
+    - icon: fontawesome/solid/flask
+      link: https://guillaume7.github.io/shel/
+      name: Launch SHEL Live Lab
+
+extra_css:
+  - stylesheets/scientific.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg-full.js
+  - javascripts/telemetry.js
+
+nav:
+  - Overview & Mode Matrix: index.md
+  - "1. Foundations of GFD":
+      - "1.1 Overview & Mode Hierarchy": ch01-foundations/index.md
+      - "1.2 Rotating Navier–Stokes & Primitive Equations": ch01-foundations/primitive-equations.md
+      - "1.3 Asymptotic Reductions (SWE, 2.5D & 1D)": ch01-foundations/reduced-models.md
+      - "1.4 Nondimensional Numbers, Conservation & Energetics": ch01-foundations/nondimensional-energetics.md
+  - "2. Numerical Recipes & Stencil Atlas":
+      - "2.1 C-Grid Geometry, Continuity & PG": ch02-numerics/index.md
+      - "2.2 Advection (CD2, TVD, U3, U5/MP5)": ch02-numerics/advection.md
+      - "2.3 Coriolis (C2 vs. Track 4 C4) & Viscosity": ch02-numerics/coriolis-viscosity.md
+      - "2.4 Time Integrators & Godunov FV": ch02-numerics/time-and-fv.md
+      - "2.5 Open Boundaries & Wetting/Drying": ch02-numerics/obc-wetdry.md
+      - "2.6 Spherical & Cubed-Sphere Recipes": ch02-numerics/spherical-cubedsphere.md
+      - "2.7 Secret Recipes & Numerical Traps": ch02-numerics/secret-recipes.md
+      - "2.8 WBB OBC Diagnostic & Prognostic Tuner": ch02-numerics/wbb-obc-tool.md
+  - "3. Mode 1: 1D Vertical Water Column":
+      - "3.1 Governing Equations, Closures & TDMA Stencil": ch03-1d-column/index.md
+      - "3.2 Experiment: OWS Papa (50°N, 145°W)": ch03-1d-column/ows-papa.md
+  - "4. Mode 2: 2D Barotropic Shallow Water":
+      - "4.1 Governing Equations, Solvers & Dispersion": ch04-2d-barotropic/index.md
+      - "4.2 Canonical Benchmarks & Live Experiments": ch04-2d-barotropic/benchmarks.md
+  - "5. Mode 3: 2.5D Multi-Isopycnal Layers":
+      - "5.1 Coupled Equations & Isopycnal Stencil": ch05-2.5d-isopycnal/index.md
+      - "5.2 Benchmarks: Shear Jet & Internal Kelvin Wave": ch05-2.5d-isopycnal/benchmarks.md
+  - "6. Mode 4: 3D Baroclinic Ocean":
+      - "6.1 Vertical Coordinates, CSR & Cubic-Spline PG": ch06-3d-baroclinic/index.md
+      - "6.2 Track 3 f32 Cure, Track 4 Cor4 & Non-Hydrostatic": ch06-3d-baroclinic/tracks-nh.md
+      - "6.3 Benchmarks: Lock-Exchange, Verzicco & Tartinville 288 h": ch06-3d-baroclinic/benchmarks.md
+  - "7. Mode 5: 2D Planetary Cubed-Sphere":
+      - "7.1 Cubed-Sphere Geometry, Covariant SWE & Stencil": ch07-2d-planetary/index.md
+      - "7.2 Benchmarks: Williamson #6, Galewsky & Earth M2": ch07-2d-planetary/benchmarks.md
+  - "8. Mode 6: 3D Planetary GCM & OGCM":
+      - "8.1 σ-Atmosphere GCM & Semi-Implicit OGCM": ch08-3d-planetary/index.md
+      - "8.2 Benchmarks: Held–Suarez 3D & Earth OGCM": ch08-3d-planetary/benchmarks.md
+  - "9. Data Assimilation, Adjoints & Verification":
+      - "9.1 Serial EnKF & Exact Discrete Adjoint": ch09-assimilation/index.md
+      - "9.2 OSSE Benchmarks & Twin-Engine Parity": ch09-assimilation/verification.md
+  - Bibliography: references.md

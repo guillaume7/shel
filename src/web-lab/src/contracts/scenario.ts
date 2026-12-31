@@ -555,7 +555,7 @@ export type VelocityPreset =
   | 'solid_body'
   | 'bickley_jet'
   | 'solitary_wave';
-export type TracerPreset = 'cylinder' | 'gaussian' | 'stripe' | 'custom';
+export type TracerPreset = 'cylinder' | 'gaussian' | 'stripe' | 'zero' | 'custom';
 
 export interface SpongeConfig {
   enabled: boolean;

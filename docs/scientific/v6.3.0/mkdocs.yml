@@ -80,7 +80,6 @@ extra_css:
 extra_javascript:
   - javascripts/mathjax.js
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg-full.js
-  - javascripts/telemetry.js
 
 nav:
   - Overview & Mode Matrix: index.md

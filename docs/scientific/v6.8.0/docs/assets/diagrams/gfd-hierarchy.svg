@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 460" width="920" height="460" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <linearGradient id="topGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0c4a6e"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="midGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <rect width="920" height="460" fill="#ffffff" rx="8"/>
+
+  <!-- Level 0: Rotating Compressible Navier-Stokes -->
+  <g filter="url(#shadow)">
+    <rect x="250" y="18" width="420" height="58" rx="8" fill="url(#topGrad)"/>
+    <text x="460" y="42" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">3D Rotating Compressible Navier–Stokes Equations</text>
+    <text x="460" y="62" text-anchor="middle" fill="#bae6fd" font-size="11.5">Mass · Momentum (2Ω × u) · Thermodynamics · Equation of State</text>
+  </g>
+
+  <!-- Split arrows from Level 0 to Level 1 -->
+  <path d="M 370 76 L 260 124" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="278" y="101" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">Boussinesq (|ρ'|/ρ₀ ≪ 1)</text>
+  <text x="278" y="114" text-anchor="middle" fill="#64748b" font-size="9.5">Non-hydrostatic or Hydrostatic</text>
+
+  <path d="M 550 76 L 680 124" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="655" y="101" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">Thin-Shell Sphere (r ≈ a)</text>
+  <text x="655" y="114" text-anchor="middle" fill="#64748b" font-size="9.5">Gnomonic Cubed-Sphere (6×N²)</text>
+
+  <!-- Level 1 Left: 3D Boussinesq (Mode 4) -->
+  <g filter="url(#shadow)">
+    <rect x="70" y="128" width="380" height="66" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.8"/>
+    <text x="260" y="150" text-anchor="middle" fill="#0c4a6e" font-size="13" font-weight="700">Mode 4: 3D Baroclinic Ocean (3d_baroclinic)</text>
+    <text x="260" y="168" text-anchor="middle" fill="#334155" font-size="11">Hydrostatic (σ / lopped-z / hybrid) &amp; Non-Hydrostatic Line-PCG</text>
+    <text x="260" y="184" text-anchor="middle" fill="#0369a1" font-size="10" font-weight="600">Track 3 f32 Cure · Track 4 Coriolis4 · Winters RPE/APE</text>
+  </g>
+
+  <!-- Level 1 Right: 3D Planetary (Mode 6) -->
+  <g filter="url(#shadow)">
+    <rect x="490" y="128" width="380" height="66" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.8"/>
+    <text x="680" y="150" text-anchor="middle" fill="#134e4a" font-size="13" font-weight="700">Mode 6: 3D Planetary GCM / OGCM (3d_planetary)</text>
+    <text x="680" y="168" text-anchor="middle" fill="#334155" font-size="11">3D Spherical σ-Atmosphere GCM &amp; ETOPO1 Global Boussinesq OGCM</text>
+    <text x="680" y="184" text-anchor="middle" fill="#0f766e" font-size="10" font-weight="600">Semi-Implicit Helmholtz PCG · Held–Suarez · Global MOC</text>
+  </g>
+
+  <!-- Arrows from Mode 4 to Modes 1, 2, 3 -->
+  <path d="M 145 194 L 115 266" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="86" y="232" text-anchor="middle" fill="#334155" font-size="10" font-weight="600">∂/∂x = ∂/∂y = 0</text>
+  <text x="86" y="245" text-anchor="middle" fill="#64748b" font-size="9.5">Single column</text>
+
+  <path d="M 260 194 L 315 266" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="243" y="232" text-anchor="middle" fill="#334155" font-size="10" font-weight="600">Depth integral</text>
+  <text x="243" y="245" text-anchor="middle" fill="#64748b" font-size="9.5">ρ = ρ₀ (barotropic)</text>
+
+  <path d="M 380 194 L 515 266" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="480" y="226" text-anchor="middle" fill="#334155" font-size="10" font-weight="600">Isopycnal layers</text>
+  <text x="480" y="239" text-anchor="middle" fill="#64748b" font-size="9.5">ρ₁ &lt; ρ₂ &lt; … &lt; ρ_K</text>
+
+  <!-- Arrow from Mode 6 to Mode 5 -->
+  <path d="M 730 194 L 765 266" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="795" y="232" text-anchor="middle" fill="#334155" font-size="10" font-weight="600">Barotropic</text>
+  <text x="795" y="245" text-anchor="middle" fill="#64748b" font-size="9.5">Depth integral</text>
+
+  <!-- Level 2: Modes 1, 2, 3, 5 -->
+  <g filter="url(#shadow)">
+    <rect x="20" y="270" width="195" height="84" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+    <text x="117" y="292" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="700">Mode 1: 1D Column</text>
+    <text x="117" y="308" text-anchor="middle" fill="#0369a1" font-size="10" font-weight="600">1d_column</text>
+    <text x="117" y="325" text-anchor="middle" fill="#475569" font-size="10">GOTM k–ε / MY2.5</text>
+    <text x="117" y="340" text-anchor="middle" fill="#475569" font-size="10">Thomas TDMA · COARE</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="230" y="270" width="205" height="84" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.6"/>
+    <text x="332" y="292" text-anchor="middle" fill="#78350f" font-size="12" font-weight="700">Mode 2: 2D Barotropic</text>
+    <text x="332" y="308" text-anchor="middle" fill="#b45309" font-size="10" font-weight="600">2d_barotropic</text>
+    <text x="332" y="325" text-anchor="middle" fill="#475569" font-size="10">C-Grid SWE · Godunov FV</text>
+    <text x="332" y="340" text-anchor="middle" fill="#475569" font-size="10">Wet/Dry · Peregrine · OBCs</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="450" y="270" width="205" height="84" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6"/>
+    <text x="552" y="292" text-anchor="middle" fill="#4c1d95" font-size="12" font-weight="700">Mode 3: 2.5D Isopycnal</text>
+    <text x="552" y="308" text-anchor="middle" fill="#6d28d9" font-size="10" font-weight="600">2.5d_isopycnal</text>
+    <text x="552" y="325" text-anchor="middle" fill="#475569" font-size="10">Reduced Gravity g'</text>
+    <text x="552" y="340" text-anchor="middle" fill="#475569" font-size="10">U5/MP5 · SSP-RK3</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="670" y="270" width="230" height="84" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+    <text x="785" y="292" text-anchor="middle" fill="#14532d" font-size="12" font-weight="700">Mode 5: 2D Planetary SWE</text>
+    <text x="785" y="308" text-anchor="middle" fill="#15803d" font-size="10" font-weight="600">2d_planetary</text>
+    <text x="785" y="325" text-anchor="middle" fill="#475569" font-size="10">Cubed-Sphere 6×N²</text>
+    <text x="785" y="340" text-anchor="middle" fill="#475569" font-size="10">Williamson · Galewsky · M₂</text>
+  </g>
+
+  <!-- Cross-cutting footer bar -->
+  <rect x="20" y="382" width="880" height="58" rx="8" fill="#0f172a"/>
+  <text x="460" y="405" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">Cross-Cutting Scientific Infrastructure (SHEL v6.3.0)</text>
+  <text x="460" y="426" text-anchor="middle" fill="#94a3b8" font-size="11">Serial Stochastic EnKF · Exact Discrete Adjoint (Mᵀ) · WebGPU Twin-Engine Parity · Model-Agnostic Experiment Contracts (shel-experiment-contract/v1)</text>
+</svg>

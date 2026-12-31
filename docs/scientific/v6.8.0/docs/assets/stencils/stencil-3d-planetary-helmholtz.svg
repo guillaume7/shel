@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" width="920" height="440">
+  <defs>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#0369a1"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="440" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="460" y="30" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#0f172a">
+    Mode 6 (3d_planetary): Dual 3D Global Cubed-Sphere Architecture (GCM &amp; Semi-Implicit OGCM)
+  </text>
+
+  <!-- Panel A: 3D Atmospheric sigma-Coordinate GCM -->
+  <rect x="20" y="48" width="430" height="372" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="235" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0369a1">
+    (A) 3D Atmospheric σ-Coordinate GCM (atmosphere_sigma)
+  </text>
+
+  <!-- Vertical sigma column diagram -->
+  <g font-family="DejaVu Sans, sans-serif" font-size="10">
+    <!-- Top boundary sigma=0 -->
+    <line x1="70" y1="96" x2="290" y2="96" stroke="#1e293b" stroke-width="2"/>
+    <text x="300" y="100" font-weight="bold" fill="#0f172a">σ = 0 (TOA, σ̇ = 0)</text>
+
+    <!-- Layers k=0..nz-1 -->
+    <rect x="70" y="96" width="220" height="34" fill="#e0f2fe" stroke="#93c5fd"/>
+    <text x="180" y="117" text-anchor="middle" fill="#0369a1" font-weight="bold">k = 0  (u₁, u₂, θ, Φ₀)</text>
+
+    <rect x="70" y="130" width="220" height="34" fill="#f0f9ff" stroke="#93c5fd"/>
+    <text x="180" y="151" text-anchor="middle" fill="#0369a1">k = 1  (Hydrostatic ↑ Φ_k)</text>
+
+    <rect x="70" y="164" width="220" height="34" fill="#e0f2fe" stroke="#93c5fd"/>
+    <text x="180" y="185" text-anchor="middle" fill="#0369a1">k = …  (Clausius–Clapeyron q_v)</text>
+
+    <!-- PBL layer sigma > 0.7 -->
+    <rect x="70" y="198" width="220" height="38" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.4"/>
+    <text x="180" y="215" text-anchor="middle" fill="#92400e" font-weight="bold">PBL (σ &gt; 0.7): Rayleigh Drag</text>
+    <text x="180" y="229" text-anchor="middle" fill="#92400e" font-size="9.2">k_v(σ) = k_f·(σ−0.7)/0.3</text>
+
+    <!-- Surface sigma = 1 -->
+    <line x1="70" y1="236" x2="290" y2="236" stroke="#78350f" stroke-width="2.5"/>
+    <text x="300" y="240" font-weight="bold" fill="#78350f">σ = 1 (p_s, σ̇ = 0)</text>
+
+    <!-- Upward hydrostatic arrow -->
+    <line x1="52" y1="232" x2="52" y2="102" stroke="#0369a1" stroke-width="2" marker-end="url(#arr-b)"/>
+    <text x="42" y="170" text-anchor="middle" fill="#0369a1" font-weight="bold" transform="rotate(-90 42 170)">Integrate Φ upward</text>
+  </g>
+
+  <!-- Equations box A -->
+  <rect x="36" y="254" width="398" height="150" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.2" fill="#0f172a">
+    <text x="48" y="274" font-weight="bold" fill="#0369a1">Hydrostatic σ-Primitive Equations (SSP-RK3):</text>
+    <text x="48" y="293" font-family="DejaVu Sans Mono, monospace" font-size="9.6">∂p_s/∂t = −∑_k ∇_S·(p_s u_k) Δσ_k  (12-edge exact)</text>
+    <text x="48" y="311" font-family="DejaVu Sans Mono, monospace" font-size="9.6">∂Φ/∂(ln σ) = −R_d T,   T = θ·(σ·p_s / p_0)^κ</text>
+    <text x="48" y="329" font-family="DejaVu Sans Mono, monospace" font-size="9.6">∂u_i/∂t = ±√g·u^j(f+ζ) − ∂(Φ+K)/∂x^i − R_d T ∂ln p_s/∂x^i</text>
+    <text x="48" y="350" font-weight="bold" fill="#b45309">Climate Physics:</text>
+    <text x="48" y="368" font-size="9.8" fill="#475569">• Held–Suarez T_eq(φ,σ) + dry convective adjustment</text>
+    <text x="48" y="384" font-size="9.8" fill="#475569">• Optional Moist ITCZ latent heat &amp; Sea-Ice Albedo</text>
+  </g>
+
+  <!-- Panel B: 3D Global Ocean OGCM + Semi-Implicit Barotropic Helmholtz PCG -->
+  <rect x="470" y="48" width="430" height="372" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="685" y="72" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f766e">
+    (B) 3D Global OGCM Semi-Implicit Helmholtz PCG
+  </text>
+
+  <!-- Flow boxes -->
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.2" text-anchor="middle">
+    <rect x="498" y="90" width="374" height="44" rx="7" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.4"/>
+    <text x="685" y="108" font-weight="bold" fill="#134e4a">1. Explicit Baroclinic Predictor (u₁*, u₂*)</text>
+    <text x="685" y="124" font-size="9.3" fill="#0f766e">Coriolis + Baroclinic PG (EOS ρ'(T,S)) + Wind Stress + Mixing</text>
+
+    <line x1="685" y1="134" x2="685" y2="152" stroke="#0f766e" stroke-width="2" marker-end="url(#arr-t)"/>
+
+    <rect x="498" y="154" width="374" height="54" rx="7" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6"/>
+    <text x="685" y="173" font-weight="bold" fill="#0c4a6e">2. Matrix-Free SPD Helmholtz PCG (6 Cube Panels)</text>
+    <text x="685" y="190" font-family="DejaVu Sans Mono, monospace" font-size="9.8" fill="#0369a1">[I − θ² g Δt² ∇_S·(H_oc ∇_S)] η^{n+1} = RHS</text>
+    <text x="685" y="203" font-size="9" fill="#475569">ETOPO1 land-masked coastlines (zero normal flux)</text>
+
+    <line x1="685" y1="208" x2="685" y2="226" stroke="#0f766e" stroke-width="2" marker-end="url(#arr-t)"/>
+
+    <rect x="498" y="228" width="374" height="42" rx="7" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.4"/>
+    <text x="685" y="246" font-weight="bold" fill="#14532d">3. Barotropic Velocity Projection &amp; Continuity</text>
+    <text x="685" y="261" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#166534">u_k^{n+1} = u_k* − θ g Δt ∇_S(η^{n+1} − η^n)</text>
+  </g>
+
+  <!-- Equations / properties box B -->
+  <rect x="486" y="284" width="398" height="120" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, sans-serif" font-size="10.2" fill="#0f172a">
+    <text x="498" y="304" font-weight="bold" fill="#0f766e">Why Semi-Implicit Barotropic Helmholtz?</text>
+    <text x="498" y="324" font-size="9.8" fill="#334155">• External gravity wave c₀ = √(gH) ≈ 200 m/s limits explicit</text>
+    <text x="498" y="340" font-size="9.8" fill="#334155">  C24 Δt to ~350 s; Helmholtz PCG unlocks Δt = 1200–1800 s</text>
+    <text x="498" y="356" font-size="9.8" fill="#334155">  (CFL &gt; 1.2) with unconditional free-surface stability.</text>
+    <text x="498" y="376" font-size="9.8" fill="#0369a1" font-weight="bold">• Preserves global ocean mass to &lt; 10⁻¹¹ over 40+ days</text>
+    <text x="498" y="392" font-size="9.8" fill="#475569">  while resolving Drake Passage ACC &amp; global MOC (Sv).</text>
+  </g>
+</svg>

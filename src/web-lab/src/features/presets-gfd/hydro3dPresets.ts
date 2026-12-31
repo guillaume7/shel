@@ -237,9 +237,12 @@ export function createTartinville1998FreshwaterCylinderPreset(): ScenarioConfig 
   //     S(r) = 1.1 * (r / 3000)^8 + 33.75 psu  (r <= 3 km, z >= -10 m),  S_amb = 34.85 psu
   // - Linear EOS: rho(S) = 1025 + 0.78 * (S - 33.75) kg/m^3 (rho_core = 1025, rho_amb = 1025.858)
   // - Zero wind, zero bottom friction, minimal diffusivity/viscosity, duration 144 h (9.5 Ti)
+  // WBB OBC Tuner (Track 5 Extended): impedance-matched sponge (tau* = 0.45, gamma* = 0.0119, W = 8)
+  // replacing the over-damped virtual-wall default (gamma = 0.25, W = 4 -> tau = 6.30 > 2.0).
   const openRelax = {
     ...createDefaultSide('flather'),
-    sponge: { enabled: true, widthCells: 4, gamma: 0.25 },
+    tangentialRadiation: true,
+    sponge: { enabled: true, widthCells: 8, gamma: 0.0119 },
   };
   return {
     schemaVersion: 'shel-scenario/v1',
