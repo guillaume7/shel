@@ -167,5 +167,33 @@ On Track 5 Suite C ($H = 50\;\mathrm{m}$, $c_0 = 22.15\;\mathrm{m\,s^{-1}}$, $\D
 
 - **Model Builder UI:** Open **1. Model Builder → Open Boundaries** to inspect the live **Track 5 WBB OBC Diagnostic & Sponge $\gamma^*$ Tuner** (`WbbObcTunerPanel.tsx`), optical-depth U-curve gauge, and 1-click **Apply WBB Optimal OBC & Sponge $\gamma^*$** action.
 - **AI Tutor & Programmatic Handles:** Ask the embedded AI Tutor to *"Diagnose & tune OBC + sponge γ* with Track 5 WBB"*, or call the registered AI handles directly via `window.__SHEL_LAB__`:
-  - `scenario.diagnoseWbbObc` — computes the full prognostic + non-flat/dry-wet WBB report (`cEffMs`, `cflObc`, `lambdaF`, `alphaTopo`, `openWetFraction`, `currentOpticalDepth`, `virtualWallWarning`, `recommendedSpongeGamma`).
+  - `scenario.diagnoseWbbObc` — computes the full prognostic + non-flat/dry-wet WBB report (`cEffMs`, `cflObc`, `lambdaF`, `alphaTopo`, `openWetFraction`, `currentOpticalDepth`, `virtualWallWarning`, `recommendedSpongeGamma`), fused with live WASM `wbb_obc_telemetry_json()`.
   - `scenario.applyWbbObcRecommendation` — applies the optimal OBC kind, tangential radiation, sponge width $W$, and $\gamma^*$ to open or user-selected boundary sides in one step.
+
+---
+
+## 2.8.5 Applied Stress-Test Across 2D, 2.5D & 3D Non-Planetary Presets
+
+To validate that the extended WBB OBC tuner operates reliably outside idealized flat-bottom testbeds, SHEL's automated AI-handle stress suite (`src/web-lab/src/features/wbb-obc-tuner/__tests__/wbbStressTestViaHandles.test.ts`) drives **12 representative non-planetary presets** (2D flat, 2D non-flat dry/wet, 2.5D two-layer baroclinic, and 3D baroclinic) **strictly through the public UI AI-handles** (`scenario.loadPreset` $\to$ `sim.init` $\to$ `sim.step` $\to$ `scenario.diagnoseWbbObc` $\to$ `scenario.applyWbbObcRecommendation` $\to$ re-run), backed by the compiled release `wasm32` engine.
+
+| Preset ID | Mode | $\alpha_{\mathrm{topo}}$ | Wet % | $\tau_{\mathrm{pre}} \to \tau_{\mathrm{post}}$ | Optimal $\gamma^*$ | WBB Closure | $R_{2,6}^{\mathrm{topo}}$ (pre $\to$ post) | Outcome |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `ic-g-geostrophic-seamount` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.00$ | $0.0000$ | $1.1\times 10^{-16}$ | $1.382 \to 1.382$ | OK (geostrophic tilt preserved) |
+| `ic-b-gaussian-wave` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.42$ | $0.0019$ | $7.6\times 10^{-16}$ | $0.000 \to 0.000$ | OK |
+| `c-su-wind-shelf` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.00$ | $0.0000$ | $6.4\times 10^{-16}$ | $10.000 \to 10.000$ | OK (wind forcing preserved) |
+| `t-ft-tracer-plume` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.00$ | $0.0000$ | $4.6\times 10^{-16}$ | $9.916 \to 9.916$ | OK (inflow preserved) |
+| `coastal-sloping-beach` | 2D non-flat/dry-wet | **$0.18$** | **$73\%$** | $0.00 \to 0.36$ | $0.0204$ | $0.0\times 10^{0}$ | $0.000 \to 0.000$ | OK (topo-softened $\gamma^*$) |
+| `tidal-estuary-flooding` | 2D non-flat/dry-wet | **$0.17$** | **$72\%$** | $0.00 \to 0.00$ | $0.0156$ | $3.4\times 10^{-16}$ | $0.000 \to 0.000$ | OK (tidal inflow preserved) |
+| `b4-internal-gauss` | 2.5D two-layer | $0.00$ | $100\%$ | $0.00 \to 0.45$ | $0.0038$ | $7.0\times 10^{-16}$ | $0.976 \to 0.976$ | OK (shipped default updated) |
+| `b4-internal-kelvin` | 2.5D two-layer | $0.00$ | $100\%$ | $0.00 \to 0.45$ | $0.0047$ | $1.8\times 10^{-15}$ | $0.188 \to 0.188$ | OK (shipped default updated) |
+| `b4-baroclinic-shear` | 2.5D two-layer | $0.00$ | $100\%$ | $0.00 \to 0.45$ | $0.0049$ | $2.0\times 10^{-17}$ | **$1.215 \to 0.942$** | **$-22.5\%$ collar reflection** |
+| `b1-coastal-kelvin` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.45$ | $0.0139$ | $6.5\times 10^{-17}$ | $2.249 \to 2.250$ | OK |
+| `b1-equatorial-kelvin` | 2D barotropic | $0.00$ | $100\%$ | $0.00 \to 0.45$ | $0.0186$ | $5.6\times 10^{-17}$ | $0.888 \to 0.985$ | OK |
+| `tartinville-1998-freshwater` | **3D baroclinic** | $0.00$ | $100\%$ | **$6.30 \to 0.45$** | $0.0119$ | $1.3\times 10^{-15}$ | $0.000 \to 0.000$ | **Virtual wall $\tau=6.30$ fixed** |
+
+### Key Empirical Findings
+
+1. **Machine-Precision Closure Across All Regimes:** Exact discrete WBB closure held to $10^{-15}\text{–}10^{-17}$ across flat, non-flat ($\alpha_{\mathrm{topo}} = 0.17\text{–}0.18$), partially dry ($72\text{–}73\%$ wet), 2.5D two-layer, and 3D baroclinic runs.
+2. **Real Shipped-Preset Defect Caught (`tartinville-1998-freshwater-cylinder`):** The pre-tuner NOMADS 3D freshwater cylinder default ($\gamma = 0.25, W = 4$) operated at optical depth $\tau_{\mathrm{sponge}} = 6.30 > 2.0$ — deep inside the Track 5 Suite C virtual-wall regime. The tuner flagged it immediately and tuned it to $\gamma^* = 0.0119, W = 8$ ($\tau_{\mathrm{sponge}} = 0.45$), now adopted as the shipped preset default alongside `b4-baroclinic-shear` ($\gamma^* = 0.0049$, $-22.5\%$ collar reflection), `b4-internal-gauss` ($\gamma^* = 0.0038$), `b4-internal-kelvin` ($\gamma^* = 0.0047$), and `coastal-sloping-beach` ($\gamma^* = 0.0204$).
+3. **Forced-Boundary & Geostrophic-Tilt Safety Guard:** On forced/tilted boundaries (`geostrophic_from_u`, wind-driven shelves, prescribed inflow, or tidal elevation forcing), a zero-relaxation sponge fights the mean sea-surface slope (which degraded `ic-g-geostrophic-seamount` from $R_{2,6}^{\mathrm{topo}} = 1.382 \to 2.574$ before the guard was added). The prognostic gate automatically disables zero-relaxation sponges on forced/tilted edges while retaining Flather radiation.
+4. **Suite C Virtual-Wall Repair on Non-Flat Dry/Wet Shelf:** Deliberately mis-tuning `coastal-sloping-beach` ($\alpha_{\mathrm{topo}} = 0.18, 73\%$ wet) to $\gamma = 0.08, W = 12$ yields $\tau_{\mathrm{pre}} = 4.86$ (flagged as a virtual wall); a single `scenario.applyWbbObcRecommendation` call restores $\gamma^* = 0.0204, \tau_{\mathrm{post}} = 0.36$ with exact $0.0\times 10^{0}$ closure.
