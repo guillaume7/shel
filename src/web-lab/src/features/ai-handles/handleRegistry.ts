@@ -18,6 +18,7 @@ import {
   analyzeScenarioWbbPrognostic,
   buildWbbObcPatch,
   type ObcSideKey,
+  type WbbObcTelemetry,
 } from '../wbb-obc-tuner';
 import {
   FIELD_ID_MAP,
@@ -133,6 +134,7 @@ export interface LabControlAdapter {
   getSimState(): 'idle' | 'running' | 'paused' | 'unstable' | 'error';
   getScenario(): ScenarioConfig;
   getLatestFrame(): FrameEvent | null;
+  getLiveWbbTelemetry?(): WbbObcTelemetry | null | Promise<WbbObcTelemetry | null>;
   getTelemetryHistory(): TelemetryHistoryBuffer;
   getBathymetryField?(): Float32Array | number[] | null;
   getProbes(): MooringProbeSpec[];
@@ -1048,9 +1050,10 @@ export function createShelLabBridge(
       additionalProperties: false,
       properties: {},
     },
-    execute: () => {
+    execute: async () => {
       const scenario = adapter.getScenario();
-      const report = analyzeScenarioWbbPrognostic(scenario, null);
+      const liveWbb = adapter.getLiveWbbTelemetry ? await adapter.getLiveWbbTelemetry() : null;
+      const report = analyzeScenarioWbbPrognostic(scenario, liveWbb ?? null);
       return {
         ok: true,
         handle: 'scenario.diagnoseWbbObc',

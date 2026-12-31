@@ -311,6 +311,10 @@ export function analyzeScenarioWbbPrognostic(
   const currentOpticalDepth = curGamma > 0 && curWidth > 0 ? (curGamma * curWidth) / cflObc : 0;
 
   const minN = Math.min(scenario.grid.nx, scenario.grid.ny);
+  const hasBackgroundGeostrophicTilt =
+    Boolean(scenario.backgroundInflow?.enabled) ||
+    scenario.initialElevation.preset === 'geostrophic_from_u' ||
+    scenario.physics.wind.enabled;
   let regime: WbbRegimeLabel;
   let recommendedObcKind: BoundaryKind;
   let recommendedTangentialRad: boolean;
@@ -320,6 +324,13 @@ export function analyzeScenarioWbbPrognostic(
     regime = 'closed_basin';
     recommendedObcKind = 'closed_freeslip';
     recommendedTangentialRad = false;
+    recommendedSpongeWidth = 0;
+  } else if (hasBackgroundGeostrophicTilt) {
+    // Forced / geostrophic-tilt / wind-driven shelf: keep Flather without zero-relaxation sponge
+    // so the sponge never fights the mean sea-surface tilt or tidal inflow!
+    regime = lambdaF >= 0.25 ? 'mesoscale_rotating' : 'gravity_wave';
+    recommendedObcKind = 'flather';
+    recommendedTangentialRad = lambdaF >= 0.25;
     recommendedSpongeWidth = 0;
   } else if (lambdaF >= 1.5 || mode !== '2d_barotropic') {
     regime = 'geostrophic_baroclinic';
@@ -443,15 +454,19 @@ export function buildWbbObcPatch(
   const nextSides = { ...scenario.boundaryConditions.sides };
   for (const sKey of sidesToTune) {
     const prev = nextSides[sKey];
+    const sideHasExternalTide =
+      Boolean(prev.externalEta?.enabled) ||
+      Boolean(scenario.tidalForcing?.edges?.includes(sKey));
+    const enableSpongeHere = report.recommendedSpongeEnabled && !sideHasExternalTide;
     nextSides[sKey] = {
       ...prev,
       kind: report.recommendedObcKind === 'closed_freeslip' ? prev.kind : report.recommendedObcKind,
       tangentialRadiation: report.recommendedTangentialRad,
       sponge: {
         ...prev.sponge,
-        enabled: report.recommendedSpongeEnabled,
-        widthCells: report.recommendedSpongeWidth,
-        gamma: report.recommendedSpongeGamma,
+        enabled: enableSpongeHere,
+        widthCells: enableSpongeHere ? report.recommendedSpongeWidth : 0,
+        gamma: enableSpongeHere ? report.recommendedSpongeGamma : 0,
       },
     };
   }

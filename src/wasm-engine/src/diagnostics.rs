@@ -795,18 +795,19 @@ pub fn compute_wbb_obc_telemetry_extended(
 
     // 6. Collar jumps (raw + bathymetry-normalized via Green's law)
     let collar_jump_26 = (w2.rhs - w6.rhs).abs();
-    let collar_r_26 = if w6.rhs.abs() > 1.0e-12 {
+    let r26_floor = (w0.rhs.abs() * 1.0e-3).max(1.0e-10);
+    let collar_r_26 = if w6.rhs.abs() > r26_floor {
         (collar_jump_26 / w6.rhs.abs()).min(10.0)
     } else {
         0.0
     };
-    let one_minus_t_26 = if w6.rhs.abs() > 1.0e-12 {
+    let one_minus_t_26 = if w6.rhs.abs() > r26_floor {
         1.0 - (w2.rhs / w6.rhs)
     } else {
         0.0
     };
     let collar_jump_26_topo = (shoaling_factor_26 * w2.rhs - w6.rhs).abs();
-    let collar_r_26_topo = if w6.rhs.abs() > 1.0e-12 {
+    let collar_r_26_topo = if w6.rhs.abs() > r26_floor {
         (collar_jump_26_topo / w6.rhs.abs()).min(10.0)
     } else {
         0.0
