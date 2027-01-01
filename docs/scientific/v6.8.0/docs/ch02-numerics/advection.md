@@ -136,9 +136,10 @@ Across an east face $x_{i+1/2}$, the exact finite-volume face-averaged flux is i
 3. **`U5-2D` / `MP5-2D` (3-Point Gauss–Legendre, $\xi \in \{-\sqrt{3/20},\, 0,\, +\sqrt{3/20}\}$, $w = (\frac{5}{18}, \frac{4}{9}, \frac{5}{18})$):** Solving the $5\times 5$ cell-average Vandermonde system across 5 transverse rows $(\hat{q}_{-2}, \hat{q}_{-1}, \hat{q}_0, \hat{q}_{+1}, \hat{q}_{+2})$ gives exact rational 5th-order deconvolution weights:
 
     \begin{align}
-    q(0) &= \frac{3}{640}\hat{q}_{-2} - \frac{29}{480}\hat{q}_{-1} + \frac{1067}{960}\hat{q}_0 - \frac{29}{480}\hat{q}_{+1} + \frac{3}{640}\hat{q}_{+2}, \label{eq:u5-2d-mid} \\
+    q(0) &= \frac{3}{640}\hat{q}_{-2} - \frac{29}{480}\hat{q}_{-1} + \frac{1067}{960}\hat{q}_0 \nonumber \\
+         &\quad - \frac{29}{480}\hat{q}_{+1} + \frac{3}{640}\hat{q}_{+2}, \label{eq:u5-2d-mid} \\[4pt]
     q(\pm\sqrt{3/20}) &= \left(-\frac{3}{800}\hat{q}_{-2} + \frac{29}{600}\hat{q}_{-1} + \frac{1093}{1200}\hat{q}_0 + \frac{29}{600}\hat{q}_{+1} - \frac{3}{800}\hat{q}_{+2}\right) \nonumber \\
-    &\quad \pm \sqrt{\frac{3}{20}}\left(\frac{11}{120}\hat{q}_{-2} - \frac{41}{60}\hat{q}_{-1} + \frac{41}{60}\hat{q}_{+1} - \frac{11}{120}\hat{q}_{+2}\right). \label{eq:u5-2d-side}
+         &\quad \pm \sqrt{\frac{3}{20}}\left(\frac{11}{120}\hat{q}_{-2} - \frac{41}{60}\hat{q}_{-1} + \frac{41}{60}\hat{q}_{+1} - \frac{11}{120}\hat{q}_{+2}\right). \label{eq:u5-2d-side}
     \end{align}
 
     In 3D (`U5-3D`), the same deconvolution tensor-products across both $y$ and $z$, requiring $3\times 3 = 9$ Gauss–Legendre points per face and $5\times 5\times 5 = 125$ upwind cells ($150$ bidirectional).
@@ -159,21 +160,19 @@ Upgrading advection alone inside a 2nd-order C-grid SWE solver hits the **weakes
 
 1. **6th-Order 2D Continuity:**
 
-    \begin{equation}
-    \left.\pd{\eta}{t}\right|_{i,j} = -\frac{\bar{M}^x_{i+1/2,j} - \bar{M}^x_{i-1/2,j}}{\Delta x} - \frac{\bar{M}^y_{i,j+1/2} - \bar{M}^y_{i,j-1/2}}{\Delta y}, \qquad
-    H_{i+1/2}^{\mathrm{C6}} = \frac{H_{-2} - 8H_{-1} + 37H_0 + 37H_1 - 8H_2 + H_3}{60},
-    \label{eq:ho2d-cont}
-    \end{equation}
+    \begin{align}
+    \left.\pd{\eta}{t}\right|_{i,j} &= -\frac{\bar{M}^x_{i+1/2,j} - \bar{M}^x_{i-1/2,j}}{\Delta x} - \frac{\bar{M}^y_{i,j+1/2} - \bar{M}^y_{i,j-1/2}}{\Delta y}, \label{eq:ho2d-cont} \\[4pt]
+    H_{i+1/2}^{\mathrm{C6}} &= \frac{H_{-2} - 8H_{-1} + 37H_0 + 37H_1 - 8H_2 + H_3}{60}, \nonumber
+    \end{align}
 
     with $\bar{M}^x = \sum_{g=1}^3 w_g H(\xi_g) u(\xi_g)$ via $\eqref{eq:u5-2d-mid}$–$\eqref{eq:u5-2d-side}$ (exact mass conservation to $10^{-16}$).
 
 2. **6th-Order 2D Pressure Gradient (Exact Lake-at-Rest):**
 
-    \begin{equation}
-    \left.\pd{\eta}{x}\right|_{i+1/2}^{\mathrm{S6}} = \frac{-9\eta_{-2} + 125\eta_{-1} - 2250\eta_0 + 2250\eta_1 - 125\eta_2 + 9\eta_3}{1920\,\Delta x},
-    \qquad \mathrm{PGF}_u = -g\sum_{g=1}^3 w_g\, H(\xi_g)\,\left(\pd{\eta}{x}\right)_{\xi_g}.
-    \label{eq:ho2d-pgf}
-    \end{equation}
+    \begin{align}
+    \left.\pd{\eta}{x}\right|_{i+1/2}^{\mathrm{S6}} &= \frac{-9\eta_{-2} + 125\eta_{-1} - 2250\eta_0 + 2250\eta_1 - 125\eta_2 + 9\eta_3}{1920\,\Delta x}, \label{eq:ho2d-pgf} \\[4pt]
+    \mathrm{PGF}_u &= -g\sum_{g=1}^3 w_g\, H(\xi_g)\,\left(\pd{\eta}{x}\right)_{\xi_g}. \nonumber
+    \end{align}
 
     Because $\sum w_k = 0$ at every cascade level ($O(6), O(4), O(2)$), $\eta = \mathrm{const} \implies \mathrm{PGF} \equiv 0$ to machine precision even around jagged dry islands and variable bathymetry.
 
@@ -191,10 +190,11 @@ Upgrading advection alone inside a 2nd-order C-grid SWE solver hits the **weakes
 5. **Order-Adaptive Dry-Land & Wet/Dry Coastline Cascade:**
    Every face and Coriolis operator dynamically inspects its local wet mask (`mask_t`, `mask_u`, `mask_v`) and cascades cleanly:
 
-    \begin{equation}
-    \mathcal{O}(6)\;[6\times 5\text{ / }6\times 6] \;\longrightarrow\; \mathcal{O}(4)\;[4\times 3\text{ / }4\times 4] \;\longrightarrow\; \mathcal{O}(2)\;[2\times 1\text{ / }2\times 2] \;\longrightarrow\; 0\;\text{(dry face)}.
+    \begin{align}
+    \mathcal{O}(6)\;[6\times 5\text{ / }6\times 6] &\;\longrightarrow\; \mathcal{O}(4)\;[4\times 3\text{ / }4\times 4] \nonumber \\
+    &\;\longrightarrow\; \mathcal{O}(2)\;[2\times 1\text{ / }2\times 2] \;\longrightarrow\; 0\;\text{(dry face)}.
     \label{eq:ho2d-cascade}
-    \end{equation}
+    \end{align}
 
 ### Quantitative Benchmark Summary (Release Rust Engine)
 
