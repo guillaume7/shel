@@ -76,9 +76,10 @@ For Earth global ocean tides (`preset = "earth_m2_tides"`), SHEL includes the ex
 
 $$
 \begin{aligned}
-\Phi_{M_2}(\lambda, \phi, t) &= -g\,(1 + k_2 - h_2)\,A_{M_2}\,R_{\mathrm{ramp}}(t)\,\cos^2\phi\,\cos\!\bigl(2\lambda - \omega_{M_2} t\bigr), \\[6pt]
-A_{M_2} &= 0.242\,334\;\mathrm{m}, \qquad
-\omega_{M_2} = 1.405\,189\times 10^{-4}\;\mathrm{rad\,s^{-1}}\;(T_{M_2} = 12.4206\;\mathrm{h}),
+\Phi_{M_2}(\lambda, \phi, t) &= -g\,(1 + k_2 - h_2)\,A_{M_2}\,R_{\mathrm{ramp}}(t) \\
+&\quad \times \cos^2\phi\,\cos\!\bigl(2\lambda - \omega_{M_2} t\bigr), \\[6pt]
+A_{M_2} &= 0.242\,334\;\mathrm{m}, \\
+\omega_{M_2} &= 1.405\,189\times 10^{-4}\;\mathrm{rad\,s^{-1}}\;(T_{M_2} = 12.4206\;\mathrm{h}),
 \end{aligned}
 $$
 

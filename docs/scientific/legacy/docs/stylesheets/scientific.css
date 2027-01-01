@@ -60,10 +60,13 @@
   margin-top: 0.4rem;
 }
 
-/* Zero-sliders policy: never show horizontal scrollbars on equations */
+/* Zero-sliders & strict column-fit policy: never overflow equations into margins */
 .md-typeset div.arithmatex {
-  overflow: visible;
-  padding: 0.2rem 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: visible;
+  padding: 0.25rem 0;
+  box-sizing: border-box;
 }
 
 .md-typeset span.arithmatex {
@@ -73,16 +76,24 @@
 
 .md-typeset mjx-container {
   overflow: visible !important;
-  max-width: 100%;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box;
 }
 
 .md-typeset mjx-container[display="true"] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
   margin: 0.75em 0 !important;
+  text-align: center;
 }
 
 .md-typeset mjx-container[display="true"] > svg {
-  max-width: 100%;
-  height: auto;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
 }
 
 /* Mode badges in tables and headers */

@@ -13,20 +13,20 @@ Building on SHEL **Track 5** (*Generalized Weiss–Bourguignon–Brezis Identity
 For any horizontal velocity field $\mathbf{u} = (u, v)$ on a wet domain $\Omega \subset \mathbb{R}^2$, the velocity gradient tensor $\nabla\mathbf{u}$ decomposes into four orthogonal kinematic rates:
 
 \begin{align}
-\sigma_n &= \frac{\partial u}{\partial x} - \frac{\partial v}{\partial y} \quad (\text{stretch / normal strain}), \qquad
-\delta = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y} \quad (\text{growth / divergence}), \label{eq:wbb-rates-1} \\
-\sigma_s &= \frac{\partial v}{\partial x} + \frac{\partial u}{\partial y} \quad (\text{shear / tangential strain}), \qquad
-\zeta = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y} \quad (\text{spin / relative vorticity}). \label{eq:wbb-rates-2}
+\sigma_n &= \frac{\partial u}{\partial x} - \frac{\partial v}{\partial y} && (\text{stretch / normal strain}), \label{eq:wbb-rates-1} \\
+\delta   &= \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y} && (\text{growth / divergence}), \nonumber \\
+\sigma_s &= \frac{\partial v}{\partial x} + \frac{\partial u}{\partial y} && (\text{shear / tangential strain}), \label{eq:wbb-rates-2} \\
+\zeta    &= \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y} && (\text{spin / relative vorticity}). \nonumber
 \end{align}
 
 A direct algebraic identity relates the quadratic combination of these four rates to the Jacobian determinant $\det(\nabla\mathbf{u})$:
 
-\begin{equation}
+\begin{align}
 \frac{1}{2}\big(\sigma_n^2 - \delta^2\big) + \frac{1}{2}\big(\sigma_s^2 - \zeta^2\big)
-= -2\left(\frac{\partial u}{\partial x}\frac{\partial v}{\partial y} - \frac{\partial u}{\partial y}\frac{\partial v}{\partial x}\right)
-= \nabla\cdot\Big(v\frac{\partial u}{\partial y} - u\frac{\partial v}{\partial y},\; u\frac{\partial v}{\partial x} - v\frac{\partial u}{\partial x}\Big).
+&= -2\left(\frac{\partial u}{\partial x}\frac{\partial v}{\partial y} - \frac{\partial u}{\partial y}\frac{\partial v}{\partial x}\right) \nonumber \\
+&= \nabla\cdot\Big(v\frac{\partial u}{\partial y} - u\frac{\partial v}{\partial y},\; u\frac{\partial v}{\partial x} - v\frac{\partial u}{\partial x}\Big).
 \label{eq:wbb-div-identity}
-\end{equation}
+\end{align}
 
 Integrating $\eqref{eq:wbb-div-identity}$ over $\Omega$ via Gauss's divergence theorem yields the **Generalized Weiss–Bourguignon–Brezis (WBB) Identity**:
 
@@ -53,10 +53,14 @@ On any rectangular Arakawa C-grid sub-box $\Omega_{i_0:i_1, j_0:j_1} = [i_0, i_1
 where the four symmetric edge 1-forms (implemented in `diagnostics.rs::eval_wbb_box`) are:
 
 \begin{align}
-\mathcal{B}_{\mathrm{East}} &= \sum_{j=j_0+1}^{j_1-1} v_{j,\,i_1-1}\big(u_{j,\,i_1} - u_{j-1,\,i_1}\big) - \sum_{j=j_0}^{j_1-1} u_{j,\,i_1}\big(v_{j+1,\,i_1-1} - v_{j,\,i_1-1}\big), \label{eq:wbb-east} \\
-\mathcal{B}_{\mathrm{West}} &= -\sum_{j=j_0+1}^{j_1-1} v_{j,\,i_0}\big(u_{j,\,i_0} - u_{j-1,\,i_0}\big) + \sum_{j=j_0}^{j_1-1} u_{j,\,i_0}\big(v_{j+1,\,i_0} - v_{j,\,i_0}\big), \label{eq:wbb-west} \\
-\mathcal{B}_{\mathrm{North}} &= \sum_{i=i_0+1}^{i_1-1} u_{j_1-1,\,i}\big(v_{j_1,\,i} - v_{j_1,\,i-1}\big) - \sum_{i=i_0}^{i_1-1} v_{j_1,\,i}\big(u_{j_1-1,\,i+1} - u_{j_1-1,\,i}\big), \label{eq:wbb-north} \\
-\mathcal{B}_{\mathrm{South}} &= -\sum_{i=i_0+1}^{i_1-1} u_{j_0,\,i}\big(v_{j_0,\,i} - v_{j_0,\,i-1}\big) + \sum_{i=i_0}^{i_1-1} v_{j_0,\,i}\big(u_{j_0,\,i+1} - u_{j_0,\,i}\big). \label{eq:wbb-south}
+\mathcal{B}_{\mathrm{East}} &= \sum_{j=j_0+1}^{j_1-1} v_{j,\,i_1-1}\big(u_{j,\,i_1} - u_{j-1,\,i_1}\big) \nonumber \\
+&\quad - \sum_{j=j_0}^{j_1-1} u_{j,\,i_1}\big(v_{j+1,\,i_1-1} - v_{j,\,i_1-1}\big), \label{eq:wbb-east} \\[4pt]
+\mathcal{B}_{\mathrm{West}} &= -\sum_{j=j_0+1}^{j_1-1} v_{j,\,i_0}\big(u_{j,\,i_0} - u_{j-1,\,i_0}\big) \nonumber \\
+&\quad + \sum_{j=j_0}^{j_1-1} u_{j,\,i_0}\big(v_{j+1,\,i_0} - v_{j,\,i_0}\big), \label{eq:wbb-west} \\[4pt]
+\mathcal{B}_{\mathrm{North}} &= \sum_{i=i_0+1}^{i_1-1} u_{j_1-1,\,i}\big(v_{j_1,\,i} - v_{j_1,\,i-1}\big) \nonumber \\
+&\quad - \sum_{i=i_0}^{i_1-1} v_{j_1,\,i}\big(u_{j_1-1,\,i+1} - u_{j_1-1,\,i}\big), \label{eq:wbb-north} \\[4pt]
+\mathcal{B}_{\mathrm{South}} &= -\sum_{i=i_0+1}^{i_1-1} u_{j_0,\,i}\big(v_{j_0,\,i} - v_{j_0,\,i-1}\big) \nonumber \\
+&\quad + \sum_{i=i_0}^{i_1-1} v_{j_0,\,i}\big(u_{j_0,\,i+1} - u_{j_0,\,i}\big). \label{eq:wbb-south}
 \end{align}
 
 In IEEE-754 `f64`, the relative closure error $|\mathrm{LHS} - \mathrm{RHS}| / (\frac{\Delta A}{2}\sum(\sigma_n^2+\delta^2+\sigma_s^2+\zeta^2) + \epsilon) < 10^{-14}$ holds identically for *every* velocity field, regardless of time integrator, nonlinearity, or Coriolis strength.
@@ -65,12 +69,11 @@ In IEEE-754 `f64`, the relative closure error $|\mathrm{LHS} - \mathrm{RHS}| / (
 
 Evaluating $\mathcal{B}(\partial\Omega_k)$ on nested inset sub-boxes $\Omega_k$ ($k \in \{0, 2, 4, 6\}$ cells inset from the outer boundary) produces reference-free reflection diagnostics:
 
-\begin{equation}
-\Delta\mathcal{B}_{2,6} = \big|\mathcal{B}_{k=2} - \mathcal{B}_{k=6}\big|, \qquad
-R_{2,6} = \frac{\Delta\mathcal{B}_{2,6}}{|\mathcal{B}_{k=6}| + \epsilon}, \qquad
-1 - T_{2,6} = 1 - \frac{\mathcal{B}_{k=2}}{\mathcal{B}_{k=6}}.
-\label{eq:wbb-collar}
-\end{equation}
+\begin{align}
+\Delta\mathcal{B}_{2,6} &= \big|\mathcal{B}_{k=2} - \mathcal{B}_{k=6}\big|, \qquad
+R_{2,6} = \frac{\Delta\mathcal{B}_{2,6}}{|\mathcal{B}_{k=6}| + \epsilon}, \label{eq:wbb-collar} \\[4pt]
+1 - T_{2,6} &= 1 - \frac{\mathcal{B}_{k=2}}{\mathcal{B}_{k=6}}. \nonumber
+\end{align}
 
 Per-edge mismatches $|\mathcal{B}_{e,0} - \mathcal{B}_{e,4}|$ ($e \in \{\mathrm{E,W,N,S}\}$) pinpoint exactly which open boundary is reflecting outgoing waves or pinching a grazing rotating eddy.
 
@@ -114,11 +117,10 @@ Over sloping shelves, canyons, or seamounts ($d(x,y) \neq \mathrm{const}$), two 
 
     yields the **topography-corrected collar jump** and reflection ratio:
 
-    \begin{equation}
-    \Delta\mathcal{B}_{2,6}^{\mathrm{topo}} = \big|\,S_{2,6}\,\mathcal{B}_{k=2}^{\mathrm{wet}} - \mathcal{B}_{k=6}^{\mathrm{wet}}\,\big|, \qquad
-    R_{2,6}^{\mathrm{topo}} = \frac{\Delta\mathcal{B}_{2,6}^{\mathrm{topo}}}{|\mathcal{B}_{k=6}^{\mathrm{wet}}| + \epsilon}.
-    \label{eq:wbb-collar-topo}
-    \end{equation}
+    \begin{align}
+    \Delta\mathcal{B}_{2,6}^{\mathrm{topo}} &= \big|\,S_{2,6}\,\mathcal{B}_{k=2}^{\mathrm{wet}} - \mathcal{B}_{k=6}^{\mathrm{wet}}\,\big|, \label{eq:wbb-collar-topo} \\[4pt]
+    R_{2,6}^{\mathrm{topo}} &= \frac{\Delta\mathcal{B}_{2,6}^{\mathrm{topo}}}{|\mathcal{B}_{k=6}^{\mathrm{wet}}| + \epsilon}. \nonumber
+    \end{align}
 
     On flat bathymetry ($\bar{H}_{k=2} = \bar{H}_{k=6}$), $S_{2,6} \equiv 1$ and $\alpha_{\mathrm{topo}} \equiv 0$, recovering the exact Track 5 flat-bottom metric identically.
 
