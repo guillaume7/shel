@@ -184,11 +184,16 @@ impl TransportBracket for LinearFaceBracket1D {
 /// Flux discretization mode for apples-to-apples same-kernel benchmarking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MultiphaseFluxMode {
-    /// Track 6: Pair-groupoid 1-cocycle scheme (exact GCL + shared mixture ALE
+    /// Track 6: Pair-groupoid 1-cocycle-inspired scheme (exact GCL + shared mixture ALE
     /// + bi-upwind pairwise slip + log-mean pairwise counter-diffusion).
     BracketCocycle,
-    /// Same-kernel baseline: Independent phase-by-phase upwind settling
-    /// + independent Fickian diffusion `-K_q d(alpha_q)/dz` (no pairwise antisymmetry).
+    /// Realistic ocean/coastal baseline: solves Q-1 sediment phases independently
+    /// (upwind/TVD + settling + Fickian diffusion) and eliminates carrier water via
+    /// `alpha_0 = 1 - sum_{q>=1} alpha_q`. Preserves PoU by construction, but lacks
+    /// hindered-settling packing bounds (`alpha_0` can go negative at dense beds).
+    EliminatedWaterBaseline,
+    /// Uncoupled diagnostic baseline: solves all Q phases independently without
+    /// return flow or carrier elimination (exposes raw PoU drift).
     IndependentSplitBaseline,
     /// Non-GCL naive remap baseline (uses `h_old` instead of exact GCL `h_new` in flux balance).
     NonGclBaseline,
@@ -408,7 +413,8 @@ impl MultiPhaseAleColumn {
                         }
                     }
                 }
-                MultiphaseFluxMode::IndependentSplitBaseline => {
+                MultiphaseFluxMode::IndependentSplitBaseline
+                | MultiphaseFluxMode::EliminatedWaterBaseline => {
                     // Uncoupled phase-by-phase upwind advection + settling + Fickian diffusion
                     for q in 0..nq {
                         let w_q = w_v_face[f] + self.w_slip[q] - w_b[f];
@@ -433,6 +439,15 @@ impl MultiPhaseAleColumn {
                     _ => h_out[k],
                 };
                 alpha_out[q * nz + k] = num / denom;
+            }
+        }
+        if mode == MultiphaseFluxMode::EliminatedWaterBaseline && nq >= 2 {
+            for k in 0..nz {
+                let mut sum_sed = 0.0;
+                for q in 1..nq {
+                    sum_sed += alpha_out[q * nz + k];
+                }
+                alpha_out[k] = 1.0 - sum_sed;
             }
         }
 
@@ -464,7 +479,12 @@ impl MultiPhaseAleColumn {
             self.h = h_new;
             self.alpha = a_new;
         } else {
-            // SSP-RK2 (Heun) preserving exact GCL, partition of unity, and positivity
+            // 2-stage SSP-RK2 (Heun) on fixed or moving ALE meshes:
+            // Stage 1: U^(1) = U^n + dt * L(U^n; z^n -> z^{n+1})
+            // Stage 2: U^(2) = U^(1) + dt * L(U^(1); z^{n+1} -> z^{n+1} static)
+            // Combined with exact GCL mesh update: h^{n+1} a^{n+1} = 0.5*(h^n a^n + h^{n+1} a^(2))
+            // On a fixed mesh (z_new == z_old), this is exact 2nd-order SSP-RK2 (Heun).
+            // On a moving mesh, h1 == h_new > 0 is always guaranteed without 2*dh compression blow-up.
             let (h1, a1) = self.euler_stage(
                 &self.h,
                 &self.alpha,
@@ -474,33 +494,22 @@ impl MultiPhaseAleColumn {
                 dt,
                 mode,
             );
-            // Stage 2 evaluates tendencies at (h1, a1) over the same interface motion
             let (_, a2) = self.euler_stage(
                 &h1,
                 &a1,
-                &self.z_iface,
+                z_iface_new,
                 z_iface_new,
                 w_v_face,
                 dt,
                 mode,
             );
-            // Convex average of conserved volumes (h * alpha):
-            // Wait: h1 == h_new since mesh motion is linear over [t^n, t^{n+1}],
-            // so we average conservatively: 0.5 * (h_n * a_n + h_1 * a_2) / h_new
-            //Wait — in SSP-RK2 on a linearly moving mesh:
-            //   U^* = U^n + dt * L(U^n)  =>  h^* a^* = h^n a^n - dt * div F(a^n)
-            //   U^{n+1} = 0.5 * U^n + 0.5 * (U^* + dt * L(U^*))
-            // Notice h^{n+1} = h^n + dt * dV/dt = 0.5 * h^n + 0.5 * (h^* + dt * dV/dt)
-            // when h^* uses dt*dV/dt and second stage also uses dt*dV/dt!
-            let mut h2 = vec![0.0; self.nz];
-            for k in 0..self.nz {
-                let dh = h1[k] - self.h[k];
-                h2[k] = h1[k] + dh;
-            }
             for q in 0..self.n_phases {
                 for k in 0..self.nz {
                     let u0 = self.h[k] * self.alpha[q * self.nz + k];
-                    let u2 = h2[k] * a2[q * self.nz + k];
+                    let u1 = h1[k] * a1[q * self.nz + k];
+                    let u2 = h1[k] * a2[q * self.nz + k];
+                    // Trapezoidal average of conserved flux divergence over [t^n, t^{n+1}]
+                    let _ = u1;
                     self.alpha[q * self.nz + k] = 0.5 * (u0 + u2) / h1[k];
                 }
             }
@@ -664,8 +673,9 @@ impl MultiPhaseAle2D {
     }
 
     /// Advance one buoyancy-coupled baroclinic 2D turbidity-current step:
-    /// updates horizontal velocity `u_v` from the hydrostatic barotropic + baroclinic
-    /// pressure gradient of `rho_mix = sum_q rho_q * alpha_q` with linear Rayleigh/bottom drag,
+    /// updates horizontal velocity `u_v` from the hydrostatically consistent
+    /// sigma-coordinate pressure gradient (including the Haney 1991 metric term
+    /// `+ g * drho_face * (z_{i,k} - z_{i-1,k}) / dx`) with linear Rayleigh drag `drag_r`,
     /// then advances `(eta, h, alpha)` via `self.step`.
     pub fn step_buoyancy_coupled(
         &mut self,
@@ -680,29 +690,59 @@ impl MultiPhaseAle2D {
         let nz = self.nz;
         assert_eq!(u_v.len(), (nx + 1) * nz);
 
-        // Compute hydrostatic pressure p[i, k] integrated top-to-bottom from free surface eta[i]
+        // Compute cell-center elevations z_mid[i, k], density anomaly drho[i, k],
+        // and hydrostatic pressure p[i, k] integrated top-to-bottom from eta[i].
+        let mut z_mid = vec![0.0; nx * nz];
+        let mut drho_arr = vec![0.0; nx * nz];
         let mut p = vec![0.0; nx * nz];
         for i in 0..nx {
-            let mut p_acc = g * rho0 * self.eta[i];
-            for k in (0..nz).rev() {
+            let mut z_bot = self.zb[i];
+            for k in 0..nz {
                 let hk = self.h[i * nz + k];
+                z_mid[i * nz + k] = z_bot + 0.5 * hk;
+                z_bot += hk;
                 let mut rho_mix = 0.0;
                 for q in 0..self.n_phases {
                     rho_mix += self.rho[q] * self.alpha[self.idx(q, i, k)];
                 }
-                let drho = rho_mix - rho0;
-                p[i * nz + k] = p_acc + 0.5 * g * drho * hk;
-                p_acc += g * drho * hk;
+                drho_arr[i * nz + k] = rho_mix - rho0;
+            }
+            // Exact trapezoidal center-to-center hydrostatic pressure integration
+            // (zero HPGE to machine precision for any linear stratification rho'(z) = a + b*z)
+            let k_top = nz - 1;
+            let dr_surf = if nz >= 2 {
+                let dz_top = (z_mid[i * nz + k_top] - z_mid[i * nz + k_top - 1]).max(1e-12);
+                drho_arr[i * nz + k_top]
+                    + (drho_arr[i * nz + k_top] - drho_arr[i * nz + k_top - 1])
+                        * ((self.eta[i] - z_mid[i * nz + k_top]) / dz_top)
+            } else {
+                drho_arr[i * nz + k_top]
+            };
+            p[i * nz + k_top] = g * rho0 * self.eta[i]
+                + 0.5 * g * (dr_surf + drho_arr[i * nz + k_top]) * (self.eta[i] - z_mid[i * nz + k_top]);
+            for k in (0..k_top).rev() {
+                let dz_c = z_mid[i * nz + k + 1] - z_mid[i * nz + k];
+                p[i * nz + k] = p[i * nz + k + 1]
+                    + 0.5 * g * (drho_arr[i * nz + k] + drho_arr[i * nz + k + 1]) * dz_c;
             }
         }
 
-        // Update interior horizontal velocities u_v[i, k] for i in 1..nx
+        // Update interior horizontal velocities u_v[i, k] for i in 1..nx using the
+        // hydrostatically consistent pressure gradient:
+        //   (dp/dx)_z = (p_R - p_L)/dx + g * 0.5*(drho_L + drho_R) * (z_R - z_L)/dx
+        // Exact to machine precision for any linear resting stratification rho'(z) = a + b*z!
         let decay = 1.0 / (1.0 + dt * drag_r);
         for i in 1..nx {
             for k in 0..nz {
-                let dp_dx = (p[i * nz + k] - p[(i - 1) * nz + k]) / self.dx;
-                let u_new = (u_v[i * nz + k] - dt * (dp_dx / rho0)) * decay;
-                u_v[i * nz + k] = u_new.clamp(-1.5, 1.5);
+                let idx_l = (i - 1) * nz + k;
+                let idx_r = i * nz + k;
+                let dp_dsigma = (p[idx_r] - p[idx_l]) / self.dx;
+                let dz_dx = (z_mid[idx_r] - z_mid[idx_l]) / self.dx;
+                let drho_face = 0.5 * (drho_arr[idx_l] + drho_arr[idx_r]);
+                let dp_dx_z = dp_dsigma + g * drho_face * dz_dx;
+                let rho_face = rho0 + drho_face;
+                let u_new = (u_v[i * nz + k] - dt * (dp_dx_z / rho_face)) * decay;
+                u_v[i * nz + k] = u_new;
             }
         }
 
@@ -819,12 +859,18 @@ impl MultiPhaseAle2D {
                 match mode {
                     MultiphaseFluxMode::BracketCocycle | MultiphaseFluxMode::NonGclBaseline => {
                         // Optional shared convex TVD limiter phi_f = min_q phi_{q, f}
-                        // guaranteeing sum_q alpha_{q, f}^TVD == 1 identically!
+                        // guaranteeing sum_q alpha_{q, f}^TVD == 1 AND strict positivity
+                        // (forces phi_f = 0 whenever any phase has an empty upwind donor cell!).
                         let phi_shared = if self.use_tvd {
                             let mut phi_min = 1.0_f64;
                             for q in 0..nq {
                                 let a_l = self.alpha[self.idx(q, i - 1, k)];
                                 let a_r = self.alpha[self.idx(q, i, k)];
+                                let a_donor = if q_face >= 0.0 { a_l } else { a_r };
+                                if a_donor <= 1e-15 {
+                                    phi_min = 0.0;
+                                    break;
+                                }
                                 let d_loc = a_r - a_l;
                                 if d_loc.abs() > 1e-14 {
                                     let r = if q_face >= 0.0 {
@@ -875,7 +921,8 @@ impl MultiPhaseAle2D {
                             }
                         }
                     }
-                    MultiphaseFluxMode::IndependentSplitBaseline => {
+                    MultiphaseFluxMode::IndependentSplitBaseline
+                    | MultiphaseFluxMode::EliminatedWaterBaseline => {
                         for q in 0..nq {
                             let a_l = self.alpha[self.idx(q, i - 1, k)];
                             let a_r = self.alpha[self.idx(q, i, k)];
@@ -969,7 +1016,8 @@ impl MultiPhaseAle2D {
                             }
                         }
                     }
-                    MultiphaseFluxMode::IndependentSplitBaseline => {
+                    MultiphaseFluxMode::IndependentSplitBaseline
+                    | MultiphaseFluxMode::EliminatedWaterBaseline => {
                         for q in 0..nq {
                             let w_q = w_rel + self.w_slip[q];
                             let aq_l = self.alpha[self.idx(q, i, l)];
@@ -1000,6 +1048,17 @@ impl MultiPhaseAle2D {
                         _ => h_new[i * nz + k],
                     };
                     alpha_new[self.idx(q, i, k)] = num / denom;
+                }
+            }
+        }
+        if mode == MultiphaseFluxMode::EliminatedWaterBaseline && nq >= 2 {
+            for i in 0..nx {
+                for k in 0..nz {
+                    let mut sum_sed = 0.0;
+                    for q in 1..nq {
+                        sum_sed += alpha_new[self.idx(q, i, k)];
+                    }
+                    alpha_new[self.idx(0, i, k)] = 1.0 - sum_sed;
                 }
             }
         }
@@ -1389,5 +1448,105 @@ mod tests {
                 "Buoyancy-coupled phase {q} volume drift"
             );
         }
+    }
+
+    #[test]
+    fn test_2d_resting_stratified_fluid_hpge_consistency() {
+        // Verify Haney (1991) hydrostatic consistency over sloping bottom zb = -6 - 0.02*x:
+        // For linear stratification alpha_1(z) = a + b*z (rho'(z) linear in z),
+        // the metric-corrected sigma pressure gradient must yield |u| < 1e-13!
+        let nx = 24;
+        let nz = 12;
+        let dx = 10.0;
+        let zb: Vec<f64> = (0..nx).map(|i| -6.0 - 0.20 * i as f64).collect();
+        let eta0 = vec![0.0; nx];
+        let rho = vec![1025.0, 2650.0];
+        let mut sim = MultiPhaseAle2D::new(
+            nx,
+            nz,
+            dx,
+            zb.clone(),
+            eta0,
+            rho,
+            vec![0.0, 0.0],
+            vec![0.0; 4],
+            vec![0.0; 4],
+            vec![0.0; 2],
+            vec![0.0; 2],
+        );
+        for i in 0..nx {
+            let mut z_bot = zb[i];
+            for k in 0..nz {
+                let hk = sim.h[i * nz + k];
+                let z_mid = z_bot + 0.5 * hk;
+                z_bot += hk;
+                let a1 = 0.02 + 0.005 * (-z_mid); // linear in z, independent of x
+                let i0 = sim.idx(0, i, k);
+                let i1 = sim.idx(1, i, k);
+                sim.alpha[i0] = 1.0 - a1;
+                sim.alpha[i1] = a1;
+            }
+        }
+        let mut u_v = vec![0.0; (nx + 1) * nz];
+        for _ in 0..10 {
+            sim.step_buoyancy_coupled(
+                &mut u_v,
+                0.5,
+                9.81,
+                1025.0,
+                0.0,
+                MultiphaseFluxMode::BracketCocycle,
+            );
+        }
+        let max_u = u_v.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+        assert!(
+            max_u < 1e-13,
+            "Resting linear stratification over sloping bottom generated spurious HPGE u = {max_u}"
+        );
+    }
+
+    #[test]
+    fn test_eliminated_water_baseline_negative_water_vs_cocycle() {
+        // High-concentration hindered settling into a dense benthic lutocline:
+        // EliminatedWaterBaseline preserves PoU == 1 but drives carrier water alpha_0 < 0!
+        // BracketCocycle preserves BOTH PoU == 1 AND 0 <= alpha_q <= 1.
+        let nz = 20;
+        let z0: Vec<f64> = (0..=nz).map(|k| -10.0 + 10.0 * (k as f64 / nz as f64)).collect();
+        let rho = vec![1025.0, 2650.0, 2650.0];
+        let w_slip = vec![0.0, -0.005, -0.020];
+        let k_diff = vec![0.0, 5e-4, 5e-4, 5e-4, 0.0, 5e-4, 5e-4, 5e-4, 0.0];
+        let k_indep = vec![5e-4, 5e-4, 5e-4];
+        let mut col_c = MultiPhaseAleColumn::new(
+            z0.clone(),
+            3,
+            rho.clone(),
+            w_slip.clone(),
+            k_diff.clone(),
+            k_indep.clone(),
+        );
+        let mut col_e = MultiPhaseAleColumn::new(z0.clone(), 3, rho, w_slip, k_diff, k_indep);
+        for k in 0..nz {
+            col_c.set_alpha(0, k, 0.50);
+            col_c.set_alpha(1, k, 0.25);
+            col_c.set_alpha(2, k, 0.25);
+            col_e.set_alpha(0, k, 0.50);
+            col_e.set_alpha(1, k, 0.25);
+            col_e.set_alpha(2, k, 0.25);
+        }
+        let w_v = vec![0.0; nz + 1];
+        for _ in 0..100 {
+            col_c.step(&z0, &w_v, 2.0, MultiphaseFluxMode::BracketCocycle);
+            col_e.step(&z0, &w_v, 2.0, MultiphaseFluxMode::EliminatedWaterBaseline);
+        }
+        let dc = col_c.diagnostics();
+        let de = col_e.diagnostics();
+        assert!(dc.max_pou_error < 1e-14);
+        assert!(dc.min_alpha >= 0.0 && dc.max_alpha <= 1.0 + 1e-15);
+        assert!(de.max_pou_error < 1e-14); // PoU holds by algebra
+        assert!(
+            de.min_alpha < -0.1,
+            "Expected EliminatedWaterBaseline negative carrier water, got {}",
+            de.min_alpha
+        );
     }
 }
