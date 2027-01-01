@@ -266,7 +266,17 @@ export function MethodBuilderPanel({
             <select
               value={advScheme}
               disabled={!advEnabled}
-              onChange={(e) => setAdvScheme(e.target.value as AdvectionScheme)}
+              onChange={(e) => {
+                const next = e.target.value as AdvectionScheme;
+                setAdvScheme(next);
+                onInspectStencil({
+                  property: 'momentum_u',
+                  subTerm: 'advection',
+                  topology: 'inner',
+                  boundaryMask: 0,
+                  advectionScheme: next,
+                });
+              }}
               className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200 disabled:opacity-40"
             >
               <option value="centered_flux_matlab">Centered Flux (SHEL)</option>
@@ -287,6 +297,7 @@ export function MethodBuilderPanel({
                   subTerm: 'advection',
                   topology: 'inner',
                   boundaryMask: 0,
+                  advectionScheme: advScheme,
                 })
               }
               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
