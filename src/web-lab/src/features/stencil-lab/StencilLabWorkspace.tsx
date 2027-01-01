@@ -47,7 +47,7 @@ const SUBTERM_LABELS: Record<StencilSubTerm, string> = {
   pressure_gradient: 'Pressure Gradient',
   advection: 'Flux Advection',
   viscosity: 'H_old Viscosity',
-  coriolis: '4-Pt Coriolis',
+  coriolis: 'Coriolis (Cor2/4/6)',
   forcings: 'Wind & Bottom Drag',
   upwind_advection: 'Upwind Advection',
   diffusion: 'Diffusive Flux',
@@ -91,6 +91,7 @@ export function StencilLabWorkspace({
     wallSlip: initialPreset?.wallSlip ?? 'noslip',
     openBcScheme: initialPreset?.openBcScheme ?? 'radiative',
     advectionScheme: scenario.physics.advection.scheme ?? 'centered_flux_matlab',
+    coriolisOrder: 2,
   }));
 
   const [labMode, setLabMode] = useState<'2d' | '3d'>('2d');
@@ -145,6 +146,7 @@ export function StencilLabWorkspace({
         wallSlip: patch.wallSlip ?? prev.wallSlip,
         openBcScheme: patch.openBcScheme ?? prev.openBcScheme,
         advectionScheme: patch.advectionScheme ?? prev.advectionScheme,
+        coriolisOrder: patch.coriolisOrder ?? prev.coriolisOrder,
       };
     });
     setHoveredId(null);
@@ -348,6 +350,33 @@ export function StencilLabWorkspace({
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {/* Kronecker Coriolis Order Selector (Cor2 2×2, Cor4 4×4, Cor6 6×6) */}
+          {(query.property === 'momentum_u' || query.property === 'momentum_v') && (
+            <div
+              data-shel-handle="stencil.coriolis-order"
+              className="flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-0.5"
+            >
+              <span className="px-1.5 text-[10px] font-semibold text-amber-300">Coriolis:</span>
+              {([2, 4, 6] as const).map((ord) => {
+                const active = query.subTerm === 'coriolis' && (query.coriolisOrder ?? 2) === ord;
+                return (
+                  <button
+                    key={ord}
+                    type="button"
+                    onClick={() => updateQuery({ subTerm: 'coriolis', coriolisOrder: ord })}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                        : 'text-amber-200 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    Cor{ord} ({ord}×{ord})
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
