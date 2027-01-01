@@ -26,6 +26,7 @@ pub mod ic;
 pub mod live_perturb;
 pub mod momentum;
 pub mod multi_tracer;
+pub mod multiphase_bracket;
 pub mod obc;
 pub mod planetary;
 pub mod rhs_diagnostics;
