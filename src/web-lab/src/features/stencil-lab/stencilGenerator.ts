@@ -1,5 +1,6 @@
 import {
   BOUNDARY_BIT,
+  type AdvectionScheme,
   type BoundarySegment,
   type EvaluatedStencil,
   type OpenBcScheme,
@@ -1994,13 +1995,353 @@ function buildTracerStencil(query: StencilQuery, decoded: DecodedBoundaryMask): 
   };
 }
 
+// ============================================================================
+// 5. HIGH-ORDER 1D & FULL 2D ADVECTION STENCIL BUILDER (U1–U5 / U1-2D–U5-2D)
+// ============================================================================
+const ADV_SCHEME_META: Record<
+  Exclude<AdvectionScheme, 'centered_flux_matlab'>,
+  {
+    name: string;
+    shortBadge: string;
+    is2d: boolean;
+    radius: number;
+    quadrature: string;
+    weightsLatex: string;
+    formulaLatex: (sym: string) => string;
+    pseudocode: (sym: string) => string;
+    secretNote: string;
+  }
+> = {
+  upwind_first: {
+    name: '1st-Order Upwind (1D)',
+    shortBadge: 'U1-1D · 3×3',
+    is2d: false,
+    radius: 1,
+    quadrature: '1-pt midpoint',
+    weightsLatex: String.raw`w^{(1)} = (1)`,
+    formulaLatex: (sym) =>
+      String.raw`F_{i+\frac{1}{2},j} = u^+_{i+\frac{1}{2},j}\,${sym}_{i,j} + u^-_{i+\frac{1}{2},j}\,${sym}_{i+1,j}, \qquad \mathrm{Adv}(${sym})_{i,j} = -\frac{F_{i+\frac{1}{2},j} - F_{i-\frac{1}{2},j}}{\Delta x} - \frac{G_{i,j+\frac{1}{2}} - G_{i,j-\frac{1}{2}}}{\Delta y}`,
+    pseudocode: (sym) =>
+      `// advection.rs — 1st-Order Donor-Cell Upwind (1D cross)\nF_e = max(u_e, 0)*${sym}[j,i] + min(u_e, 0)*${sym}[j,i+1];\nG_n = max(v_n, 0)*${sym}[j,i] + min(v_n, 0)*${sym}[j+1,i];`,
+    secretNote:
+      'Monotone and TVD with zero dispersion overshoot, but introduces strong numerical diffusivity D_num = 0.5*|u|*dx*(1 - CFL).',
+  },
+  muscl: {
+    name: '2nd-Order MUSCL-TVD (1D)',
+    shortBadge: 'MUSCL-1D · 5×5',
+    is2d: false,
+    radius: 2,
+    quadrature: '1-pt midpoint',
+    weightsLatex: String.raw`\phi^L_{i+\frac{1}{2}} = \phi_i + \tfrac{1}{2}\psi(r_i)(\phi_{i+1}-\phi_i)`,
+    formulaLatex: (sym) =>
+      String.raw`${sym}^L_{i+\frac{1}{2},j} = ${sym}_{i,j} + \frac{1}{2}\operatorname{minmod}\!\left(${sym}_{i,j}-${sym}_{i-1,j},\;${sym}_{i+1,j}-${sym}_{i,j}\right), \qquad F_{i+\frac{1}{2},j} = u^+_{i+\frac{1}{2},j}${sym}^L_{i+\frac{1}{2},j} + u^-_{i+\frac{1}{2},j}${sym}^R_{i+\frac{1}{2},j}`,
+    pseudocode: (sym) =>
+      `// advection.rs — 1D MUSCL-TVD (minmod slope limiter, 4-point normal support)\nsx = minmod(${sym}[j,i] - ${sym}[j,i-1], ${sym}[j,i+1] - ${sym}[j,i]);\nphi_L = ${sym}[j,i] + 0.5 * sx;`,
+    secretNote:
+      '1D dimension-by-dimension MUSCL-TVD uses a 4-point normal stencil per axis (5×5 adaptive cross) and drops to 1st-order upwind next to dry/land cells.',
+  },
+  beckers_u3: {
+    name: '3rd-Order Beckers U3 (1D)',
+    shortBadge: 'U3-1D · 5×5',
+    is2d: false,
+    radius: 2,
+    quadrature: '1-pt midpoint',
+    weightsLatex: String.raw`\mathbf{w}^{(3)} = \tfrac{1}{6}(-1,\;5,\;2)`,
+    formulaLatex: (sym) =>
+      String.raw`${sym}^{\mathrm{U3}}_{i+\frac{1}{2},j} = \frac{-1\,${sym}_{i-1,j} + 5\,${sym}_{i,j} + 2\,${sym}_{i+1,j}}{6} \;\; (u > 0), \qquad \mathrm{Adv}(${sym}) = -\nabla_x F^{\mathrm{U3}} - \nabla_y G^{\mathrm{U3}}`,
+    pseudocode: (sym) =>
+      `// advection.rs — 1D Beckers Vandermonde U3 (3-pt upwind per face, 5×5 cross)\nphi_e = (-${sym}[j,i-1] + 5*${sym}[j,i] + 2*${sym}[j,i+1]) / 6.0; // u_e >= 0`,
+    secretNote:
+      'Dimension-by-dimension 3rd-order Vandermonde upwind (5-point cross along x and y). Automatically falls back to MUSCL/U1 when a stencil cell hits land or dry shore.',
+  },
+  beckers_u5: {
+    name: '5th-Order Beckers U5 (1D)',
+    shortBadge: 'U5-1D · 7×7',
+    is2d: false,
+    radius: 3,
+    quadrature: '1-pt midpoint',
+    weightsLatex: String.raw`\mathbf{w}^{(5)} = \tfrac{1}{60}(2,\;-13,\;47,\;27,\;-3)`,
+    formulaLatex: (sym) =>
+      String.raw`${sym}^{\mathrm{U5}}_{i+\frac{1}{2},j} = \frac{2\,${sym}_{i-2,j} - 13\,${sym}_{i-1,j} + 47\,${sym}_{i,j} + 27\,${sym}_{i+1,j} - 3\,${sym}_{i+2,j}}{60} \;\; (u > 0)`,
+    pseudocode: (sym) =>
+      `// advection.rs — 1D Beckers Vandermonde U5 (5-pt upwind per face, 7×7 cross)\nphi_e = (2*${sym}[j,i-2] - 13*${sym}[j,i-1] + 47*${sym}[j,i] + 27*${sym}[j,i+1] - 3*${sym}[j,i+2]) / 60.0;`,
+    secretNote:
+      'Dimension-by-dimension 5th-order Vandermonde upwind (11-point cross in 7×7 adaptive grid). Compare directly against full 25-point U5-2D!',
+  },
+  u1_2d: {
+    name: 'U1-2D Corner-Transport Upwind (CTU)',
+    shortBadge: 'U1-2D · 3×3',
+    is2d: true,
+    radius: 1,
+    quadrature: 'Colella CTU corner flux',
+    weightsLatex: String.raw`\mathbf{w}_{\mathrm{CTU}} = (1 - \tfrac{1}{2}|C_y|,\;\tfrac{1}{2}|C_y|)`,
+    formulaLatex: (sym) =>
+      String.raw`F^{\mathrm{CTU}}_{i+\frac{1}{2},j} = u_{i+\frac{1}{2},j}\!\left[${sym}_{i,j} - \frac{\Delta t}{2\Delta y}\!\left(v^+\,(${sym}_{i,j}-${sym}_{i,j-1}) + v^-\,(${sym}_{i,j+1}-${sym}_{i,j})\right)\right]`,
+    pseudocode: (sym) =>
+      `// advection_2d.rs::advect_u1_2d — Colella Corner-Transport Upwind (full 3×3 box)\n// Includes diagonal corner donors (i±1, j±1) for oblique Courant transport\nphi_e = ${sym}[j,i] - 0.5*(dt/dy)*(max(v,0)*(${sym}[j,i]-${sym}[j-1,i]) + min(v,0)*(${sym}[j+1,i]-${sym}[j,i]));`,
+    secretNote:
+      'Full 2D Colella Corner-Transport Upwind (CTU) couples diagonal neighbors (i±1, j±1), eliminating 1D splitting instability for diagonal flows up to CFL = 1.',
+  },
+  muscl_2d: {
+    name: 'MUSCL-2D Bilinear + 2-pt Gauss–Legendre',
+    shortBadge: 'MUSCL-2D · 5×5',
+    is2d: true,
+    radius: 2,
+    quadrature: '2-pt GL (ξ = ±1/√12)',
+    weightsLatex: String.raw`F = \tfrac{1}{2}\sum_{q=\pm 1} u(\xi_q)\,\big(\phi_i + \tfrac{1}{2}s_x + \xi_q s_y\big)`,
+    formulaLatex: (sym) =>
+      String.raw`F^{\mathrm{M2D}}_{i+\frac{1}{2},j} = \frac{1}{2}\sum_{q\in\{-1,+1\}} u_{i+\frac{1}{2},j+\xi_q}\!\left(${sym}_{i,j} + \frac{1}{2}s_x + \xi_q s_y\right), \qquad \xi_q = \pm\frac{1}{2\sqrt{3}}`,
+    pseudocode: (sym) =>
+      `// advection_2d.rs::advect_muscl_2d — 2D Bilinear MUSCL + 2-pt Gauss-Legendre\n// Reconstructs both normal slope s_x and transverse slope s_y at GL2 face points\nfor xi in [-0.288675, +0.288675] { F_e += 0.5 * u(xi) * (${sym}[j,i] + 0.5*sx + xi*sy); }`,
+    secretNote:
+      'Full 2D bilinear MUSCL integrates fluxes at 2 Gauss–Legendre transverse points per face, preserving oblique fronts with dramatically lower cross-grid diffusion than 1D MUSCL.',
+  },
+  u3_2d: {
+    name: 'U3-2D Full 3×3 Tensor-Product + 2-pt GL',
+    shortBadge: 'U3-2D · 5×5 (9-pt face)',
+    is2d: true,
+    radius: 2,
+    quadrature: '2-pt GL (ξ = ±1/√12)',
+    weightsLatex: String.raw`\mathbf{w}^{(3)}_x \otimes \mathbf{w}^{(3)}_y(\xi_q)`,
+    formulaLatex: (sym) =>
+      String.raw`F^{\mathrm{U3\text{-}2D}}_{i+\frac{1}{2},j} = \sum_{q=1}^{2}\frac{1}{2}\,u_{i+\frac{1}{2},j+\xi_q}\sum_{r=-1}^{1}\sum_{s=-1}^{1} w^{(3)}_{x,r}\,w^{(3)}_{y,s}(\xi_q)\,${sym}_{i+r,j+s}, \qquad \mathbf{w}^{(3)}_x = \tfrac{1}{6}(-1,5,2)`,
+    pseudocode: (sym) =>
+      `// advection_2d.rs::advect_u3_2d — Full 2D 3×3 Tensor-Product + 2-pt Gauss-Legendre\n// 9-point face stencil (r,s in -1..+1) -> 5×5 adaptive cell neighborhood\nfor (q, xi) in GL2 { phi_q = sum_{r,s=-1..1} wx3[r] * wy3(xi)[s] * ${sym}[j+s, i+r]; F_e += 0.5*u_q*phi_q; }`,
+    secretNote:
+      'Full 2D 3rd-order tensor-product finite-volume advection (9 active nodes per face, 5×5 adaptive grid). Automatically downgrades to MUSCL-2D/U1-2D adjacent to land or dry cells.',
+  },
+  u5_2d: {
+    name: 'U5-2D Full 5×5 Tensor-Product + 3-pt GL',
+    shortBadge: 'U5-2D · 7×7 (25-pt face)',
+    is2d: true,
+    radius: 3,
+    quadrature: '3-pt GL (w = 5/18, 8/18, 5/18)',
+    weightsLatex: String.raw`\mathbf{w}^{(5)}_x \otimes \mathbf{w}^{(5)}_y(\xi_q)`,
+    formulaLatex: (sym) =>
+      String.raw`F^{\mathrm{U5\text{-}2D}}_{i+\frac{1}{2},j} = \sum_{q=1}^{3} w^{\mathrm{GL3}}_q\,u_{i+\frac{1}{2},j+\xi_q}\sum_{r=-2}^{2}\sum_{s=-2}^{2} w^{(5)}_{x,r}\,w^{(5)}_{y,s}(\xi_q)\,${sym}_{i+r,j+s}, \qquad \mathbf{w}^{(5)}_x = \tfrac{1}{60}(2,-13,47,27,-3),\; w^{\mathrm{GL3}} = \big(\tfrac{5}{18},\tfrac{8}{18},\tfrac{5}{18}\big)`,
+    pseudocode: (sym) =>
+      `// advection_2d.rs::advect_u5_2d — Full 2D 5×5 Tensor-Product + 3-pt Gauss-Legendre\n// 25-point face stencil (r,s in -2..+2) -> 7×7 adaptive cell neighborhood\n// Dry/land cascade: U5-2D (5×5) -> U3-2D (3×3) -> MUSCL-2D -> U1-2D (CTU)\nfor (w_q, xi_q) in [(5/18,-sqrt(3/5)/2), (8/18,0), (5/18,+sqrt(3/5)/2)] {\n  phi_q = sum_{r,s=-2..2} wx5[r] * wy5(xi_q)[s] * ${sym}[j+s, i+r];\n  F_e += w_q * u(xi_q) * phi_q;\n}`,
+    secretNote:
+      'True multidimensional 5th-order finite-volume advection: 25-point (5×5) tensor-product polynomial integrated with 3-point Gauss–Legendre face quadrature (exact to degree 5). On coastal/dry-wet masks, cells outside the wet ocean are masked (×) and SHEL cascades smoothly U5-2D → U3-2D → MUSCL-2D → U1-2D.',
+  },
+};
+
+function buildHighOrderAdvectionStencil(
+  query: StencilQuery,
+  decoded: DecodedBoundaryMask,
+  scheme: Exclude<AdvectionScheme, 'centered_flux_matlab'>,
+): EvaluatedStencil {
+  const meta = ADV_SCHEME_META[scheme];
+  const isTracer = query.property === 'tracer';
+  const isV = query.property === 'momentum_v';
+  const sym = isTracer ? 'C' : isV ? 'v' : 'u';
+  const gridKind: 'T' | 'U' | 'V' = isTracer ? 'T' : isV ? 'V' : 'U';
+  const boundarySegments = buildBoundarySegments(
+    decoded,
+    query.topology,
+    query.wallSlip,
+    query.openBcScheme,
+  );
+
+  const targetNode: StencilNodeRef = {
+    id: `target-ho-${sym}`,
+    grid: gridKind,
+    dx: 0,
+    dy: 0,
+    symbol: sym,
+    indexLabel: '(i, j)',
+    timeLevel: 'n+1',
+  };
+
+  const isCellMasked = (ci: number, cj: number): boolean => {
+    if (query.topology === 'inner') return false;
+    if (ci >= 1 && decoded.east) return true;
+    if (ci <= -1 && decoded.west) return true;
+    if (cj >= 1 && decoded.north) return true;
+    if (cj <= -1 && decoded.south) return true;
+    return false;
+  };
+
+  const fmtOffset = (axis: 'i' | 'j', off: number) =>
+    off === 0 ? axis : off > 0 ? `${axis}+${off}` : `${axis}${off}`;
+
+  const contributors: StencilContributor[] = [];
+  const halfSpan = meta.is2d
+    ? scheme === 'u5_2d'
+      ? 2
+      : scheme === 'u1_2d'
+        ? 1
+        : 1
+    : meta.radius;
+
+  // For full 2D schemes, populate the full 2D tensor-product block (e.g. 5x5 = 25 pts for U5-2D, 3x3 = 9 pts for U3-2D/U1-2D, plus ±2 axes for MUSCL-2D)
+  const coords: Array<[number, number, string]> = [];
+  if (meta.is2d) {
+    if (scheme === 'u5_2d') {
+      for (let dj = -2; dj <= 2; dj++) {
+        for (let di = -2; di <= 2; di++) {
+          const role =
+            di === 0 && dj === 0
+              ? 'Center Donor Cell'
+              : di === 0 || dj === 0
+                ? 'Axial 5th-Order Node'
+                : '2D Tensor-Product Cross Node';
+          coords.push([di, dj, role]);
+        }
+      }
+      // Show outer ±3 halo reach for the +1/2 / -1/2 face pair
+      coords.push([3, 0, 'East Face +1/2 Upwind Reach']);
+      coords.push([-3, 0, 'West Face -1/2 Upwind Reach']);
+      coords.push([0, 3, 'North Face +1/2 Upwind Reach']);
+      coords.push([0, -3, 'South Face -1/2 Upwind Reach']);
+    } else if (scheme === 'u3_2d' || scheme === 'muscl_2d') {
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const role =
+            di === 0 && dj === 0
+              ? 'Center Donor Cell'
+              : di === 0 || dj === 0
+                ? 'Axial 3rd-Order / Slope Node'
+                : '2D Cross-Derivative Node';
+          coords.push([di, dj, role]);
+        }
+      }
+      coords.push([2, 0, 'East Face Support']);
+      coords.push([-2, 0, 'West Face Support']);
+      coords.push([0, 2, 'North Face Support']);
+      coords.push([0, -2, 'South Face Support']);
+    } else {
+      // u1_2d (CTU 3x3 full corner-transport box)
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const role =
+            di === 0 && dj === 0
+              ? 'Center Donor Cell'
+              : di === 0 || dj === 0
+                ? 'Normal Upwind Donor'
+                : 'CTU Diagonal Corner Donor';
+          coords.push([di, dj, role]);
+        }
+      }
+    }
+  } else {
+    // 1D dimension-by-dimension cross along x and y axes
+    coords.push([0, 0, 'Center Cell']);
+    for (let k = 1; k <= halfSpan; k++) {
+      coords.push([k, 0, `1D X-Axis (+${k})`]);
+      coords.push([-k, 0, `1D X-Axis (-${k})`]);
+      coords.push([0, k, `1D Y-Axis (+${k})`]);
+      coords.push([0, -k, `1D Y-Axis (-${k})`]);
+    }
+  }
+
+  for (const [di, dj, role] of coords) {
+    const masked = isCellMasked(di, dj);
+    contributors.push({
+      id: `ho-${scheme}-${di}-${dj}`,
+      grid: gridKind,
+      dx: di,
+      dy: dj,
+      symbol: sym,
+      indexLabel: `(${fmtOffset('i', di)}, ${fmtOffset('j', dj)})`,
+      timeLevel: 'n',
+      role,
+      sign: di === 0 && dj === 0 ? 1 : di + dj >= 0 ? 1 : -1,
+      weightFormula: meta.weightsLatex,
+      active: !masked,
+      maskFactor: masked
+        ? query.topology === 'closed'
+          ? 'Land masked -> order fallback'
+          : query.topology === 'dry_wet'
+            ? 'Dry cell -> order fallback'
+            : 'Open boundary -> 1-sided fallback'
+        : undefined,
+      explanation: `${meta.name} (${meta.quadrature}) node at (${fmtOffset('i', di)}, ${fmtOffset('j', dj)}).${masked ? ' Masked by boundary topology; SHEL automatically cascades to lower-order wet stencil.' : ''}`,
+    });
+  }
+
+  const arrows: StencilArrow[] = [
+    {
+      id: `arrow-ho-e`,
+      fromDx: 0.5,
+      fromDy: 0,
+      toDx: 0,
+      toDy: 0,
+      label: `F_e (${meta.is2d ? '2D GL' : '1D'})`,
+      active: !isCellMasked(1, 0),
+      kind: 'flux',
+    },
+    {
+      id: `arrow-ho-w`,
+      fromDx: -0.5,
+      fromDy: 0,
+      toDx: 0,
+      toDy: 0,
+      label: `F_w (${meta.is2d ? '2D GL' : '1D'})`,
+      active: !isCellMasked(-1, 0),
+      kind: 'flux',
+    },
+    {
+      id: `arrow-ho-n`,
+      fromDx: 0,
+      fromDy: 0.5,
+      toDx: 0,
+      toDy: 0,
+      label: `G_n (${meta.is2d ? '2D GL' : '1D'})`,
+      active: !isCellMasked(0, 1),
+      kind: 'flux',
+    },
+    {
+      id: `arrow-ho-s`,
+      fromDx: 0,
+      fromDy: -0.5,
+      toDx: 0,
+      toDy: 0,
+      label: `G_s (${meta.is2d ? '2D GL' : '1D'})`,
+      active: !isCellMasked(0, -1),
+      kind: 'flux',
+    },
+  ];
+
+  const activeCount = contributors.filter((c) => c.active).length;
+
+  return {
+    query,
+    title: `${meta.name} — ${sym.toUpperCase()} (${query.topology === 'inner' ? 'Interior' : `${query.topology} ${decoded.shortLabel}`})`,
+    topologySummary: `${meta.shortBadge} · ${meta.quadrature} · ${activeCount}/${contributors.length} active stencil nodes`,
+    targetNode,
+    contributors,
+    arrows,
+    boundarySegments,
+    latexFormula: meta.formulaLatex(sym),
+    pseudocode: meta.pseudocode(sym),
+    secretRecipeNote: meta.secretNote,
+    lexiconIds: dedupeStrings([
+      'algo-flux-advection',
+      'algo-cgrid',
+      meta.is2d ? 'algo-multidim-fv-2d-3d' : 'algo-beckers-vandermonde',
+    ]),
+  };
+}
+
 /**
  * Deterministic 2D Arakawa C-Grid stencil specification generator.
- * Covers ALL 4 properties × (1 inner + 15 closed × 2 slip + 15 open × 5 OBC + 15 dry-wet) = 484+ combinations.
+ * Covers ALL 4 properties × (1 inner + 15 closed × 2 slip + 15 open × 5 OBC + 15 dry-wet) = 484+ combinations,
+ * plus adaptive 1D & full 2D high-order advection stencils (U1–U5 and U1-2D–U5-2D).
  */
 export function buildStencilSpec(rawQuery: StencilQuery): EvaluatedStencil {
   const query = normalizeQuery(rawQuery);
   const decoded = decodeBoundaryMask(query.boundaryMask);
+
+  const scheme = query.advectionScheme;
+  if (
+    scheme &&
+    scheme !== 'centered_flux_matlab' &&
+    query.property !== 'waterlevel_continuity' &&
+    (query.subTerm === 'advection' || query.subTerm === 'upwind_advection' || query.subTerm === 'full')
+  ) {
+    return buildHighOrderAdvectionStencil(query, decoded, scheme);
+  }
 
   switch (query.property) {
     case 'waterlevel_continuity':

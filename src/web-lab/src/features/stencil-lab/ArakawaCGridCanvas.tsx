@@ -17,16 +17,9 @@ export interface ArakawaCGridCanvasProps {
   onSelectChange: (id: string | null) => void;
 }
 
-const CELL_SIZE = 128;
+const BASE_CELL_SIZE = 128;
 const ORIGIN_X = 270;
 const ORIGIN_Y = 230;
-
-function toSvg(dx: number, dy: number): { x: number; y: number } {
-  return {
-    x: ORIGIN_X + dx * CELL_SIZE,
-    y: ORIGIN_Y - dy * CELL_SIZE,
-  };
-}
 
 const GRID_COLOR: Record<StaggerGridKind, { fill: string; stroke: string; text: string }> = {
   T: { fill: '#06b6d4', stroke: '#67e8f9', text: '#ecfeff' },
@@ -121,6 +114,36 @@ export function ArakawaCGridCanvas({
     [stencil.query.boundaryMask],
   );
 
+  // Adaptive grid half-extent (radius 1 -> 3x3, radius 2 -> 5x5, radius 3 -> 7x7)
+  const gridRadius = useMemo(() => {
+    let maxCoord = 1;
+    for (const c of stencil.contributors) {
+      maxCoord = Math.max(maxCoord, Math.ceil(Math.abs(c.dx)), Math.ceil(Math.abs(c.dy)));
+    }
+    for (const a of stencil.arrows) {
+      maxCoord = Math.max(
+        maxCoord,
+        Math.ceil(Math.abs(a.fromDx)),
+        Math.ceil(Math.abs(a.fromDy)),
+        Math.ceil(Math.abs(a.toDx)),
+        Math.ceil(Math.abs(a.toDy)),
+      );
+    }
+    return Math.min(4, Math.max(1, maxCoord));
+  }, [stencil.contributors, stencil.arrows]);
+
+  const gridSpan = 2 * gridRadius + 1;
+  const cellSize = gridRadius === 1 ? BASE_CELL_SIZE : Math.floor(388 / gridSpan);
+  const scale = cellSize / BASE_CELL_SIZE;
+  const gridIndices = useMemo(
+    () => Array.from({ length: gridSpan }, (_, idx) => idx - gridRadius),
+    [gridSpan, gridRadius],
+  );
+  const toSvg = (dx: number, dy: number): { x: number; y: number } => ({
+    x: ORIGIN_X + dx * cellSize,
+    y: ORIGIN_Y - dy * cellSize,
+  });
+
   // Deduplicate co-located contributors slightly so stacked nodes remain readable & clickable
   const positionedContributors = useMemo(() => {
     const coordCount = new Map<string, number>();
@@ -128,13 +151,16 @@ export function ArakawaCGridCanvas({
       const key = `${c.dx.toFixed(2)},${c.dy.toFixed(2)}`;
       const seen = coordCount.get(key) ?? 0;
       coordCount.set(key, seen + 1);
-      const base = toSvg(c.dx, c.dy);
+      const base = {
+        x: ORIGIN_X + c.dx * cellSize,
+        y: ORIGIN_Y - c.dy * cellSize,
+      };
       // Small deterministic radial offset if two contributors share exact coordinate (e.g. η and H on (0,0))
-      const offsetX = seen === 0 ? 0 : seen % 2 === 1 ? -22 : 22;
-      const offsetY = seen === 0 ? 0 : -18;
+      const offsetX = seen === 0 ? 0 : (seen % 2 === 1 ? -22 : 22) * scale;
+      const offsetY = seen === 0 ? 0 : -18 * scale;
       return { contributor: c, x: base.x + offsetX, y: base.y + offsetY };
     });
-  }, [stencil.contributors]);
+  }, [stencil.contributors, cellSize, scale]);
 
   const activeFocusId = hoveredId ?? selectedId;
 
@@ -150,13 +176,13 @@ export function ArakawaCGridCanvas({
 
   const targetSvg = toSvg(stencil.targetNode.dx, stencil.targetNode.dy);
 
-  // Determine which of the 3x3 cells are shaded as land (closed) or dry (dry_wet)
+  // Determine which cells in the adaptive neighborhood are shaded as land (closed) or dry (dry_wet)
   const cellDecor = (ci: number, cj: number): 'water' | 'land' | 'dry' | 'open_ext' => {
     if (stencil.query.topology === 'inner') return 'water';
-    const isEastSide = ci === 1 && decoded.east;
-    const isWestSide = ci === -1 && decoded.west;
-    const isNorthSide = cj === 1 && decoded.north;
-    const isSouthSide = cj === -1 && decoded.south;
+    const isEastSide = ci >= 1 && decoded.east;
+    const isWestSide = ci <= -1 && decoded.west;
+    const isNorthSide = cj >= 1 && decoded.north;
+    const isSouthSide = cj <= -1 && decoded.south;
     if (isEastSide || isWestSide || isNorthSide || isSouthSide) {
       if (stencil.query.topology === 'closed') return 'land';
       if (stencil.query.topology === 'dry_wet') return 'dry';
@@ -170,7 +196,7 @@ export function ArakawaCGridCanvas({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-xs font-semibold tracking-wider text-slate-200 uppercase">
-            2D Arakawa C-Grid Stencil Diagram (3×3 Cell Neighborhood)
+            2D Arakawa C-Grid Stencil Diagram ({gridSpan}×{gridSpan} Adaptive Cell Neighborhood)
           </h3>
           <p className="text-[11px] text-slate-400">{stencil.topologySummary}</p>
         </div>
@@ -243,12 +269,12 @@ export function ArakawaCGridCanvas({
             </marker>
           </defs>
 
-          {/* 3x3 C-grid cells */}
-          {[-1, 0, 1].map((cj) =>
-            [-1, 0, 1].map((ci) => {
+          {/* Adaptive C-grid cells (3x3, 5x5, or 7x7) */}
+          {gridIndices.map((cj) =>
+            gridIndices.map((ci) => {
               const center = toSvg(ci, cj);
-              const x0 = center.x - CELL_SIZE / 2;
-              const y0 = center.y - CELL_SIZE / 2;
+              const x0 = center.x - cellSize / 2;
+              const y0 = center.y - cellSize / 2;
               const decor = cellDecor(ci, cj);
               const fill =
                 decor === 'land'
@@ -261,58 +287,60 @@ export function ArakawaCGridCanvas({
                         ? '#0f172a'
                         : '#0b1120';
 
-              const coordText = `(${ci === 0 ? 'i' : ci > 0 ? 'i+1' : 'i-1'}, ${cj === 0 ? 'j' : cj > 0 ? 'j+1' : 'j-1'})`;
+              const fmtIdx = (axis: 'i' | 'j', off: number) =>
+                off === 0 ? axis : off > 0 ? `${axis}+${off}` : `${axis}${off}`;
+              const coordText = `(${fmtIdx('i', ci)},${fmtIdx('j', cj)})`;
 
               return (
                 <g key={`cell-${ci}-${cj}`}>
                   <rect
                     x={x0}
                     y={y0}
-                    width={CELL_SIZE}
-                    height={CELL_SIZE}
+                    width={cellSize}
+                    height={cellSize}
                     fill={fill}
                     stroke={ci === 0 && cj === 0 ? '#334155' : '#1e293b'}
                     strokeWidth={ci === 0 && cj === 0 ? 1.8 : 1}
                   />
                   <text
-                    x={x0 + 8}
-                    y={y0 + 16}
-                    fontSize="10"
+                    x={x0 + (gridRadius >= 3 ? 3 : 7)}
+                    y={y0 + (gridRadius >= 3 ? 11 : 15)}
+                    fontSize={gridRadius >= 3 ? '7.5' : gridRadius === 2 ? '8.5' : '10'}
                     fontFamily="ui-monospace, SFMono-Regular, monospace"
                     fill={ci === 0 && cj === 0 ? '#94a3b8' : '#475569'}
                   >
                     {coordText}
                   </text>
-                  {decor === 'land' && (
+                  {gridRadius <= 2 && decor === 'land' && (
                     <text
                       x={center.x}
-                      y={y0 + CELL_SIZE - 10}
+                      y={y0 + cellSize - 8}
                       textAnchor="middle"
-                      fontSize="9"
+                      fontSize={gridRadius === 2 ? '7.5' : '9'}
                       fontFamily="ui-monospace, monospace"
                       fill="#94a3b8"
                     >
-                      LAND (d = -99)
+                      LAND
                     </text>
                   )}
-                  {decor === 'dry' && (
+                  {gridRadius <= 2 && decor === 'dry' && (
                     <text
                       x={center.x}
-                      y={y0 + CELL_SIZE - 10}
+                      y={y0 + cellSize - 8}
                       textAnchor="middle"
-                      fontSize="9"
+                      fontSize={gridRadius === 2 ? '7.5' : '9'}
                       fontFamily="ui-monospace, monospace"
                       fill="#fbbf24"
                     >
-                      DRY (H ≤ H_dry)
+                      DRY
                     </text>
                   )}
-                  {decor === 'open_ext' && (
+                  {gridRadius <= 2 && decor === 'open_ext' && (
                     <text
                       x={center.x}
-                      y={y0 + CELL_SIZE - 10}
+                      y={y0 + cellSize - 8}
                       textAnchor="middle"
-                      fontSize="9"
+                      fontSize={gridRadius === 2 ? '7.5' : '9'}
                       fontFamily="ui-monospace, monospace"
                       fill="#22d3ee"
                       opacity="0.7"
@@ -345,7 +373,7 @@ export function ArakawaCGridCanvas({
 
           {/* Boundary Segments on Center Cell (i,j) edges */}
           {stencil.boundarySegments.map((seg) => {
-            const half = CELL_SIZE / 2;
+            const half = cellSize / 2;
             const c = toSvg(0, 0);
             let x1 = c.x - half;
             let y1 = c.y - half;
@@ -476,7 +504,9 @@ export function ArakawaCGridCanvas({
             const isDimmed = activeFocusId !== null && !isHighlighted;
             const fill = c.active ? colors.fill : '#1e293b';
             const stroke = isHighlighted ? '#ffffff' : c.active ? colors.stroke : '#64748b';
-            const radius = isHighlighted ? 14 : 11.5;
+            const baseR = gridRadius >= 3 ? 8.5 : gridRadius === 2 ? 10 : 11.5;
+            const radius = isHighlighted ? baseR + 2.5 : baseR;
+            const showTimeBadge = gridRadius <= 2 || isHighlighted;
 
             return (
               <g
@@ -499,9 +529,9 @@ export function ArakawaCGridCanvas({
                 )}
                 <text
                   x={x}
-                  y={y + 3.5}
+                  y={y + (gridRadius >= 3 ? 2.8 : 3.5)}
                   textAnchor="middle"
-                  fontSize="11"
+                  fontSize={gridRadius >= 3 ? '8.5' : gridRadius === 2 ? '9.5' : '11'}
                   fontWeight="700"
                   fontFamily="ui-monospace, monospace"
                   fill={c.active ? colors.text : '#94a3b8'}
@@ -509,27 +539,31 @@ export function ArakawaCGridCanvas({
                   {c.symbol}
                 </text>
                 {/* Time-level micro badge */}
-                <rect
-                  x={x + 9}
-                  y={y - 16}
-                  width={22}
-                  height={12}
-                  rx={3}
-                  fill="#020617"
-                  stroke={TIME_BADGE_COLOR[c.timeLevel]}
-                  strokeWidth={0.9}
-                />
-                <text
-                  x={x + 20}
-                  y={y - 7.5}
-                  textAnchor="middle"
-                  fontSize="8"
-                  fontWeight="600"
-                  fontFamily="ui-monospace, monospace"
-                  fill={TIME_BADGE_COLOR[c.timeLevel]}
-                >
-                  {c.timeLevel}
-                </text>
+                {showTimeBadge && (
+                  <>
+                    <rect
+                      x={x + 9}
+                      y={y - 16}
+                      width={22}
+                      height={12}
+                      rx={3}
+                      fill="#020617"
+                      stroke={TIME_BADGE_COLOR[c.timeLevel]}
+                      strokeWidth={0.9}
+                    />
+                    <text
+                      x={x + 20}
+                      y={y - 7.5}
+                      textAnchor="middle"
+                      fontSize="8"
+                      fontWeight="600"
+                      fontFamily="ui-monospace, monospace"
+                      fill={TIME_BADGE_COLOR[c.timeLevel]}
+                    >
+                      {c.timeLevel}
+                    </text>
+                  </>
+                )}
                 {/* Masked X indicator */}
                 {!c.active && (
                   <text

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookOpen, Code2, Compass, Layers, Sliders } from 'lucide-react';
 import {
   BOUNDARY_BIT,
+  type AdvectionScheme,
   type LexiconStencilLink,
   type OpenBcScheme,
   type ScenarioConfig,
@@ -61,6 +62,18 @@ const OPEN_BC_LABELS: Record<OpenBcScheme, string> = {
   sponge: 'Sponge Layer',
 };
 
+const ADVECTION_SCHEME_OPTIONS: Array<{ value: AdvectionScheme; label: string }> = [
+  { value: 'centered_flux_matlab', label: 'Centered Flux (SHEL 3×3)' },
+  { value: 'upwind_first', label: 'U1 (1D · 3×3)' },
+  { value: 'muscl', label: 'MUSCL-TVD (1D · 5×5)' },
+  { value: 'beckers_u3', label: 'Beckers U3 (1D · 5×5)' },
+  { value: 'beckers_u5', label: 'Beckers U5 (1D · 7×7)' },
+  { value: 'u1_2d', label: 'U1-2D (CTU · 3×3)' },
+  { value: 'muscl_2d', label: 'MUSCL-2D (GL2 · 5×5)' },
+  { value: 'u3_2d', label: 'U3-2D (3×3 GL2 · 5×5)' },
+  { value: 'u5_2d', label: 'U5-2D (5×5 GL3 · 7×7)' },
+];
+
 export function StencilLabWorkspace({
   scenario,
   initialPreset,
@@ -77,6 +90,7 @@ export function StencilLabWorkspace({
         : 0,
     wallSlip: initialPreset?.wallSlip ?? 'noslip',
     openBcScheme: initialPreset?.openBcScheme ?? 'radiative',
+    advectionScheme: scenario.physics.advection.scheme ?? 'centered_flux_matlab',
   }));
 
   const [labMode, setLabMode] = useState<'2d' | '3d'>('2d');
@@ -130,6 +144,7 @@ export function StencilLabWorkspace({
         boundaryMask: nextMask & 15,
         wallSlip: patch.wallSlip ?? prev.wallSlip,
         openBcScheme: patch.openBcScheme ?? prev.openBcScheme,
+        advectionScheme: patch.advectionScheme ?? prev.advectionScheme,
       };
     });
     setHoveredId(null);
@@ -309,6 +324,30 @@ export function StencilLabWorkspace({
                   {SUBTERM_LABELS[sub]}
                 </button>
               ))}
+            </div>
+          )}
+
+          {/* Adaptive Advection Scheme Selector (1D U1–U5 & Full 2D U1-2D–U5-2D) */}
+          {query.property !== 'waterlevel_continuity' && (
+            <div data-shel-handle="stencil.advection-scheme" className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">Scheme:</span>
+              <select
+                value={query.advectionScheme ?? 'centered_flux_matlab'}
+                onChange={(e) =>
+                  updateQuery({
+                    advectionScheme: e.target.value as AdvectionScheme,
+                    subTerm: query.property === 'tracer' ? 'upwind_advection' : 'advection',
+                  })
+                }
+                aria-label="Advection Stencil Scheme"
+                className="rounded border border-cyan-500/40 bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-cyan-200 focus:border-cyan-400 focus:outline-none"
+              >
+                {ADVECTION_SCHEME_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
