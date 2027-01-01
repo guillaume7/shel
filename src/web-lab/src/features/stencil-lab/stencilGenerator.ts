@@ -2324,14 +2324,202 @@ function buildHighOrderAdvectionStencil(
   };
 }
 
+// ============================================================================
+// 6. KRONECKER CORIOLIS STENCIL BUILDER (Cor2 2×2, Cor4 4×4, Cor6 6×6)
+// ============================================================================
+const CORIOLIS_ORDER_META: Record<
+  2 | 4 | 6,
+  {
+    name: string;
+    badge: string;
+    offsets: readonly number[];
+    weights1d: readonly number[];
+    denom1d: number;
+    weightsLatex: string;
+    formulaLatex: (isU: boolean) => string;
+    pseudocode: (isU: boolean) => string;
+    secretNote: string;
+    lexiconId: string;
+  }
+> = {
+  2: {
+    name: '2nd-Order Arakawa C-Grid Coriolis (Cor2 · 2×2)',
+    badge: 'Cor2 · 4-pt · 3×3',
+    offsets: [-0.5, 0.5],
+    weights1d: [1, 1],
+    denom1d: 2,
+    weightsLatex: String.raw`w^{(2)} = \tfrac{1}{2}[\,1,\;1\,]`,
+    formulaLatex: (isU) =>
+      isU
+        ? String.raw`(\mathcal{C}_2 v)_{i+\frac{1}{2},j} = +\frac{f_0}{4}\bigl(v_{i,j+\frac{1}{2}} + v_{i+1,j+\frac{1}{2}} + v_{i,j-\frac{1}{2}} + v_{i+1,j-\frac{1}{2}}\bigr), \qquad \langle \mathbf{u},\,\mathcal{C}_2\mathbf{u}\rangle = 0`
+        : String.raw`(\mathcal{C}_2 u)_{i,j+\frac{1}{2}} = -\frac{f_0}{4}\bigl(u_{i+\frac{1}{2},j} + u_{i-\frac{1}{2},j} + u_{i+\frac{1}{2},j+1} + u_{i-\frac{1}{2},j+1}\bigr), \qquad \langle \mathbf{u},\,\mathcal{C}_2\mathbf{u}\rangle = 0`,
+    pseudocode: (isU) =>
+      isU
+        ? `// Cor2 (2×2 = 4-pt, O(dx^2), energy-conserving on uniform f)\n// Staggered V-faces surrounding U(i+1/2, j):\nv_bar = 0.25 * (v[j+1/2,i] + v[j+1/2,i+1] + v[j-1/2,i] + v[j-1/2,i+1]);\nRHS_u += +f0 * H_u * v_bar;`
+        : `// Cor2 (2×2 = 4-pt, O(dx^2), energy-conserving on uniform f)\n// Staggered U-faces surrounding V(i, j+1/2):\nu_bar = 0.25 * (u[j,i+1/2] + u[j,i-1/2] + u[j+1,i+1/2] + u[j+1,i-1/2]);\nRHS_v += -f0 * H_v * u_bar;`,
+    secretNote:
+      'Classic 4-point C-grid bilinear interpolation. Conserves kinetic energy exactly (skew-symmetric), but its O(dx^2) cross-grid phase error induces m=4 azimuthal anisotropy on coarse vortex grids (see Track 4 JCP).',
+    lexiconId: 'algo-cgrid',
+  },
+  4: {
+    name: '4th-Order Skew-Symmetric Kronecker Coriolis (Cor4 · 4×4)',
+    badge: 'Cor4 · 16-pt · 5×5',
+    offsets: [-1.5, -0.5, 0.5, 1.5],
+    weights1d: [-1, 9, 9, -1],
+    denom1d: 16,
+    weightsLatex: String.raw`w^{(4)} = \tfrac{1}{16}[\,-1,\;9,\;9,\;-1\,]`,
+    formulaLatex: (isU) =>
+      isU
+        ? String.raw`(\mathcal{C}_4 v)_{i+\frac{1}{2},j} = +f_0\sum_{p,q\in\{\pm\frac{1}{2},\pm\frac{3}{2}\}} w^{(4)}_p w^{(4)}_q\,v_{i+\frac{1}{2}+p,\,j+q}, \qquad w^{(4)} = \tfrac{1}{16}[-1,\,9,\,9,\,-1], \quad \langle \mathbf{u},\,\mathcal{C}_4\mathbf{u}\rangle = 0`
+        : String.raw`(\mathcal{C}_4 u)_{i,j+\frac{1}{2}} = -f_0\sum_{p,q\in\{\pm\frac{1}{2},\pm\frac{3}{2}\}} w^{(4)}_p w^{(4)}_q\,u_{i+p,\,j+\frac{1}{2}+q}, \qquad w^{(4)} = \tfrac{1}{16}[-1,\,9,\,9,\,-1], \quad \langle \mathbf{u},\,\mathcal{C}_4\mathbf{u}\rangle = 0`,
+    pseudocode: (isU) =>
+      isU
+        ? `// Track 4 JCP: Cor4 (I_x^(4) ⊗ I_y^(4), 16-pt, O(dx^4), exact skew-symmetry)\n// w4 = [-1, 9, 9, -1] / 16 -> 2D weights in {1, -9, 81} / 256\n// Cuts m=4 grid locking by 5.15x on Tartinville (1998); falls back to Cor2 near land/dry\nv_bar = sum_{p,q in {-1.5,-0.5,+0.5,+1.5}} w4[p]*w4[q] * v[j+q, i+0.5+p];\nRHS_u += +f0 * H_u * v_bar;`
+        : `// Track 4 JCP: Cor4 (I_x^(4) ⊗ I_y^(4), 16-pt, O(dx^4), exact skew-symmetry)\n// w4 = [-1, 9, 9, -1] / 16 -> 2D weights in {1, -9, 81} / 256\nu_bar = sum_{p,q in {-1.5,-0.5,+0.5,+1.5}} w4[p]*w4[q] * u[j+0.5+q, i+p];\nRHS_v += -f0 * H_v * u_bar;`,
+    secretNote:
+      'SHEL Track 4 (JCP): 16-point Kronecker tensor product C_4 = I_x^(4) ⊗ I_y^(4) preserves exact discrete energy conservation (<u, C_4 u> = 0 to 1e-16) while cutting square-grid m=4 anisotropy by 5.15×. Automatically falls back to Cor2 when any outer ring touches land or dry cells.',
+    lexiconId: 'algo-kronecker-coriolis4',
+  },
+  6: {
+    name: '6th-Order Skew-Symmetric Kronecker Coriolis (Cor6 · 6×6)',
+    badge: 'Cor6 · 36-pt · 7×7',
+    offsets: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5],
+    weights1d: [3, -25, 150, 150, -25, 3],
+    denom1d: 256,
+    weightsLatex: String.raw`w^{(6)} = \tfrac{1}{256}[\,3,\;-25,\;150,\;150,\;-25,\;3\,]`,
+    formulaLatex: (isU) =>
+      isU
+        ? String.raw`(\mathcal{C}_6 v)_{i+\frac{1}{2},j} = +f_0\sum_{p,q\in\{\pm\frac{1}{2},\pm\frac{3}{2},\pm\frac{5}{2}\}} w^{(6)}_p w^{(6)}_q\,v_{i+\frac{1}{2}+p,\,j+q}, \qquad w^{(6)} = \tfrac{1}{256}[3,-25,150,150,-25,3]`
+        : String.raw`(\mathcal{C}_6 u)_{i,j+\frac{1}{2}} = -f_0\sum_{p,q\in\{\pm\frac{1}{2},\pm\frac{3}{2},\pm\frac{5}{2}\}} w^{(6)}_p w^{(6)}_q\,u_{i+p,\,j+\frac{1}{2}+q}, \qquad w^{(6)} = \tfrac{1}{256}[3,-25,150,150,-25,3]`,
+    pseudocode: (isU) =>
+      isU
+        ? `// high_order_2d.rs: Cor6 (I_x^(6) ⊗ I_y^(6), 36-pt, O(dx^6), exact skew-symmetry)\n// w6 = [3, -25, 150, 150, -25, 3] / 256 -> cascades Cor6 -> Cor4 -> Cor2 near land/dry\nv_bar = sum_{p,q in {-2.5..+2.5}} w6[p]*w6[q] * v[j+q, i+0.5+p];\nRHS_u += +f0 * H_u * v_bar;`
+        : `// high_order_2d.rs: Cor6 (I_x^(6) ⊗ I_y^(6), 36-pt, O(dx^6), exact skew-symmetry)\nu_bar = sum_{p,q in {-2.5..+2.5}} w6[p]*w6[q] * u[j+0.5+q, i+p];\nRHS_v += -f0 * H_v * u_bar;`,
+    secretNote:
+      'SHEL HO-2D 36-point Kronecker Coriolis C_6 = I_x^(6) ⊗ I_y^(6): exact skew-symmetry (<u, C_6 u> = 0) with 6th-order geostrophic balance accuracy (3.96×10^6× tighter residual than O(2)). Cascades Cor6 → Cor4 → Cor2 adjacent to coastlines.',
+    lexiconId: 'algo-kronecker-coriolis6',
+  },
+};
+
+function buildKroneckerCoriolisStencil(
+  query: StencilQuery,
+  decoded: DecodedBoundaryMask,
+  order: 2 | 4 | 6,
+): EvaluatedStencil {
+  const meta = CORIOLIS_ORDER_META[order];
+  const isU = query.property === 'momentum_u';
+  const targetSym = isU ? 'u' : 'v';
+  const crossSym = isU ? 'v' : 'u';
+  const targetGrid: 'U' | 'V' = isU ? 'U' : 'V';
+  const crossGrid: 'U' | 'V' = isU ? 'V' : 'U';
+  const boundarySegments = buildBoundarySegments(
+    decoded,
+    query.topology,
+    query.wallSlip,
+    query.openBcScheme,
+  );
+
+  const targetNode: StencilNodeRef = {
+    id: `target-cor${order}-${targetSym}`,
+    grid: targetGrid,
+    dx: 0,
+    dy: 0,
+    symbol: targetSym,
+    indexLabel: isU ? '(i+½, j)' : '(i, j+½)',
+    timeLevel: 'n+1',
+  };
+
+  const isMasked = (dx: number, dy: number): boolean => {
+    if (query.topology === 'inner') return false;
+    if (dx > 0.5 && decoded.east) return true;
+    if (dx < -0.5 && decoded.west) return true;
+    if (dy > 0.5 && decoded.north) return true;
+    if (dy < -0.5 && decoded.south) return true;
+    return false;
+  };
+
+  const fmtHalf = (axis: 'i' | 'j', off: number) => {
+    const sign = off >= 0 ? '+' : '-';
+    const abs = Math.abs(off);
+    const num = Math.round(abs * 2);
+    return `${axis}${sign}${num}/2`;
+  };
+
+  const denom2d = meta.denom1d * meta.denom1d;
+  const contributors: StencilContributor[] = [];
+
+  for (let qi = 0; qi < meta.offsets.length; qi++) {
+    for (let pi = 0; pi < meta.offsets.length; pi++) {
+      const dx = meta.offsets[pi];
+      const dy = meta.offsets[qi];
+      const wNum = meta.weights1d[pi] * meta.weights1d[qi];
+      const masked = isMasked(dx, dy);
+      const isInnerCore = Math.abs(dx) === 0.5 && Math.abs(dy) === 0.5;
+      const role = isInnerCore
+        ? `Inner 2×2 Core (w = ${wNum}/${denom2d})`
+        : `Outer Ring Kronecker Node (w = ${wNum}/${denom2d})`;
+
+      contributors.push({
+        id: `cor${order}-${pi}-${qi}`,
+        grid: crossGrid,
+        dx,
+        dy,
+        symbol: crossSym,
+        indexLabel: `(${fmtHalf('i', dx)}, ${fmtHalf('j', dy)})`,
+        timeLevel: 'n',
+        role,
+        sign: wNum > 0 ? (isU ? 1 : -1) : isU ? -1 : 1,
+        weightFormula: String.raw`${isU ? '+' : '-'}f_0\cdot\frac{${wNum}}{${denom2d}}`,
+        active: !masked,
+        maskFactor: masked
+          ? `Masked (${query.topology}) -> fallback to Cor${order === 6 ? '4/2' : '2'}`
+          : undefined,
+        explanation: `${meta.name}: staggered ${crossGrid}-face node at (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy}) with 2D Kronecker weight ${wNum}/${denom2d}.${masked ? ' Masked by boundary; SHEL falls back to lower-order skew-symmetric Coriolis.' : ''}`,
+      });
+    }
+  }
+
+  const arrows: StencilArrow[] = [
+    { id: `cor${order}-ne`, fromDx: 0.5, fromDy: 0.5, toDx: 0, toDy: 0, label: `${isU ? '+' : '-'}f·${crossSym} (NE)`, active: !isMasked(0.5, 0.5), kind: 'coriolis' },
+    { id: `cor${order}-nw`, fromDx: -0.5, fromDy: 0.5, toDx: 0, toDy: 0, label: `${isU ? '+' : '-'}f·${crossSym} (NW)`, active: !isMasked(-0.5, 0.5), kind: 'coriolis' },
+    { id: `cor${order}-se`, fromDx: 0.5, fromDy: -0.5, toDx: 0, toDy: 0, label: `${isU ? '+' : '-'}f·${crossSym} (SE)`, active: !isMasked(0.5, -0.5), kind: 'coriolis' },
+    { id: `cor${order}-sw`, fromDx: -0.5, fromDy: -0.5, toDx: 0, toDy: 0, label: `${isU ? '+' : '-'}f·${crossSym} (SW)`, active: !isMasked(-0.5, -0.5), kind: 'coriolis' },
+  ];
+
+  const activeCount = contributors.filter((c) => c.active).length;
+
+  return {
+    query,
+    title: `${meta.name} — ${targetSym.toUpperCase()} (${query.topology === 'inner' ? 'Interior' : `${query.topology} ${decoded.shortLabel}`})`,
+    topologySummary: `${meta.badge} · Exact skew-symmetric ⟨u, C_${order} u⟩ = 0 · ${activeCount}/${contributors.length} active ${crossGrid}-nodes`,
+    targetNode,
+    contributors,
+    arrows,
+    boundarySegments,
+    latexFormula: meta.formulaLatex(isU),
+    pseudocode: meta.pseudocode(isU),
+    secretRecipeNote: meta.secretNote,
+    lexiconIds: dedupeStrings(['algo-cgrid', meta.lexiconId]),
+  };
+}
+
 /**
  * Deterministic 2D Arakawa C-Grid stencil specification generator.
  * Covers ALL 4 properties × (1 inner + 15 closed × 2 slip + 15 open × 5 OBC + 15 dry-wet) = 484+ combinations,
- * plus adaptive 1D & full 2D high-order advection stencils (U1–U5 and U1-2D–U5-2D).
+ * plus adaptive 1D & full 2D high-order advection stencils (U1–U5 and U1-2D–U5-2D)
+ * and skew-symmetric Kronecker Coriolis stencils (Cor2 2×2, Cor4 4×4, Cor6 6×6).
  */
 export function buildStencilSpec(rawQuery: StencilQuery): EvaluatedStencil {
   const query = normalizeQuery(rawQuery);
   const decoded = decodeBoundaryMask(query.boundaryMask);
+
+  if (
+    (query.property === 'momentum_u' || query.property === 'momentum_v') &&
+    query.subTerm === 'coriolis' &&
+    query.coriolisOrder
+  ) {
+    return buildKroneckerCoriolisStencil(query, decoded, query.coriolisOrder);
+  }
 
   const scheme = query.advectionScheme;
   if (

@@ -371,4 +371,48 @@ describe('2D Arakawa C-Grid Stencil Generator — Exhaustive Matrix & SHEL Invar
     expect(u5EastLand.contributors.some((c) => c.dx > 0 && !c.active)).toBe(true);
     expect(u5EastLand.contributors.some((c) => c.dx <= 0 && c.active)).toBe(true);
   });
+
+  it('renders adaptive Cor2 (2×2 -> 3×3), Cor4 (4×4 -> 5×5), and Cor6 (6×6 -> 7×7) Kronecker Coriolis stencils with strict KaTeX', () => {
+    const cases = [
+      { order: 2 as const, expectedNodes: 4, expectedGrid: '3×3' },
+      { order: 4 as const, expectedNodes: 16, expectedGrid: '5×5' },
+      { order: 6 as const, expectedNodes: 36, expectedGrid: '7×7' },
+    ];
+
+    for (const { order, expectedNodes, expectedGrid } of cases) {
+      const spec = buildStencilSpec({
+        property: 'momentum_u',
+        subTerm: 'coriolis',
+        topology: 'inner',
+        boundaryMask: 0,
+        wallSlip: 'noslip',
+        openBcScheme: 'radiative',
+        coriolisOrder: order,
+      });
+
+      expect(spec.contributors).toHaveLength(expectedNodes);
+      expect(() =>
+        katex.renderToString(spec.latexFormula, { displayMode: true, throwOnError: true, strict: 'ignore' }),
+      ).not.toThrow();
+      for (const c of spec.contributors) {
+        expect(() =>
+          katex.renderToString(c.weightFormula, { displayMode: false, throwOnError: true, strict: 'ignore' }),
+        ).not.toThrow();
+      }
+      for (const lexId of spec.lexiconIds) {
+        expect(LEXICON_BY_ID.has(lexId)).toBe(true);
+      }
+
+      const canvasHtml = renderToStaticMarkup(
+        createElement(ArakawaCGridCanvas, {
+          stencil: spec,
+          hoveredId: null,
+          selectedId: null,
+          onHoverChange: () => {},
+          onSelectChange: () => {},
+        }),
+      );
+      expect(canvasHtml).toContain(`${expectedGrid} Adaptive Cell Neighborhood`);
+    }
+  });
 });
