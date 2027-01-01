@@ -307,6 +307,21 @@ export function summarizeScenarioDiff(
     });
   }
 
+  const fmtSponge = (sc: ScenarioConfig) => {
+    const sp = Object.values(sc.boundaryConditions.sides).find((s) => s.sponge?.enabled)?.sponge;
+    return sp?.enabled ? `W=${sp.widthCells}, γ=${sp.gamma}` : 'OFF';
+  };
+  const spongeA = fmtSponge(a);
+  const spongeB = fmtSponge(b);
+  if (spongeA !== spongeB) {
+    diffs.push({
+      key: 'sponge',
+      label: 'OBC Sponge',
+      valueA: spongeA,
+      valueB: spongeB,
+    });
+  }
+
   if (a.wettingDrying.enabled !== b.wettingDrying.enabled) {
     diffs.push({
       key: 'wettingDrying',

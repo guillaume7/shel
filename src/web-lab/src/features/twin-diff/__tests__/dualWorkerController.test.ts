@@ -356,7 +356,7 @@ describe('dualWorkerController', () => {
 
 describe('duelPresets & registerTwinDiff', () => {
   it('provides 6 valid curated ScenarioConfig pairs with distinct A vs B configurations', () => {
-    expect(BUILT_IN_DUEL_PRESETS).toHaveLength(10);
+    expect(BUILT_IN_DUEL_PRESETS).toHaveLength(11);
 
     const ids = new Set<string>();
     for (const preset of BUILT_IN_DUEL_PRESETS) {
