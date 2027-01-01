@@ -326,10 +326,9 @@ impl MultiPhaseAleColumn {
         }
     }
 
-    /// Compute one forward-Euler stage updating `(h, alpha)` to `z_iface_new` with
-    /// prescribed mixture volume velocity `w_v_face[0..=nz]` (impermeable boundaries:
-    /// `w_v_face[0] == w_b[0]`, `w_v_face[nz] == w_b[nz]`).
-    fn euler_stage(
+    /// Compute face flux divergence `div_f[q * nz + k]` and exact GCL thickness `h_out[k]`
+    /// for one explicit stage from `(h_in, alpha_in)` over mesh motion `z_old -> z_new`.
+    fn compute_stage_flux_div(
         &self,
         h_in: &[f64],
         alpha_in: &[f64],
@@ -354,10 +353,7 @@ impl MultiPhaseAleColumn {
             h_out[k] = h_in[k] + dt * (w_b[k + 1] - w_b[k]);
         }
 
-        // Accumulate total face flux F_{q, f} for each phase q and interior face f in 1..nz
-        // (impermeable bottom f=0 and top f=nz: relative flux = 0).
         let mut flux = vec![0.0; nq * (nz + 1)];
-
         for f in 1..nz {
             let l = f - 1;
             let r = f;
@@ -365,7 +361,6 @@ impl MultiPhaseAleColumn {
 
             match mode {
                 MultiphaseFluxMode::BracketCocycle | MultiphaseFluxMode::NonGclBaseline => {
-                    // 1. Shared mixture ALE flux [V, B]^h_{alpha_q}
                     let w_vb = w_v_face[f] - w_b[f];
                     for q in 0..nq {
                         let a_up = if w_vb >= 0.0 {
@@ -375,9 +370,6 @@ impl MultiPhaseAleColumn {
                         };
                         flux[q * (nz + 1) + f] += a_up * w_vb;
                     }
-
-                    // 2. Pairwise bi-upwind slip brackets [A_q, A_p]^h_{alpha_q alpha_p}
-                    //    Strictly antisymmetric: S_{q|p} == -S_{p|q}
                     for q in 0..nq {
                         for p in (q + 1)..nq {
                             let w_qp = self.w_slip[q] - self.w_slip[p];
@@ -390,9 +382,6 @@ impl MultiPhaseAleColumn {
                             flux[p * (nz + 1) + f] -= s_qp;
                         }
                     }
-
-                    // 3. Pairwise log-mean counter-diffusion brackets [C_q, A_q|A_p]^h
-                    //    Strictly antisymmetric: D_{q|p} == -D_{p|q}
                     for q in 0..nq {
                         let aq_l = alpha_in[q * nz + l];
                         let aq_r = alpha_in[q * nz + r];
@@ -415,7 +404,6 @@ impl MultiPhaseAleColumn {
                 }
                 MultiphaseFluxMode::IndependentSplitBaseline
                 | MultiphaseFluxMode::EliminatedWaterBaseline => {
-                    // Uncoupled phase-by-phase upwind advection + settling + Fickian diffusion
                     for q in 0..nq {
                         let w_q = w_v_face[f] + self.w_slip[q] - w_b[f];
                         let aq_l = alpha_in[q * nz + l];
@@ -429,32 +417,20 @@ impl MultiPhaseAleColumn {
             }
         }
 
-        let mut alpha_out = vec![0.0; nq * nz];
+        let mut div_f = vec![0.0; nq * nz];
         for q in 0..nq {
             for k in 0..nz {
-                let div_f = flux[q * (nz + 1) + k + 1] - flux[q * (nz + 1) + k];
-                let num = h_in[k] * alpha_in[q * nz + k] - dt * div_f;
-                let denom = match mode {
-                    MultiphaseFluxMode::NonGclBaseline => h_in[k], // Deliberate GCL violation
-                    _ => h_out[k],
-                };
-                alpha_out[q * nz + k] = num / denom;
+                div_f[q * nz + k] = flux[q * (nz + 1) + k + 1] - flux[q * (nz + 1) + k];
             }
         }
-        if mode == MultiphaseFluxMode::EliminatedWaterBaseline && nq >= 2 {
-            for k in 0..nz {
-                let mut sum_sed = 0.0;
-                for q in 1..nq {
-                    sum_sed += alpha_out[q * nz + k];
-                }
-                alpha_out[k] = 1.0 - sum_sed;
-            }
-        }
-
-        (h_out, alpha_out)
+        (h_out, div_f)
     }
 
     /// Advance one time step `dt` from current `z_iface` to `z_iface_new`.
+    /// When `self.ssp_rk2 == true`, uses GCL-exact 2-stage Heun:
+    ///   `h^{n+1} a^(1) = h^n a^n - dt * divF(a^n, w_b)`
+    ///   `h^{n+1} a^{n+1} = h^n a^n - 0.5 * dt * (divF(a^n, w_b) + divF(a^(1), w_b))`
+    /// which preserves exact discrete GCL and PoU to machine precision on both fixed and moving meshes.
     pub fn step(
         &mut self,
         z_iface_new: &[f64],
@@ -464,57 +440,77 @@ impl MultiPhaseAleColumn {
     ) {
         assert_eq!(z_iface_new.len(), self.nz + 1);
         assert_eq!(w_v_face.len(), self.nz + 1);
+        let nz = self.nz;
+        let nq = self.n_phases;
+
+        let (h_new, div1) = self.compute_stage_flux_div(
+            &self.h,
+            &self.alpha,
+            &self.z_iface,
+            z_iface_new,
+            w_v_face,
+            dt,
+            mode,
+        );
+
+        let mut a1 = vec![0.0; nq * nz];
+        for q in 0..nq {
+            for k in 0..nz {
+                let denom = match mode {
+                    MultiphaseFluxMode::NonGclBaseline => self.h[k],
+                    _ => h_new[k],
+                };
+                a1[q * nz + k] = (self.h[k] * self.alpha[q * nz + k] - dt * div1[q * nz + k]) / denom;
+            }
+        }
+        if mode == MultiphaseFluxMode::EliminatedWaterBaseline && nq >= 2 {
+            for k in 0..nz {
+                let mut sum_sed = 0.0;
+                for q in 1..nq {
+                    sum_sed += a1[q * nz + k];
+                }
+                a1[k] = 1.0 - sum_sed;
+            }
+        }
 
         if !self.ssp_rk2 {
-            let (h_new, a_new) = self.euler_stage(
-                &self.h,
-                &self.alpha,
-                &self.z_iface,
-                z_iface_new,
-                w_v_face,
-                dt,
-                mode,
-            );
             self.z_iface.copy_from_slice(z_iface_new);
             self.h = h_new;
-            self.alpha = a_new;
+            self.alpha = a1;
         } else {
-            // 2-stage SSP-RK2 (Heun) on fixed or moving ALE meshes:
-            // Stage 1: U^(1) = U^n + dt * L(U^n; z^n -> z^{n+1})
-            // Stage 2: U^(2) = U^(1) + dt * L(U^(1); z^{n+1} -> z^{n+1} static)
-            // Combined with exact GCL mesh update: h^{n+1} a^{n+1} = 0.5*(h^n a^n + h^{n+1} a^(2))
-            // On a fixed mesh (z_new == z_old), this is exact 2nd-order SSP-RK2 (Heun).
-            // On a moving mesh, h1 == h_new > 0 is always guaranteed without 2*dh compression blow-up.
-            let (h1, a1) = self.euler_stage(
-                &self.h,
-                &self.alpha,
+            let (_, div2) = self.compute_stage_flux_div(
+                &h_new,
+                &a1,
                 &self.z_iface,
                 z_iface_new,
                 w_v_face,
                 dt,
                 mode,
             );
-            let (_, a2) = self.euler_stage(
-                &h1,
-                &a1,
-                z_iface_new,
-                z_iface_new,
-                w_v_face,
-                dt,
-                mode,
-            );
-            for q in 0..self.n_phases {
-                for k in 0..self.nz {
-                    let u0 = self.h[k] * self.alpha[q * self.nz + k];
-                    let u1 = h1[k] * a1[q * self.nz + k];
-                    let u2 = h1[k] * a2[q * self.nz + k];
-                    // Trapezoidal average of conserved flux divergence over [t^n, t^{n+1}]
-                    let _ = u1;
-                    self.alpha[q * self.nz + k] = 0.5 * (u0 + u2) / h1[k];
+            let mut a_new = vec![0.0; nq * nz];
+            for q in 0..nq {
+                for k in 0..nz {
+                    let denom = match mode {
+                        MultiphaseFluxMode::NonGclBaseline => self.h[k],
+                        _ => h_new[k],
+                    };
+                    a_new[q * nz + k] = (self.h[k] * self.alpha[q * nz + k]
+                        - 0.5 * dt * (div1[q * nz + k] + div2[q * nz + k]))
+                        / denom;
+                }
+            }
+            if mode == MultiphaseFluxMode::EliminatedWaterBaseline && nq >= 2 {
+                for k in 0..nz {
+                    let mut sum_sed = 0.0;
+                    for q in 1..nq {
+                        sum_sed += a_new[q * nz + k];
+                    }
+                    a_new[k] = 1.0 - sum_sed;
                 }
             }
             self.z_iface.copy_from_slice(z_iface_new);
-            self.h = h1;
+            self.h = h_new;
+            self.alpha = a_new;
         }
     }
 }
@@ -1548,5 +1544,44 @@ mod tests {
             "Expected EliminatedWaterBaseline negative carrier water, got {}",
             de.min_alpha
         );
+    }
+
+    #[test]
+    fn test_ssp_rk2_moving_mesh_gcl_and_pou() {
+        let nz = 16;
+        let z0: Vec<f64> = (0..=nz).map(|k| -10.0 + 10.0 * (k as f64 / nz as f64)).collect();
+        let mut col = MultiPhaseAleColumn::new(
+            z0.clone(),
+            3,
+            vec![1025.0, 2650.0, 2650.0],
+            vec![0.0, 0.0, 0.0],
+            vec![0.0; 9],
+            vec![0.0; 3],
+        );
+        col.ssp_rk2 = true;
+        for k in 0..nz {
+            col.set_alpha(0, k, 0.6);
+            col.set_alpha(1, k, 0.25);
+            col.set_alpha(2, k, 0.15);
+        }
+        let dt = 0.05;
+        let w_v = vec![0.0; nz + 1];
+        for step in 1..=50 {
+            let t = step as f64 * dt;
+            let z_new: Vec<f64> = (0..=nz)
+                .map(|k| {
+                    let s = k as f64 / nz as f64;
+                    -10.0 + 10.0 * s + 0.5 * (2.0 * std::f64::consts::PI * t).sin() * (std::f64::consts::PI * s).sin()
+                })
+                .collect();
+            col.step(&z_new, &w_v, dt, MultiphaseFluxMode::BracketCocycle);
+        }
+        let d = col.diagnostics();
+        assert!(d.max_pou_error < 1e-14, "SSP-RK2 moving-mesh PoU error: {}", d.max_pou_error);
+        for k in 0..nz {
+            assert!((col.alpha_at(0, k) - 0.6).abs() < 1e-14);
+            assert!((col.alpha_at(1, k) - 0.25).abs() < 1e-14);
+            assert!((col.alpha_at(2, k) - 0.15).abs() < 1e-14);
+        }
     }
 }
