@@ -2,6 +2,8 @@
  * Frozen StencilSpec v1 contract for the 2D Arakawa C-Grid Numerical Method Builder & Stencil Lab.
  */
 
+import type { AdvectionScheme } from './scenario';
+
 export type StencilProperty =
   | 'waterlevel_continuity'
   | 'momentum_u'
@@ -44,6 +46,8 @@ export interface StencilQuery {
   boundaryMask: number;
   wallSlip: WallSlipMode;
   openBcScheme: OpenBcScheme;
+  /** Optional advection scheme for adaptive high-order 1D/2D stencil rendering (defaults to centered_flux_matlab). */
+  advectionScheme?: AdvectionScheme;
 }
 
 export interface StencilNodeRef {

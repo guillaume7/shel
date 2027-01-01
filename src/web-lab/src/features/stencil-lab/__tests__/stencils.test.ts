@@ -5,6 +5,7 @@ import katex from 'katex';
 import { BOUNDARY_BIT, type StencilQuery } from '../../../contracts';
 import { createTartinville1998FreshwaterCylinderPreset } from '../../presets-gfd/hydro3dPresets';
 import { LEXICON_BY_ID } from '../../lexicon';
+import { ArakawaCGridCanvas } from '../ArakawaCGridCanvas';
 import { Hydro3DStencilPanel } from '../Hydro3DStencilPanel';
 import {
   ALL_NONEMPTY_MASKS,
@@ -306,5 +307,68 @@ describe('2D Arakawa C-Grid Stencil Generator — Exhaustive Matrix & SHEL Invar
     expect(html).toContain('Implicit Vertical Thomas');
     expect(html).toContain('Apply n=5 to Scenario');
     expect(html).toContain('katex');
+  });
+
+  it('adapts stencil grid (3×3 -> 5×5 -> 7×7) and renders exact KaTeX formulas for U1-2D..U5-2D & Beckers U3/U5', () => {
+    const schemes = [
+      { id: 'upwind_first' as const, expectedGrid: '3×3' },
+      { id: 'muscl' as const, expectedGrid: '5×5' },
+      { id: 'beckers_u3' as const, expectedGrid: '5×5' },
+      { id: 'beckers_u5' as const, expectedGrid: '7×7' },
+      { id: 'u1_2d' as const, expectedGrid: '3×3' },
+      { id: 'muscl_2d' as const, expectedGrid: '5×5' },
+      { id: 'u3_2d' as const, expectedGrid: '5×5' },
+      { id: 'u5_2d' as const, expectedGrid: '7×7' },
+    ];
+
+    for (const { id, expectedGrid } of schemes) {
+      const spec = buildStencilSpec({
+        property: 'momentum_u',
+        subTerm: 'advection',
+        topology: 'inner',
+        boundaryMask: 0,
+        wallSlip: 'noslip',
+        openBcScheme: 'radiative',
+        advectionScheme: id,
+      });
+
+      // Strict KaTeX verification on formula and contributor weights
+      expect(() =>
+        katex.renderToString(spec.latexFormula, { displayMode: true, throwOnError: true, strict: 'ignore' }),
+      ).not.toThrow();
+      for (const c of spec.contributors) {
+        expect(() =>
+          katex.renderToString(c.weightFormula, { displayMode: false, throwOnError: true, strict: 'ignore' }),
+        ).not.toThrow();
+      }
+      for (const lexId of spec.lexiconIds) {
+        expect(LEXICON_BY_ID.has(lexId)).toBe(true);
+      }
+
+      const canvasHtml = renderToStaticMarkup(
+        createElement(ArakawaCGridCanvas, {
+          stencil: spec,
+          hoveredId: null,
+          selectedId: null,
+          onHoverChange: () => {},
+          onSelectChange: () => {},
+        }),
+      );
+      expect(canvasHtml).toContain(`${expectedGrid} Adaptive Cell Neighborhood`);
+    }
+
+    // Verify U5-2D masks dry/land cells properly on East boundary
+    const u5EastLand = buildStencilSpec({
+      property: 'momentum_u',
+      subTerm: 'advection',
+      topology: 'closed',
+      boundaryMask: BOUNDARY_BIT.EAST,
+      wallSlip: 'noslip',
+      openBcScheme: 'radiative',
+      advectionScheme: 'u5_2d',
+    });
+    expect(u5EastLand.contributors.length).toBe(29);
+    expect(u5EastLand.contributors.some((c) => c.dx > 0 && !c.active)).toBe(true);
+    expect(u5EastLand.contributors.some((c) => c.dx <= 0 && c.active)).toBe(true);
   });
 });
