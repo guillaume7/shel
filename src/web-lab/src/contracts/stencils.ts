@@ -48,6 +48,8 @@ export interface StencilQuery {
   openBcScheme: OpenBcScheme;
   /** Optional advection scheme for adaptive high-order 1D/2D stencil rendering (defaults to centered_flux_matlab). */
   advectionScheme?: AdvectionScheme;
+  /** Optional Coriolis Kronecker order (2 = 2×2 4-pt, 4 = 4×4 16-pt, 6 = 6×6 36-pt). */
+  coriolisOrder?: 2 | 4 | 6;
 }
 
 export interface StencilNodeRef {
